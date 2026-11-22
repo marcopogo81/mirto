@@ -174,9 +174,16 @@ class DcoTest(unittest.TestCase):
         self.assertEqual(len(checkout), 1, "il lavoro «tests» non fa un checkout solo: controllalo a mano")
         quanto = (checkout[0].get("with") or {}).get("fetch-depth")
         self.assertIsNotNone(quanto, "il lavoro «tests» non chiede nessuna profondità, quindi clona 1 "
-                                     "commit: là una fusione sembra una commit normale senza firma")
-        self.assertTrue(int(quanto) == 0 or int(quanto) >= 2,
-                        f"fetch-depth: {quanto} non basta a far vedere che una fusione è una fusione")
+                                     "commit: là il controllo DCO guarda una commit sola")
+        # Il limite si legge **dalla prova stessa** invece di riscriverlo qui: sono due numeri che
+        # devono restare pari, e tenerli pari a mano è il difetto del 26/10. Se un giorno il
+        # controllo leggerà venti commit, questa prova lo saprà da sé.
+        mio = Path(__file__).read_text(encoding="utf-8")
+        quante = int(re.search(r'"git", "log", "-(\d+)", "--no-merges"', mio).group(1))
+        self.assertTrue(int(quanto) == 0 or int(quanto) > quante,
+                        f"fetch-depth: {quanto} con un controllo che legge {quante} commit: "
+                        f"quelle sul confine del clone il controllo le salta, quindi ne guarderebbe "
+                        f"meno di quante crede. Serve 0 (storia intera) o più di {quante}")
 
     def test_the_check_has_no_third_party_action(self):
         """Un controllo di dieci righe non vale una dipendenza in più nella catena di fornitura."""
@@ -250,12 +257,31 @@ class DcoTest(unittest.TestCase):
                              cwd=ROOT, capture_output=True, text=True)
         if res.returncode != 0:
             self.skipTest("non è un repository git (sorgente scompattata)")
+
+        # **Non si giudica quello che non si può vedere.** In un clone superficiale i commit sul
+        # confine hanno i genitori tagliati via: git li mostra come se non avessero genitori, quindi
+        # una fusione lì sembra un commit normale e `--no-merges` non la esclude. I loro SHA stanno
+        # in `.git/shallow`, e per quelli il dato che servirebbe non c'è: saltarli è l'unica risposta
+        # onesta. Senza questo, una profondità fissa è una difesa che **si sposta**: il 18/11
+        # `fetch-depth: 2` sembrava bastare perché la fusione era il capo, poi un commit le è finito
+        # sopra, la fusione è diventata il confine, e la stessa prova è tornata rossa su sei sistemi
+        # su sei. Domani sarebbe toccato alla profondità 3.
+        confine = set()
+        dove = subprocess.run(["git", "rev-parse", "--git-path", "shallow"],
+                              cwd=ROOT, capture_output=True, text=True)
+        if dove.returncode == 0:
+            f = (ROOT / dove.stdout.strip())
+            if f.exists():
+                confine = {r.strip() for r in f.read_text().split() if r.strip()}
+
         messaggi = [m for m in res.stdout.split("---FINE---") if m.strip()]
         self.assertTrue(messaggi)
         senza = []
         for m in messaggi:
             righe = m.strip().splitlines()
             soggetto = righe[1].strip() if len(righe) > 1 else ""
+            if righe[0] in confine:
+                continue           # sul confine del clone: dei suoi genitori non sappiamo niente
             if self.FUSIONE_AUTOMATICA.match(soggetto):
                 continue
             if not re.search(r"^Signed-off-by: .+ <.+@.+>", m, re.M):
