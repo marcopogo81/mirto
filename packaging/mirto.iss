@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: Apache-2.0
 ; Installer per Windows (Inno Setup 6). Si costruisce dopo PyInstaller:
-;     iscc /DMirtoVersion=0.2.0 packaging\mirto.iss
+;     iscc /DMirtoVersion=0.3.0 packaging\mirto.iss
 ; Installa per l'utente corrente, senza chiedere i diritti di amministratore: Mirto non ha
 ; servizi di sistema, e l'avvio all'accesso e' una voce del registro dell'utente.
 ; L'AppId non va mai cambiato: e' quello che lega una nuova versione all'installazione esistente

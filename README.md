@@ -18,12 +18,12 @@ it, and only towards the channels you configure.
 
 ## Download
 
-### **[⬇ Mirto 0.2.0 — macOS and Windows](https://github.com/marcopogo81/mirto/releases/latest)**
+### **[⬇ Mirto 0.3.0 — macOS and Windows](https://github.com/marcopogo81/mirto/releases/latest)**
 
 | | File on the release page | |
 |---|---|---|
-| **macOS** | `Mirto-0.2.0-macos.dmg` | Apple Silicon |
-| **Windows** | `Mirto-0.2.0-setup.exe` | tested on Windows 11 |
+| **macOS** | `Mirto-0.3.0-macos.dmg` | Apple Silicon |
+| **Windows** | `Mirto-0.3.0-setup.exe` | tested on Windows 11 |
 
 Every release is listed on the [Releases page](https://github.com/marcopogo81/mirto/releases), each with
 a `SHA256SUMS` file and a bill of materials. Or [build it from the sources](#quick-start-macos), which is
@@ -79,7 +79,7 @@ version and the story in words: [all twelve, full size](docs/cards.md).
 | **Alerts** | A photo on Telegram within seconds, with buttons to say *false alarm* or to silence it; the same by email, optionally by SMS. If a channel is down Mirto keeps trying instead of losing the event. |
 | **Recording** | Clips around each event (10 s before, 20 s after), or continuous recording, with a timeline to scrub through. Old footage deletes itself by age or when it hits the disk quota you set. |
 | **Physical actions** | A Raspberry Pi node gives Mirto a siren, lights, relays and sockets in the house. Every request is signed, and the node obeys only the computer it was paired with. |
-| **Your smart home, both ways** | Mirto finds the lights, plugs and sensors already on your MQTT broker — it does not ask you to type topics — and then works in both directions: a camera sees the dog and the porch light comes on, or the hallway sensor comes on and the node's speaker plays a welcome. From Telegram, `/on` and `/off`. The same limits apply: a siren switched on by hand uses the same three minutes every half hour. |
+| **Your smart home, both ways** | Mirto finds the lights, plugs and sensors already on your MQTT broker — it does not ask you to type topics — and then works in both directions: a camera sees the dog and the porch light comes on, or the hallway sensor comes on and the node's speaker plays a welcome. From Telegram, `/on` and `/off`. The same limits apply: a siren switched on by hand uses the same three minutes every half hour. And the other way round, **Home Assistant finds Mirto on its own**: nothing to configure, no YAML to write — armed state and a motion sensor per camera appear as a device called Mirto, and they go *unavailable* when Mirto is not running rather than sitting on their last value. |
 | **Deterrents** | Sounds that move animals on, not people: raptor calls, a crow alarm, a shot, or your own recordings — chosen per species, rate-limited, and never aimed at a person. |
 | **When it is armed** | Arm and disarm from the app or from Telegram, on a weekly schedule, on date ranges, or by themselves when the phones of the people who live there leave the Wi-Fi. |
 | **Limits you cannot switch off** | The siren stops after 3 minutes and cannot run more than 3 minutes in any 30. Every output switches itself off. Nothing unlocks anything. Deterrents never point at a person. These are enforced twice: in the app, and again in the node, which does not trust the app. |
@@ -301,7 +301,7 @@ pyinstaller packaging/mirto.spec     # macOS → dist/Mirto.app · Windows → d
 On Windows, [Inno Setup 6](https://jrsoftware.org/isinfo.php) turns that folder into an installer:
 
 ```bat
-iscc /DMirtoVersion=0.2.0 packaging\mirto.iss   :: → dist\Mirto-0.2.0-setup.exe
+iscc /DMirtoVersion=0.3.0 packaging\mirto.iss   :: → dist\Mirto-0.3.0-setup.exe
 ```
 
 Tagging `v<version>` does all of this in CI and opens a draft Release with both files, their SHA-256 sums

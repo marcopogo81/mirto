@@ -5,13 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 > **The program used to be called MyHouse** (until 7 November 2026). Entries below that say *Mirto* for
 > dates before then are not a mistake: the name was changed throughout rather than left half-and-half.
 
-## [Unreleased]
+## [0.3.0] – 2026-12-03
 
 ### Your smart home, both ways
 
 Mirto now sees the lights, plugs and sensors already on your **MQTT broker**, drives them, and reacts to
-them. It is the half of the Home Assistant work that faces your house; the half that faces Home Assistant —
-Mirto publishing its own events and announcing itself — is not in here yet.
+them — and, the other way round, tells the broker what is happening and announces itself so Home Assistant
+finds it without anyone writing a line of YAML. Both halves are in this release; the three sections below
+follow that order.
 
 - **It finds the devices, you don't type topics.** Three ways, tried in that order: the generic announcement
   that ESPHome and friends publish; the language of the brand, recognised from what exists on the broker

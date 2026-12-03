@@ -52,7 +52,7 @@ Mirto does not ask and sends nothing.
 - **If you say yes**, once a day Mirto sends:
 
   ```json
-  {"id": "3f9c…", "version": "0.2.0", "os": "macOS 15", "lang": "en", "cameras": "2-4",
+  {"id": "3f9c…", "version": "0.3.0", "os": "macOS 15", "lang": "en", "cameras": "2-4",
    "nodes": "1", "recording": "events", "features": ["telegram"]}
   ```
 
@@ -62,7 +62,7 @@ Mirto does not ask and sends nothing.
   from the server**. Cameras and nodes are sent in ranges (0, 1, 2-4, 5-9, 10+). `recording` and `features` say which
   recording mode and which features are switched on (Telegram, email, SMS, presence, schedule, microphone, node
   actions, deterrents, categories other than people).
-- **If you say no**, Mirto sends **once** the message `{"version": "0.2.0"}`. It carries no ID and no data about
+- **If you say no**, Mirto sends **once** the message `{"version": "0.3.0"}`. It carries no ID and no data about
   your computer, so people who decline are counted without being recognisable.
 - **Never sent**: photos, video, audio, camera or node names, addresses (IP, MAC, URLs), Telegram, email or SMS
   data, events, thresholds or any other setting value beyond the list above.

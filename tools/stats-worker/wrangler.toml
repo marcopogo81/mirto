@@ -14,7 +14,7 @@ preview_urls = false    # niente indirizzi di anteprima pubblici
 enabled = false
 
 [vars]
-LATEST_VERSION = "0.2.0"   # l'ultima versione pubblicata: Mirto avvisa chi ne ha una più vecchia
+LATEST_VERSION = "0.3.0"   # l'ultima versione pubblicata: Mirto avvisa chi ne ha una più vecchia
 
 [[d1_databases]]
 binding = "DB"

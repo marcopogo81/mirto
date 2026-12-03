@@ -7,7 +7,7 @@ di una persona e avvisa i Mirto Admin (Telegram, email, SMS opzionale).
 Può inoltre comandare dispositivi di deterrenza su nodi esterni via HTTP.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 APP_NAME = "Mirto"
 
 # Il nome di prima sta qui perche' lo guardano in due: ``config`` per le cartelle dei dati e
