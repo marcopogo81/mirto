@@ -42,7 +42,7 @@ The node is a Raspberry Pi with a camera and a speaker that Mirto pairs with onc
 
 | Board | Memory | Status | Last checked | Notes |
 |---|---|---|---|---|
-| Raspberry Pi 4 Model B (Rev 1.2) | 8 GB | ✅ Tested | Nov 2026 | The reference node, in service every day: camera, siren, microphone, ring-buffer recording, pairing from both macOS and Windows |
+| Raspberry Pi 4 Model B (Rev 1.2) | 8 GB | ✅ Tested | Dec 2026 | The reference node, in service every day: camera, siren, microphone, ring-buffer recording, pairing from both macOS and Windows |
 | Raspberry Pi 3 Model B (Rev 1.2) | 1 GB | ⚠️ Tested, with limits | Oct 2026 | The ready-made image was tested on it end to end: blank card, first boot, pairing, camera in the grid. Its Ethernet is 100 Mbit/s shared with USB, and recording at 1080p under load has not been measured |
 | Raspberry Pi 5 | – | ❔ Supported, no test on record | – | Listed in the user guide next to the Pi 4; we do not own one |
 | Raspberry Pi Zero family | – | ❔ Supported, no test on record | – | Never tried |
@@ -58,7 +58,7 @@ cameras that offer a local RTSP stream, and the camera of a node.
 | Camera | Kind | Connected to | Status | Last checked | Notes |
 |---|---|---|---|---|---|
 | MacBook Air built-in camera | Built-in | Mac | ✅ Tested | Dec 2026 | Found on its own, stable ID |
-| Raspberry Pi Camera Module, NoIR | Node camera | Raspberry Pi 4 | ✅ Tested | Nov 2026 | The night camera of the reference node. A NoIR module needs an infrared illuminator to see in the dark |
+| Raspberry Pi Camera Module, NoIR | Node camera | Raspberry Pi 4 | ✅ Tested | Dec 2026 | The night camera of the reference node. A NoIR module needs an infrared illuminator to see in the dark |
 | Raspberry Pi Camera Module v2 (Sony IMX219) | Node camera | Raspberry Pi 3 Model B | ✅ Tested | Oct 2026 | Standard module, not NoIR |
 | USB webcam (UVC) | USB | Mac | ✅ Tested | Dec 2026 | Works on the MacBook Air above. The model was not written down |
 | USB webcam (UVC) | USB | Windows PC | ❔ Supported, no test on record | – | Not tried yet: the next thing on our list |
