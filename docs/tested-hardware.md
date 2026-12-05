@@ -42,7 +42,7 @@ The node is a Raspberry Pi with a camera and a speaker that Mirto pairs with onc
 
 | Board | Memory | Status | Last checked | Notes |
 |---|---|---|---|---|
-| Raspberry Pi 4 Model B (Rev 1.2) | – | ✅ Tested | Nov 2026 | The reference node, in service every day: camera, siren, microphone, ring-buffer recording, pairing from both macOS and Windows |
+| Raspberry Pi 4 Model B (Rev 1.2) | 8 GB | ✅ Tested | Nov 2026 | The reference node, in service every day: camera, siren, microphone, ring-buffer recording, pairing from both macOS and Windows |
 | Raspberry Pi 3 Model B (Rev 1.2) | 1 GB | ⚠️ Tested, with limits | Oct 2026 | The ready-made image was tested on it end to end: blank card, first boot, pairing, camera in the grid. Its Ethernet is 100 Mbit/s shared with USB, and recording at 1080p under load has not been measured |
 | Raspberry Pi 5 | – | ❔ Supported, no test on record | – | Listed in the user guide next to the Pi 4; we do not own one |
 | Raspberry Pi Zero family | – | ❔ Supported, no test on record | – | Never tried |
@@ -60,9 +60,9 @@ cameras that offer a local RTSP stream, and the camera of a node.
 | MacBook Air built-in camera | Built-in | Mac | ✅ Tested | Dec 2026 | Found on its own, stable ID |
 | Raspberry Pi Camera Module, NoIR | Node camera | Raspberry Pi 4 | ✅ Tested | Nov 2026 | The night camera of the reference node. A NoIR module needs an infrared illuminator to see in the dark |
 | Raspberry Pi Camera Module v2 (Sony IMX219) | Node camera | Raspberry Pi 3 Model B | ✅ Tested | Oct 2026 | Standard module, not NoIR |
-| USB webcam (UVC) | USB | Mac | ❔ Supported, no test on record | – | Used during development, but no model was written down |
+| USB webcam (UVC) | USB | Mac | ✅ Tested | Dec 2026 | Works on the MacBook Air above. The model was not written down |
 | USB webcam (UVC) | USB | Windows PC | ❔ Supported, no test on record | – | Not tried yet: the next thing on our list |
-| iPhone as a camera (Continuity Camera) | Wireless | Mac | ❔ Supported, no test on record | – | The user guide describes it; no test was written down |
+| iPhone 12 as a camera (Continuity Camera) | Wireless | Mac | ✅ Tested | Dec 2026 | Works with the MacBook Air above. Switch it off in Mirto if you do not want the phone used every time it comes near the computer |
 | Third-party network camera with RTSP or ONVIF | Network | Any | ❔ Supported, no test on record | – | **No third-party IP camera has been tested yet.** The node's own camera uses the same RTSP path every day, which is why we expect them to work |
 | Linklemo Wi-Fi camera (firmware 2.0.0-45-3) | Wi-Fi, cloud only | – | ❌ Does not work | Oct 2026 | It offers no local stream at all: no RTSP, no ONVIF, no open port on the home network. It only talks to its maker's servers, so there is nothing for Mirto, or any other program, to connect to |
 
@@ -100,7 +100,7 @@ Used by the node for the siren, the deterrent sounds and voice messages.
 |---|---|---|---|---|---|
 | Generic USB speaker (Jieli UACDemoV1.0) | USB | Raspberry Pi 4 | ⚠️ Tested, with limits | Oct 2026 | Works well. **A USB speaker that is switched off still looks present**: the node plays, nothing is heard, and neither the node nor Mirto can tell. On this model the red light is on when it is off |
 | Wired speaker on the 3.5 mm jack | Jack | Raspberry Pi 4 | ✅ Tested | Oct 2026 | The most reliable choice for a permanent installation |
-| JBL Flip 6 | Bluetooth | Raspberry Pi 4 | ⚠️ Tested, with limits | Nov 2026 | It plays, and pairing from Mirto takes about ten seconds. But a Bluetooth speaker switches itself off after a while, can be taken over by a phone, and loses the pairing if you put it back in pairing mode. Fine for trying things out, not for a siren you rely on |
+| JBL Flip 6 | Bluetooth | Raspberry Pi 4 | ✅ Tested | Dec 2026 | Plays very well from the node, and pairing from Mirto takes about ten seconds. Keep in mind that any Bluetooth speaker switches itself off after a while, can be taken over by a phone, and loses the pairing if you put it back in pairing mode: for a siren you rely on, a wired speaker is safer |
 | Monitor or TV speakers | HDMI | Raspberry Pi | ❔ Supported, no test on record | – | The output can be chosen; nobody has listened to it |
 
 If the chosen speaker does not answer, the siren still sounds from the next available output.
