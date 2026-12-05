@@ -183,6 +183,9 @@ vendor's own pages. They change, and this table is only as honest as its dates.*
 - Python **3.11+**.
 - A Telegram account for alerts; optionally a Gmail account (app password) for email.
 
+Which computers, Raspberry Pi boards, cameras, microphones and speakers Mirto has really been run on,
+and which ones failed: [Hardware tested with Mirto](docs/tested-hardware.md).
+
 ## Quick start (macOS)
 
 Ready-made builds — a `.dmg` for macOS and an installer for Windows — are on the
