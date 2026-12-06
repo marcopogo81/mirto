@@ -576,7 +576,7 @@ class RecordingManager:
         cid = cam["id"]
         mode = self.mode_for(cid)
         if not cam.get("enabled", True):
-            return "off", _("camera spenta (Tutte le cam)")
+            return "off", _("camera spenta (Camere e microfoni)")
         if not cam.get("connected", True):
             return "off", _("camera non collegata")
         if not self.enabled:

@@ -23,6 +23,7 @@ import time
 
 from ..actions.diagnosi import (ASSENTE, ATTENZIONE, BOLLENTE, CALDO, ICONE, OK, ROTTO,
                                 rete_debole, rete_in_parole, riassunto_nodo)
+from ..audio.monitor import MIC_DEL_COMPUTER
 from ..durate import fra_quanto
 from ..i18n import N_, _, questo_computer
 from . import colori as T
@@ -140,6 +141,28 @@ def level_bar(level: float) -> str:
     db = 20 * math.log10(max(level, 1e-5))          # -100 … 0 dB
     n = max(0, min(8, int((db + 60) / 60 * 8)))      # -60 dB → 0 tacche, 0 dB → 8
     return "▮" * n + "▯" * (8 - n)
+
+
+def riga_del_microfono(acceso: bool, stato: dict | None, errore: str = "") -> dict:
+    """La riga del microfono del computer, come la vuole :class:`MicCard`.
+
+    Sta qui, fuori dalle finestre, per lo stesso motivo di `colonne_griglia`: è l'unica parte che si
+    può provare dove Qt non c'è — e il conto giusto non è ovvio, perché **«acceso» e «sente» sono
+    due cose diverse** e vanno dette tutte e due. La configurazione dice se Mirto lo deve ascoltare;
+    che l'audio stia davvero arrivando lo sa solo il riconoscitore dei suoni. Un microfono acceso
+    senza audio manda a cercare il permesso del sistema; uno che riceve e sta zitto manda a cercare
+    il guadagno. Indicare «in ascolto» in tutti e due i casi manderebbe nel posto sbagliato.
+
+    Un guasto (`errore`) vince su tutto: è la cosa che spiega perché non succede niente.
+    """
+    livello = float((stato or {}).get("level") or 0.0)
+    return {"id": (stato or {}).get("id") or MIC_DEL_COMPUTER,
+            "name": _("Microfono del {computer}", computer=questo_computer()),
+            "kind": _("Ingresso predefinito del sistema"),
+            "enabled": bool(acceso),
+            "live": bool(acceso and (stato or {}).get("live")),
+            "level": livello if acceso else 0.0,
+            "error": errore or (stato or {}).get("error") or ""}
 
 
 def colonne_griglia(larghezza: int, larghezza_box: int, spazio: int = 8, massimo: int = 4) -> int:
@@ -496,7 +519,7 @@ def nodes_detail(nodes: list[dict], node_cams: dict | None = None, cams: list[di
                 state = _("<span style='color:{alarm}'>⚠ streaming fermo sul nodo</span>", alarm=T.ALARM)
                 stati_cam.append(ROTTO)
             elif cam is None:
-                state = (_("{esc} <span style='color:{info}'>da aggiungere (Tutte le cam → Trovate in rete)</span>", esc=_esc(nc['percorso']), info=T.INFO))
+                state = (_("{esc} <span style='color:{info}'>da aggiungere (Camere e microfoni → Trovate in rete)</span>", esc=_esc(nc['percorso']), info=T.INFO))
                 stati_cam.append(ATTENZIONE)
             elif not cam["enabled"]:
                 state = _("{esc} <span style='color:{faint}'>spenta in Mirto</span>", esc=_esc(cam['name']), faint=T.FAINT)

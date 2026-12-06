@@ -485,7 +485,7 @@ def segui_il_nome(config, node_id: str, vecchio: str, nuovo: str) -> dict:
 
     La camera di un nodo nasce col nome del nodo («Studio», o «Studio – cam» se ne ha più d'una), e le
     azioni proposte nascono «Sirena … – Studio». Rinominando il nodo in «Ingresso», il 21/10, restavano
-    tutte col nome vecchio: in *Tutte le cam* una camera «Studio» su un nodo che si chiama «Ingresso».
+    tutte col nome vecchio: in *Camere e microfoni* una camera «Studio» su un nodo che si chiama «Ingresso».
 
     Regola: si cambia solo quello che è ancora il nome di fabbrica. Un nome scelto da una persona non si
     tocca — è suo, e il nodo non ha voce in capitolo. L'identificativo della camera non cambia mai: è la

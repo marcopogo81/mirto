@@ -3,7 +3,7 @@
 """Scoperta delle camere di rete via mDNS/Bonjour (servizio ``_rtsp._tcp``).
 
 Le camere che si annunciano in rete locale (per esempio il Raspberry con
-MediaMTX e il file Avahi ``mirto-cam.service``) compaiono in "Tutte le cam"
+MediaMTX e il file Avahi ``mirto-cam.service``) compaiono in "Camere e microfoni"
 nella sezione "Trovate in rete", pronte da aggiungere con un clic.
 
 Record TXT riconosciuti (tutti facoltativi):
@@ -41,7 +41,7 @@ PREFISSO_NODO = "mirto-"
 DEFAULT_RTSP_PORT = 554
 PROBE_TIMEOUT = 1.0   # secondi per controllare se un indirizzo risponde
 REFRESH_SECONDS = 10  # ogni quanto ricontrollare gli indirizzi delle camere trovate
-FAST_REFRESH_SECONDS = 2  # mentre l'utente guarda "Tutte le cam"
+FAST_REFRESH_SECONDS = 2  # mentre l'utente guarda "Camere e microfoni"
 
 
 @dataclass(frozen=True)
@@ -259,7 +259,7 @@ class NetworkCameraBrowser:
 
     # --- aggiornamento periodico ----------------------------------------
     def set_interval(self, seconds: float) -> None:
-        """Cambia la frequenza dei controlli (più alta mentre si guarda "Tutte le cam")."""
+        """Cambia la frequenza dei controlli (più alta mentre si guarda "Camere e microfoni")."""
         if seconds != self.interval:
             self.interval = seconds
             self._wake.set()

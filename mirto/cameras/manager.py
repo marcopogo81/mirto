@@ -258,7 +258,7 @@ class CameraManager:
         return out
 
     def network_watch(self, fast: bool) -> None:
-        """Controlli di rete frequenti (``fast``) mentre l'utente guarda "Tutte le cam"."""
+        """Controlli di rete frequenti (``fast``) mentre l'utente guarda "Camere e microfoni"."""
         if self.network_browser is None:
             return
         self.network_browser.set_interval(FAST_REFRESH_SECONDS if fast else REFRESH_SECONDS)
@@ -326,7 +326,7 @@ class CameraManager:
     def _enabled(self, cam: CameraInfo) -> bool:
         return bool(self.override(cam.id).get("enabled", True))
 
-    # --- elenco completo per la sezione "Tutte le cam" -----------------
+    # --- elenco completo per la sezione "Camere e microfoni" -----------------
     @staticmethod
     def kind_label(cam: CameraInfo) -> str:
         if cam.kind == "network":
@@ -346,7 +346,7 @@ class CameraManager:
         return _("USB / esterna")
 
     def all_cameras(self) -> list[dict]:
-        """Tutte le camere conosciute, anche quelle disattivate o scollegate.
+        """Camere e microfoniere conosciute, anche quelle disattivate o scollegate.
 
         Ogni voce: id, name (nome mostrato), original (nome del sistema), kind, enabled,
         connected (vista ora dal computer), status (stato della sorgente se attiva).
@@ -405,7 +405,7 @@ class CameraManager:
         # Prima le camere "semplici", poi quelle di ogni nodo raggruppate; le scollegate in fondo.
         #
         # **Accesa o spenta non entra nell'ordine.** Ci entrava fino al 25/10, per mettere in cima
-        # quelle in uso, e costava molto più di quello che rendeva: in «Tutte le cam» l'interruttore
+        # quelle in uso, e costava molto più di quello che rendeva: in «Camere e microfoni» l'interruttore
         # si preme in una riga, e una riga che si sposta *per via della pressione* porta un'altra
         # camera sotto il dito. Marco: *«se attivo la cam dell'iPhone si attiva quella del MacBook e
         # viceversa»* — non si attivava l'altra, si erano scambiate di posto nel momento del clic.

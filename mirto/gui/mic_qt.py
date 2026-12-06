@@ -2,7 +2,8 @@
 # Copyright 2026 Marco Dalicco
 """Microfono del Mac (o del PC) per il riconoscimento dei suoni, con Qt Multimedia.
 
-Si accende e si spegne da solo seguendo ``audio.mac_mic`` (Impostazioni → Suoni). L'audio passa
+Si accende e si spegne da solo seguendo ``audio.mac_mic``, che si scrive da un posto solo:
+la scheda «Camere e microfoni» della home, accanto alle camere dello stesso computer. L'audio passa
 in memoria al monitor dei suoni (``core.audio``) e non viene mai salvato né inviato.
 """
 
@@ -15,11 +16,10 @@ import numpy as np
 from PySide6.QtCore import QObject, QTimer
 
 from ..audio.classifier import to_mono_16k
+from ..audio.monitor import MIC_DEL_COMPUTER as SOURCE_ID
 from ..i18n import _, questo_computer
 
 log = logging.getLogger(__name__)
-
-SOURCE_ID = "mac"
 
 
 class MacMicCapture(QObject):

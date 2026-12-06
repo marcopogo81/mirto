@@ -219,5 +219,70 @@ class LaPaginaRivediTest(unittest.TestCase):
         return False
 
 
+class LInterruttoreDelMicrofonoStaNellaSchedaDellHardwareTest(unittest.TestCase):
+    """Il microfono del computer si accende dalla scheda «Camere e microfoni», e la riga dice il vero.
+
+    Qui si costruisce la finestra **per davvero**, come `LaFinestraSiApreTest`, e per la stessa
+    ragione: dal 14/11 sappiamo che un pezzo di interfaccia che nessuna prova costruisce e' un pezzo
+    che scopre Marco aprendo Mirto. `_refresh_cards` gira su un timer, quindi un errore li' dentro
+    non e' un difetto grafico: e' la scheda che smette di aggiornarsi.
+
+    Nota onesta: senza PySide6 questa prova si salta, e nel contenitore dove e' stata scritta PySide6
+    non c'e' e non si puo' installare (niente rete verso pypi) — quindi l'ho vista passare solo in
+    CI, non fallire prima. I guardiani che **ho** visto fallire stanno in `test_core.py`
+    (`IlMicrofonoDelComputerSiAccendeDaUnPostoSolo`, `LaRigaDelMicrofonoDiceAccesoESenteSeparati`):
+    quelli non chiedono Qt perche' la riga si compone in `sistema.riga_del_microfono`.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from mirto.core import MirtoCore
+
+        self.cartella = tempfile.TemporaryDirectory()
+        self.addCleanup(self.cartella.cleanup)
+        os.environ["MIRTO_DATA_DIR"] = self.cartella.name
+        self.cfg = Config(Path(self.cartella.name) / "c.yaml")
+        segreti = SecretStore()
+        segreti._kr = None          # noqa: SLF001
+        self.core = MirtoCore(self.cfg, segreti, discover=lambda: [])
+        self.addCleanup(self.core.stop)
+
+    def _finestra(self):
+        from mirto.gui.app import MainWindow
+
+        win = MainWindow(self.core)
+        self.addCleanup(win.deleteLater)
+        return win
+
+    def test_the_card_is_there_and_keeps_refreshing(self):
+        win = self._finestra()
+        self.assertTrue(hasattr(win, "mic_card"), "la sezione Microfoni non e' stata costruita")
+        for _ in range(3):
+            win._refresh_cards()        # noqa: SLF001
+        self.assertFalse(win.mic_card.mic["enabled"], "di serie il microfono e' spento")
+
+    def test_the_switch_writes_the_configuration_and_the_card_follows(self):
+        win = self._finestra()
+        win._toggle_mac_mic("mac", True)        # noqa: SLF001
+        self.assertTrue(self.cfg.get("audio.mac_mic"), "l'interruttore deve scrivere la configurazione")
+        self.assertTrue(win.mic_card.mic["enabled"], "e la riga deve essersi aggiornata da sola")
+        win._toggle_mac_mic("mac", False)       # noqa: SLF001
+        self.assertFalse(self.cfg.get("audio.mac_mic"))
+        self.assertFalse(win.mic_card.mic["enabled"])
+
+    def test_the_tab_says_what_is_in_it(self):
+        """L'etichetta della scheda non deve tornare a nominare solo le camere: ora ci sono i microfoni."""
+        win = self._finestra()
+        win._update_view_header()               # noqa: SLF001
+        self.assertIn("microfoni", win.tab_all.text().lower())
+
 if __name__ == "__main__":
     unittest.main()

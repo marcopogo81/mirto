@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from . import theme as T
 from ..anteprime import misura_anteprima
 from ..i18n import N_, _
-from .sistema import colonne_griglia
+from .sistema import colonne_griglia, level_bar
 from .testi import immagine_ferma
 
 
@@ -1200,13 +1200,13 @@ class SizeSlider(QWidget):
 
 
 class AddTile(QWidget):
-    """Casella tratteggiata in fondo alla griglia: porta alla sezione "Tutte le cam"."""
+    """Casella tratteggiata in fondo alla griglia: porta alla sezione "Camere e microfoni"."""
 
     clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.title = _('Tutte le cam')
+        self.title = _('Camere e microfoni')
         self.detail = ""
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(_('Scegli quali camere usa Mirto'))
@@ -1258,7 +1258,7 @@ class CameraGrid(QWidget):
     """Griglia delle camere usate da Mirto: caselle 16:9 sempre della stessa misura.
 
     Anche con una sola camera resta una griglia (almeno 2 colonne, l'ultima casella
-    è "Tutte le cam"), così è chiaro che qui compaiono tutte le camere attive.
+    è "Camere e microfoni"), così è chiaro che qui compaiono tutte le camere attive.
     """
 
     GAP = 14
@@ -1352,7 +1352,7 @@ class Switch(QAbstractButton):
 
 
 class CameraCard(QFrame):
-    """Voce della sezione "Tutte le cam": anteprima, nome, tipo, stato, interruttore."""
+    """Voce della sezione "Camere e microfoni": anteprima, nome, tipo, stato, interruttore."""
 
     toggled = Signal(str, bool)
     rename_requested = Signal(str)
@@ -1485,6 +1485,99 @@ class CameraCard(QFrame):
     def set_message(self, text: str) -> None:
         self.thumb.setPixmap(QPixmap())
         self.thumb.setText(text)
+
+
+class MicCard(QFrame):
+    """Voce «Microfoni» della scheda delle camere: livello dal vivo, nome, stato, interruttore.
+
+    Ha la stessa forma di :class:`CameraCard` apposta. Fino al 6/12 il microfono del Mac si
+    accendeva da *Impostazioni → AI → Microfoni* e la camera del Mac dalla home: due pezzi di
+    hardware dello stesso computer, in due posti diversi, uno dei quali chiamato «AI». Marco:
+    *«vorrei che l'uso dell'hardware del pc fosse circoscritto tutto in un punto»*. Qui il
+    microfono e' una riga come una camera, e al posto dell'anteprima c'e' il **livello che si
+    muove** — che per un microfono e' l'anteprima: e' l'unica cosa che fa vedere che sente.
+    """
+
+    toggled = Signal(str, bool)
+
+    def __init__(self, mic: dict, parent=None):
+        super().__init__(parent)
+        self.setObjectName("camCard")
+        self.mic_id = mic["id"]
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 12, 16, 12)
+        lay.setSpacing(16)
+        self.meter = QLabel()
+        self.meter.setFixedSize(176, 99)
+        self.meter.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.meter.setStyleSheet(f"background:#0E141C; border-radius:8px; color:{T.FAINT}; "
+                                 f"font-size:{T.SIZE_TITLE}px; letter-spacing:2px;")
+        lay.addWidget(self.meter)
+
+        text = QVBoxLayout()
+        text.setSpacing(4)
+        self.name_lb = label("", size=T.SIZE_TITLE, weight=700)
+        self.kind_lb = label("", obj="faint")
+        for lb in (self.name_lb, self.kind_lb):
+            lb.setWordWrap(True)
+            lb.setMinimumWidth(80)
+        self.state_row = StatusRow()
+        text.addStretch(1)
+        text.addWidget(self.name_lb)
+        text.addWidget(self.kind_lb)
+        text.addWidget(self.state_row)
+        text.addStretch(1)
+        lay.addLayout(text, 1)
+
+        sw_box = QVBoxLayout()
+        sw_box.setSpacing(4)
+        self.switch = Switch()
+        self.switch.toggled.connect(lambda on: self.toggled.emit(self.mic_id, on))
+        self.switch_lb = label("", obj="faint")
+        self.switch_lb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sw_box.addStretch(1)
+        sw_box.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignHCenter)
+        sw_box.addWidget(self.switch_lb)
+        sw_box.addStretch(1)
+        box = QWidget()
+        box.setFixedWidth(84)
+        box.setLayout(sw_box)
+        lay.addWidget(box)
+        self.update_mic(mic)
+
+    def update_mic(self, mic: dict) -> None:
+        """``{id, name, kind, enabled, live, level, error}``.
+
+        **«Acceso» e «sente» sono due cose diverse**, e vanno dette tutte e due: un microfono acceso
+        che non riceve audio manda a cercare il permesso di macOS, uno che riceve e sta zitto manda a
+        cercare il guadagno. E' la stessa distinzione della riga dei microfoni dei nodi in *Sistema*.
+        """
+        self.mic = mic
+        self.name_lb.setText(mic["name"])
+        self.kind_lb.setText(mic.get("kind") or "")
+        if mic.get("error"):
+            self.state_row.set(T.ALARM, mic["error"])
+        elif not mic["enabled"]:
+            self.state_row.set(T.DISARMED, _('Spento: Mirto non lo usa'))
+        elif mic.get("live"):
+            self.state_row.set(T.ARMED, _('In ascolto'))
+        else:
+            self.state_row.set(T.PAUSED, _('Acceso · nessun audio'))
+        self.switch.blockSignals(True)
+        self.switch.setChecked(bool(mic["enabled"]))
+        self.switch.blockSignals(False)
+        self.switch_lb.setText(_("Attivo") if mic["enabled"] else _("Spento"))
+        self.switch_lb.setStyleSheet(f"color:{T.ARMED if mic['enabled'] else T.FAINT}; font-size:{T.SIZE_SMALL}px;"
+                                     "font-weight:600;")
+        if mic["enabled"] and not mic.get("error"):
+            self.meter.setText(level_bar(float(mic.get("level") or 0.0)))
+            self.meter.setStyleSheet(f"background:#0E141C; border-radius:8px; letter-spacing:2px; "
+                                     f"font-size:{T.SIZE_TITLE}px; "
+                                     f"color:{T.ARMED if mic.get('live') else T.FAINT};")
+        else:
+            self.meter.setText(_("Spento"))
+            self.meter.setStyleSheet(f"background:#0E141C; border-radius:8px; color:{T.FAINT}; "
+                                     f"font-size:{T.SIZE_SMALL}px;")
 
 
 class WarningSign(QWidget):

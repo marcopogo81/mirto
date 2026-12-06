@@ -3,7 +3,7 @@
 """Finestra principale di Mirto – stile "centrale notturna".
 
   ┌ fascia di stato colorata (verde protetta · ambra in pausa · grigio non protetta · rosso allarme) ┐
-  │ colonna stato e comandi │ griglia camere / Tutte le cam │ cronologia eventi │
+  │ colonna stato e comandi │ griglia camere / Camere e microfoni │ cronologia eventi │
 Menu del Mac: Mirto, Prove, Aiuto.
 """
 
@@ -60,6 +60,7 @@ from .widgets import (
     HouseLogo,
     AddTile,
     CameraCard,
+    MicCard,
     CameraGrid,
     CameraTile,
     EventRow,
@@ -72,7 +73,8 @@ from ..i18n import N_, _, questo_computer
 from .sistema import (  # le righe di Sistema: testo senza Qt, cosi' si provano anche senza finestra
     MODEL_NAMES, STATE_WORDS, SUONA_DA, TELEGRAM_HELP, _duration, _esc, _gb, _pad,
     _short_action_name, ai_detail, cameras_detail, email_detail, legenda_icone, level_bar,
-    node_recording_text, nodes_detail, notifications_summary, recording_summary, riga_vista_flotta,
+    node_recording_text, nodes_detail, notifications_summary, recording_summary,
+    riga_del_microfono, riga_vista_flotta,
     righe_flotta, species_line, telegram_detail,
 )
 
@@ -423,7 +425,7 @@ class MainWindow(QMainWindow):
         self._update_pair_card()
 
     def _build_cameras(self) -> QWidget:
-        """Parte centrale: intestazione con le due viste, poi griglia, camera ingrandita o "Tutte le cam"."""
+        """Parte centrale: intestazione con le due viste, poi griglia, camera ingrandita o "Camere e microfoni"."""
         host = QWidget()
         lay = QVBoxLayout(host)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -509,12 +511,12 @@ class MainWindow(QMainWindow):
         return host
 
     def _build_all_cams(self) -> QWidget:
-        """Sezione "Tutte le cam": ogni camera vista dal computer, con l'interruttore per usarla o no."""
+        """Sezione "Camere e microfoni": ogni camera vista dal computer, con l'interruttore per usarla o no."""
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
-        intro = label(_("Qui ci sono tutte le camere che il computer vede. Accendi l'interruttore per farle usare a Mirto: compaiono nella griglia, vengono controllate e mandano gli avvisi. Le camere spente non vengono nemmeno aperte (la lucina resta spenta)."), obj="muted")
+        intro = label(_("Qui c'è tutto l'hardware che questo computer vede: le camere e il microfono. Accendi l'interruttore per farlo usare a Mirto. Le camere accese compaiono nella griglia, vengono controllate e mandano gli avvisi; quelle spente non vengono nemmeno aperte (la lucina resta spenta). I microfoni dei nodi si accendono sul nodo, in Impostazioni → Nodi."), obj="muted")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         scroll = QScrollArea()
@@ -533,6 +535,17 @@ class MainWindow(QMainWindow):
         scroll.setWidget(inner)
         self.cards_scroll = scroll
         lay.addWidget(scroll, 1)
+
+        # Microfoni di **questo computer**. Stanno qui e non in «AI → Microfoni» perche' accendere
+        # un microfono e' accendere un pezzo di hardware, esattamente come accendere una camera: fino
+        # al 6/12 le due cose stavano in due posti diversi, uno dei quali chiamato «AI». Quelli dei
+        # nodi restano sul nodo, perche' sono hardware del nodo.
+        mic_title = label(_('Microfoni'), weight=700)
+        mic_title.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL + 1}px; margin-top:6px;")
+        lay.addWidget(mic_title)
+        self.mic_card = MicCard(self._stato_microfono())
+        self.mic_card.toggled.connect(self._toggle_mac_mic)
+        lay.addWidget(self.mic_card)
 
         # Camere che si annunciano in rete (mDNS). Il riquadro resta SEMPRE visibile e le
         # righe non vengono mai distrutte: farlo apparire e sparire lasciava su macOS
@@ -1147,7 +1160,7 @@ class MainWindow(QMainWindow):
         cam_detail = cameras_detail(cams, new_net, self.cam_nodes, aperta)
         # il più serve solo se c'è davvero qualcosa di nascosto: camere spente o non più collegate
         altre = any(not c["enabled"] or not c["connected"] for c in cams)
-        tip = _('Camere usate da Mirto; si scelgono in Tutte le cam')
+        tip = _('Camere usate da Mirto; si scelgono in Camere e microfoni')
         quanto = dict(chiave="camere", aperto=aperta, espandibile=altre)
         if boot["cameras"]:
             self.row_cams.set(T.PAUSED, _("Camere: collegamento {online}/{total}…", online=online, total=len(srcs)) if srcs else _('Camere: ricerca…'),
@@ -1493,7 +1506,7 @@ class MainWindow(QMainWindow):
         pieno = "<br>".join(lines)
         detail = pieno if aperta else ""
         quanto = dict(chiave="suoni", aperto=aperta, espandibile=bool(pieno))
-        tip = _("Impostazioni → AI → Microfoni")
+        tip = _("Camere e microfoni · Impostazioni → AI → Microfoni per i suoni")
         if mic is not None and mic.error:
             # un microfono rotto lo si dice sempre, anche a riga chiusa: è un guasto, non un dettaglio
             self.row_audio.set(T.ALARM, _("Suoni: problema con il microfono"), tip,
@@ -1560,13 +1573,13 @@ class MainWindow(QMainWindow):
         found = sum(1 for c in cams if c["connected"])
         active = len(self.tiles)
         self.tab_grid.setText(_('  Griglia camere ({active})', active=active))
-        self.tab_all.setText(_('  Tutte le cam ({found})', found=found))
+        self.tab_all.setText(_('  Camere e microfoni'))
         if not found:
             self.add_tile.set_text(_('Nessuna camera trovata'), _('Collega una camera o controlla il permesso Fotocamera'))
         elif not active:
             self.add_tile.set_text(_('Nessuna camera attiva'), _('{found} trovate: tocca qui per scegliere quali usare', found=found))
         else:
-            self.add_tile.set_text(_('Tutte le cam'), _('{active} in uso su {found} trovate · tocca per scegliere', active=active, found=found))
+            self.add_tile.set_text(_('Camere e microfoni'), _('{active} in uso su {found} trovate · tocca per scegliere', active=active, found=found))
         page = self.stack.currentIndex()
         if hasattr(self, "timeline_panel"):  # la striscia degli eventi serve con le camere dal vivo, non altrove
             self.timeline_panel.setVisible(page in (0, 1))
@@ -1655,7 +1668,7 @@ class MainWindow(QMainWindow):
         self.cards_timer.start(1000)
         self._update_view_header()
 
-    # ------------------------------------------------------------------ Tutte le cam
+    # ------------------------------------------------------------------ Camere e microfoni
     def _refresh_cards(self) -> None:
         # il riquadro "Trovate in rete" si aggiorna per primo e da solo: un errore nelle
         # schede delle camere non deve lasciarlo fermo su un elenco vecchio
@@ -1712,7 +1725,36 @@ class MainWindow(QMainWindow):
                 if frame is not None and seq != card.last_seq:
                     card.last_seq = seq
                     card.set_frame(frame)
+        if hasattr(self, "mic_card"):
+            self.mic_card.update_mic(self._stato_microfono())
         self._update_view_header()
+
+    def _stato_microfono(self) -> dict:
+        """Raccoglie le tre cose che servono alla riga del microfono; a comporla e' `sistema`."""
+        from ..audio.monitor import MIC_DEL_COMPUTER  # noqa: PLC0415
+
+        mon = self.core.audio
+        stato = next((s for s in (mon.status() if mon else []) if s["id"] == MIC_DEL_COMPUTER), None)
+        mic = getattr(self, "mic", None)
+        return riga_del_microfono(bool(self.core.config.get("audio.mac_mic", False)), stato,
+                                  mic.error if mic is not None else "")
+
+    def _toggle_mac_mic(self, _mic_id: str, on: bool) -> None:
+        """L'interruttore del microfono: scrive la configurazione, il resto si accende da solo.
+
+        `MacMicCapture.sync()` guarda `audio.mac_mic` ogni tre secondi e apre o chiude il microfono:
+        qui non si apre niente a mano, cosi' c'e' **una** strada che accende il microfono e non due
+        che possono discordare.
+        """
+        self.core.config.set("audio.mac_mic", bool(on))
+        self.core.config.save()
+        mic = getattr(self, "mic", None)
+        if mic is not None:
+            mic.error = ""          # un guasto vecchio non deve sopravvivere a un riaccendere
+            mic.sync()
+        self._info(_("Microfono del {computer}: {stato}.", computer=questo_computer(),
+                     stato=_("in ascolto") if on else _("spento, Mirto non lo usa più")))
+        self._refresh_cards()
 
     def _toggle_camera(self, cam_id: str, on: bool) -> None:
         cams = self.core.cameras.all_cameras()
@@ -2021,7 +2063,7 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         sources = self.core.cameras.sources
         page = self.stack.currentIndex()
-        if page in (2, 3):  # Tutte le cam e Rivedi: niente immagini dal vivo da aggiornare
+        if page in (2, 3):  # Camere e microfoni e Rivedi: niente immagini dal vivo da aggiornare
             return
         targets = [(self.single_id, self.single)] if page == 1 and self.single_id else list(self.tiles.items())
         for cam_id, tile in targets:
@@ -2290,7 +2332,7 @@ def run_gui() -> int:
     core.start(threaded_discovery=default_threaded_discovery())
     from .mic_qt import MacMicCapture  # noqa: PLC0415
 
-    win.mic = MacMicCapture(core, win)  # si accende solo se attivato in Impostazioni → Suoni
+    win.mic = MacMicCapture(core, win)  # si accende solo se acceso in «Camere e microfoni»
     from .telemetry_ui import ask_consent  # noqa: PLC0415
 
     # Il contesto e' la finestra: se si chiude prima dei due secondi e mezzo, il consenso non si

@@ -165,7 +165,7 @@ e lascia `chiave-revocata`, così non torna nemmeno reinstallando.
 
 Il nodo dichiara a Mirto le camere che trasmette (le legge dall'annuncio `mirto-cam.service` di MediaMTX),
 con porta, percorso ed eventuali credenziali (`/etc/mirto-node/rtsp`, riga `utente:password`). Mirto **crea
-da solo** la camera del nodo: compare in *Tutte le cam* sotto il nome del nodo, segue l'indirizzo del nodo e non
+da solo** la camera del nodo: compare in *Camere e microfoni* sotto il nome del nodo, segue l'indirizzo del nodo e non
 appare tra le "Trovate in rete". Una camera aggiunta in passato a mano viene adottata dal nodo senza rifare nulla.
 
 ## 3d. Registrazione sul nodo (API 1.4)

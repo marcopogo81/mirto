@@ -705,7 +705,7 @@ def acl_in_sddl(percorso: Path) -> str:
 class LElencoNonSiRiordinaSottoIlDitoTest(unittest.TestCase):
     """Marco, 25/10: *«se attivo la cam dell'iPhone si attiva quella del MacBook e viceversa»*.
 
-    Non si attivava l'altra: l'elenco di «Tutte le cam» si **riordinava** nel momento del clic. Le
+    Non si attivava l'altra: l'elenco di «Camere e microfoni» si **riordinava** nel momento del clic. Le
     camere accese stavano in cima, quindi accenderne una la faceva saltare sopra l'altra, le schede
     si ricostruivano nell'ordine nuovo e sotto il dito finiva un'altra camera — con il suo
     interruttore, che a quel punto sembrava essersi mosso da solo.

@@ -64,7 +64,7 @@ DEFAULTS: dict[str, Any] = {
         "species_threshold": 0.35,     # probabilità minima del gruppo di uccelli
     },
     "audio": {
-        "mac_mic": False,              # ascolta il microfono del Mac (si attiva nelle Impostazioni → Suoni)
+        "mac_mic": False,              # microfono del computer: si accende nella home, «Camere e microfoni»
         "node_mics": True,             # ascolta i microfoni dei nodi che ne hanno uno
         "mac_camera": "",              # camera da fotografare quando il Mac sente qualcosa (vuoto = la prima)
         "watch": ["glass", "smoke_alarm", "alarm", "scream"],  # suoni che mandano un avviso

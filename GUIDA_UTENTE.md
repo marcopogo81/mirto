@@ -19,7 +19,7 @@ Immagini e registrazioni restano sul computer: escono soltanto le foto e le clip
 - [2b. Installazione su Windows](#2b-installazione-su-windows)
 - [3. Primo avvio](#3-primo-avvio)
 - [4. La finestra principale](#4-la-finestra-principale)
-- [5. Camere](#5-camere)
+- [5. Camere e microfoni](#5-camere-e-microfoni)
 - [6. Protezione e avvisi](#6-protezione-e-avvisi)
 - [7. Notifiche](#7-notifiche) – [7.1 Telegram](#71-telegram) · [7.2 Email](#72-email) · [7.3 SMS](#73-sms)
 - [8. Riconoscimento (AI)](#8-riconoscimento-ai) – [8.1 Camere](#81-camere-cosa-riconoscere) · [8.2 Microfoni](#82-microfoni-i-suoni)
@@ -119,7 +119,7 @@ L'installazione dai sorgenti su Windows è descritta nell'[Appendice B](#appendi
 4. **Avvio dei servizi.** Nella colonna *Sistema* le righe passano da ambra («collegamento…»,
    «caricamento…») a verde in pochi secondi. Al primo avvio viene scaricato il modello di riconoscimento
    (circa 3,7 MB), verificato con un'impronta SHA-256.
-5. **Scegli le camere** da usare in **Tutte le cam** (vedi [5](#5-camere)) e **configura Telegram** (vedi
+5. **Scegli le camere** da usare in **Camere e microfoni** (vedi [5](#5-camere-e-microfoni)) e **configura Telegram** (vedi
    [7.1](#71-telegram)).
 
 > **Immagine nera?** Chiudi Mirto del tutto (⌘Q / Ctrl+Q) e riaprilo: la prima volta, mentre il sistema
@@ -132,7 +132,7 @@ L'installazione dai sorgenti su Windows è descritta nell'[Appendice B](#appendi
 |---|---|
 | **Fascia di stato** (in alto) | Colore dello stato della protezione; lampeggia in rosso quando viene rilevata una persona |
 | **Colonna di sinistra** | Stato in grande con il logo, i comandi **ATTIVA/DISATTIVA PROTEZIONE**, **Silenzia 1 ora**, **FERMA TUTTO** (solo quando serve), **Impostazioni** e il riquadro **Sistema** |
-| **Area centrale** | Le viste **Griglia camere**, **Tutte le cam**, **Rivedi** e **Nodi** (quest'ultima solo con almeno un nodo abbinato) |
+| **Area centrale** | Le viste **Griglia camere**, **Camere e microfoni**, **Rivedi** e **Nodi** (quest'ultima solo con almeno un nodo abbinato) |
 | **Striscia Eventi** (sotto le camere) | Gli eventi recenti, dal più recente a sinistra |
 | **Barra inferiore** | Messaggi del programma, versione e autore |
 
@@ -142,8 +142,8 @@ L'installazione dai sorgenti su Windows è descritta nell'[Appendice B](#appendi
   ingrandisce una camera; **Torna alla griglia** (o un altro doppio clic) torna indietro. Passando il mouse
   sopra una camera compare il pulsante **Foto**; il **tasto destro** offre **Foto ora** e **Ingrandisci / torna
   alla griglia**. Il cursore in basso a destra regola la grandezza delle anteprime. L'ultima casella
-  tratteggiata apre **Tutte le cam**.
-- **Tutte le cam**: tutte le camere che il computer vede, per sceglierle e gestirle (vedi [5](#5-camere)).
+  tratteggiata apre **Camere e microfoni**.
+- **Camere e microfoni**: tutte le camere che il computer vede, per sceglierle e gestirle (vedi [5](#5-camere-e-microfoni)).
 - **Rivedi**: le registrazioni giorno per giorno (vedi [9](#9-registrazione-e-rivedi)).
 - **Nodi**: tutti i nodi abbinati in una tabella (vedi [12.4](#124-la-tabella-dei-nodi)).
 
@@ -189,10 +189,14 @@ compaiono con un cartello giallo: il pulsante rosso conferma, **Annulla** (o Esc
 
 ---
 
-## 5. Camere
+## 5. Camere e microfoni
 
-In **Tutte le cam** compaiono tutte le camere che il computer vede, raggruppate per origine (camere di
-questo computer e di rete, camere di ciascun nodo, camere non collegate). Per ogni camera:
+In **Camere e microfoni** c'è tutto l'hardware che questo computer vede. In alto le camere, raggruppate per
+origine (camere di questo computer e di rete, camere di ciascun nodo, camere non collegate); sotto, in
+**Microfoni**, il microfono del computer. È l'unico posto da cui si accende e si spegne l'hardware di
+questo computer: i microfoni e le camere dei **nodi** si accendono sul nodo, in *Impostazioni → Nodi*.
+
+Per ogni camera:
 
 | Comando | Funzione |
 |---|---|
@@ -391,7 +395,8 @@ luce sufficiente. Le soglie di questa scheda sono quelle di serie: un'azione pu�
 
 Mirto riconosce i suoni con un modello locale (YAMNet, ~15 MB, scaricato al primo uso).
 
-1. Spunta **Ascolta il microfono del computer**: la prima volta il sistema chiede il permesso **Microfono**.
+1. Accendi il microfono del computer in **Camere e microfoni** (vedi [5](#5-camere-e-microfoni)): la prima
+   volta il sistema chiede il permesso **Microfono**.
 2. In **Foto dalla camera** scegli quale camera fotografare quando il computer sente un suono.
 3. Il microfono di un **nodo** si accende in **Impostazioni → Nodi → Configurazione → Audio → Microfono** con
    **Usa questo microfono**; **Mirto ascolta questo microfono** lo usa per il riconoscimento (vedi
@@ -457,7 +462,7 @@ l'accelerazione hardware disponibile.
 
 ### La vista Rivedi
 
-**Rivedi** (in alto, accanto a *Griglia camere* e *Tutte le cam*) mostra le registrazioni di una camera giorno
+**Rivedi** (in alto, accanto a *Griglia camere* e *Camere e microfoni*) mostra le registrazioni di una camera giorno
 per giorno.
 
 - **Camera e giorno**: scegli la camera; ◀ ▶ cambiano giorno, **Oggi** torna a oggi, **📁 Cartella** apre i file
@@ -546,7 +551,7 @@ Mirto attende i minuti indicati prima di decidere che non c'è nessuno. Lo stato
 Un **nodo** è un dispositivo Mirto, per esempio un Raspberry, con tutto ciò che ha collegato: camere, casse
 (per sirena, suoni e messaggi vocali), luci, microfono, disco per le registrazioni. Si abbina una volta sola:
 
-- le sue camere compaiono da sole in *Tutte le cam*, raggruppate sotto il nome del nodo, e lo seguono anche se
+- le sue camere compaiono da sole in *Camere e microfoni*, raggruppate sotto il nome del nodo, e lo seguono anche se
   cambia indirizzo (cavo, Wi-Fi, nuovo IP);
 - si configura interamente da Mirto, senza terminale;
 - rimuovendolo si tolgono anche le sue camere e le azioni che agiscono solo su di lui.
@@ -931,7 +936,7 @@ Strumenti di diagnostica:
 | Problema | Soluzione |
 |---|---|
 | Immagine nera o camera che non si accende | Chiudi Mirto del tutto (⌘Q / Ctrl+Q) e riaprilo. Verifica il permesso in *Impostazioni di Sistema → Privacy e sicurezza → Fotocamera* (macOS). Dai sorgenti: `--diagnosi-camere` salva una foto per ogni camera |
-| Il nome della camera non corrisponde all'immagine | In **Tutte le cam** premi **Non è questa?** e scegli la camera giusta |
+| Il nome della camera non corrisponde all'immagine | In **Camere e microfoni** premi **Non è questa?** e scegli la camera giusta |
 | Non arrivano avvisi | Lo stato deve essere **Protetta** e non *In pausa*; tra due prove aspetta 2 minuti; controlla le categorie in **AI → Camere** |
 | Troppi falsi avvisi | Alza la soglia in **AI → Camere** di 0,05 alla volta; per animali e oggetti usa la loro soglia |
 | Gli uccelli restano «Uccello» senza gruppo | Il modello delle specie si scarica al primo uccello (serve internet); sotto il 35% di sicurezza il gruppo non viene indicato |

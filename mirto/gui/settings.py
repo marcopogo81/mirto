@@ -686,8 +686,7 @@ class SettingsDialog(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(help_box([
-            _("Spunta <b>Ascolta il microfono del {computer}</b> (il sistema chiede il permesso la prima volta).",
-              computer=questo_computer()),
+            _("Il microfono di questo computer si accende <b>nella home</b>, in «Camere e microfoni», insieme alle camere: l'hardware di questo computer sta tutto in un posto solo."),
             _("Il microfono di un nodo si accende e si ascolta da <b>Nodi → Configurazione → Audio → "
               "Microfono</b>."),
             _("Scegli quali suoni mandano un <b>avviso</b>: arriva la foto della camera vicina al microfono."),
@@ -695,14 +694,11 @@ class SettingsDialog(QDialog):
               "dell'azione in <b>Azioni</b>."),
         ], _('8.2 Microfoni: i suoni'), self))
         f = QFormLayout()
-        self.mac_mic = QCheckBox(_("Ascolta il microfono del {computer}", computer=questo_computer()))
-        self.mac_mic.setChecked(bool(self.cfg.get("audio.mac_mic", False)))
         self.mac_cam = QComboBox()
         self.mac_cam.addItem(_("La prima camera del {computer}", computer=questo_computer()), "")
         for c in self.core.cameras.all_cameras():
             self.mac_cam.addItem(c["name"], c["id"])
         self.mac_cam.setCurrentIndex(max(0, self.mac_cam.findData(self.cfg.get("audio.mac_camera", ""))))
-        f.addRow(self.mac_mic)
         f.addRow(_("Foto dalla camera"), self.mac_cam)
         lay.addLayout(f)
         title = QLabel(_("Suoni che mandano un avviso"))
@@ -2503,7 +2499,7 @@ class SettingsDialog(QDialog):
             if not r.get("in_linea"):
                 state = _("<span style='color:#E5484D'>⚠ streaming fermo sul nodo</span>")
             elif cam is None:
-                state = (_("<span style='color:#5B9BF0'>da aggiungere: Tutte le cam → Trovate in rete</span>"))
+                state = (_("<span style='color:#5B9BF0'>da aggiungere: Camere e microfoni → Trovate in rete</span>"))
             elif not cam.get("enabled"):
                 state = _("<span style='color:#9AA8BA'>spenta in Mirto</span>")
             elif cam.get("status") == "online":
@@ -2842,7 +2838,11 @@ class SettingsDialog(QDialog):
         always = [k for k in (c.get("audio.always_notify") or []) if k != "smoke_alarm"]
         if self.smoke_always.isChecked():
             always.append("smoke_alarm")
-        c.set("audio", {**(c.get("audio") or {}), "mac_mic": self.mac_mic.isChecked(),
+        # `audio.mac_mic` **non si tocca qui**: lo possiede la scheda «Camere e microfoni» della
+        # home. Scriverlo anche di qua voleva dire riportarlo al valore che la casella aveva
+        # all'apertura della finestra: acceso il microfono dalla home, un Salva qui lo spegneva
+        # senza dire niente. Due posti che scrivono la stessa chiave non si accordano mai.
+        c.set("audio", {**(c.get("audio") or {}),
                         "mac_camera": self.mac_cam.currentData() or "",
                         "watch": [k for k, cb in self.sound_boxes.items() if cb.isChecked()],
                         "always_notify": always})

@@ -19,7 +19,7 @@ Images and recordings stay on the computer: only the photos and clips of the ale
 - [2b. Installing on Windows](#2b-installing-on-windows)
 - [3. First launch](#3-first-launch)
 - [4. The main window](#4-the-main-window)
-- [5. Cameras](#5-cameras)
+- [5. Cameras and microphones](#5-cameras-and-microphones)
 - [6. Protection and alerts](#6-protection-and-alerts)
 - [7. Notifications](#7-notifications) – [7.1 Telegram](#71-telegram) · [7.2 Email](#72-email) · [7.3 SMS](#73-sms)
 - [8. Recognition (AI)](#8-recognition-ai) – [8.1 Cameras](#81-cameras-what-to-recognise) · [8.2 Microphones](#82-microphones-sounds)
@@ -117,7 +117,7 @@ Installing from source on Windows is described in [Appendix B](#appendix-b-insta
 4. **Services start.** In the *System* column the rows go from amber ("connecting…", "loading…") to green
    within a few seconds. On the first launch the recognition model is downloaded (about 3.7 MB) and verified
    with a SHA-256 fingerprint.
-5. **Choose the cameras** to use in **All cameras** (see [5](#5-cameras)) and **set up Telegram** (see
+5. **Choose the cameras** to use in **Cameras and microphones** (see [5](#5-cameras-and-microphones)) and **set up Telegram** (see
    [7.1](#71-telegram)).
 
 > **Black picture?** Quit Mirto completely (⌘Q / Ctrl+Q) and open it again: the first time, while the system
@@ -130,7 +130,7 @@ Installing from source on Windows is described in [Appendix B](#appendix-b-insta
 |---|---|
 | **Status band** (top) | The colour of the protection status; it flashes red when a person is detected |
 | **Left column** | The status in large type with the logo, the **TURN PROTECTION ON/OFF** commands, **Mute 1 hour**, **STOP ALL** (only when needed), **Settings** and the **System** panel |
-| **Central area** | The **Camera grid**, **All cameras**, **Review** and **Nodes** views (the last one only with at least one paired node) |
+| **Central area** | The **Camera grid**, **Cameras and microphones**, **Review** and **Nodes** views (the last one only with at least one paired node) |
 | **Events strip** (below the cameras) | Recent events, newest on the left |
 | **Bottom bar** | Program messages, version and author |
 
@@ -139,8 +139,8 @@ Installing from source on Windows is described in [Appendix B](#appendix-b-insta
 - **Camera grid**: one tile per active camera, with name and status over the video. **Double-click** enlarges a
   camera; **Back to grid** (or another double-click) returns. Hovering over a camera shows the **Photo** button;
   **right-click** offers **Photo now** and **Enlarge / back to grid**. The slider at the bottom right sets the
-  size of the previews. The last dashed tile opens **All cameras**.
-- **All cameras**: every camera the computer sees, to choose and manage them (see [5](#5-cameras)).
+  size of the previews. The last dashed tile opens **Cameras and microphones**.
+- **Cameras and microphones**: every camera the computer sees, to choose and manage them (see [5](#5-cameras-and-microphones)).
 - **Review**: the recordings day by day (see [9](#9-recording-and-review)).
 - **Nodes**: all paired nodes in one table (see [12.4](#124-the-nodes-table)).
 
@@ -186,10 +186,14 @@ appear with a yellow sign: the red button confirms, **Cancel** (or Esc) leaves e
 
 ---
 
-## 5. Cameras
+## 5. Cameras and microphones
 
-**All cameras** shows every camera the computer sees, grouped by origin (cameras of this computer and network
-cameras, cameras of each node, disconnected cameras). For each camera:
+**Cameras and microphones** holds all the hardware this computer can see. At the top the cameras, grouped by
+origin (cameras of this computer and network cameras, cameras of each node, disconnected cameras); below,
+under **Microphones**, the computer's microphone. It is the one place where this computer's hardware is
+turned on and off: a **node**'s microphones and cameras are turned on at the node, in *Settings → Nodes*.
+
+For each camera:
 
 | Control | Function |
 |---|---|
@@ -387,7 +391,8 @@ light. The thresholds in this tab are the defaults: an action can use its own (s
 
 Mirto recognises sounds with a local model (YAMNet, ~15 MB, downloaded on first use).
 
-1. Tick **Listen to the computer microphone**: the first time the system asks for **Microphone** permission.
+1. Turn the computer's microphone on in **Cameras and microphones** (see
+   [5](#5-cameras-and-microphones)): the first time the system asks for **Microphone** permission.
 2. In **Photo from camera** choose which camera to photograph when the computer hears a sound.
 3. A **node**'s microphone is turned on in **Settings → Nodes → Configuration → Audio → Microphone** with **Use
    this microphone**; **Mirto listens to this microphone** uses it for recognition (see
@@ -452,7 +457,7 @@ recorded without re-encoding; computer and USB cameras are compressed with the a
 
 ### The Review view
 
-**Review** (at the top, next to *Camera grid* and *All cameras*) shows a camera's recordings day by day.
+**Review** (at the top, next to *Camera grid* and *Cameras and microphones*) shows a camera's recordings day by day.
 
 - **Camera and day**: choose the camera; ◀ ▶ change day, **Today** returns to today, **📁 Folder** opens the
   day's files.
@@ -539,7 +544,7 @@ row of the *System* panel and with `/status` on Telegram.
 A **node** is a Mirto device, for example a Raspberry Pi, with everything connected to it: cameras, speakers
 (for the siren, sounds and voice messages), lights, microphone, disk for recordings. It is paired once:
 
-- its cameras appear by themselves in *All cameras*, grouped under the node's name, and follow it even if its
+- its cameras appear by themselves in *Cameras and microphones*, grouped under the node's name, and follow it even if its
   address changes (cable, Wi-Fi, new IP);
 - it is configured entirely from Mirto, without a terminal;
 - removing it also removes its cameras and the actions that act only on it.
@@ -921,7 +926,7 @@ Diagnostic tools:
 | Problem | Solution |
 |---|---|
 | Black picture or camera that does not switch on | Quit Mirto completely (⌘Q / Ctrl+Q) and open it again. Check the permission in *System Settings → Privacy & Security → Camera* (macOS). From source: `--diagnose-cameras` saves a photo for each camera |
-| The camera name does not match the picture | In **All cameras** press **Not this one?** and choose the right camera |
+| The camera name does not match the picture | In **Cameras and microphones** press **Not this one?** and choose the right camera |
 | No alerts arrive | The state must be **Protected** and not *Paused*; wait 2 minutes between two tests; check the categories in **AI → Cameras** |
 | Too many false alerts | Raise the threshold in **AI → Cameras** by 0.05 at a time; for animals and objects use their own threshold |
 | Birds stay "Bird" without a group | The species model is downloaded with the first bird (internet needed); below 35% confidence the group is not shown |

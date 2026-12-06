@@ -448,7 +448,7 @@ class MessaggioNodiTrovatiTest(unittest.TestCase):
         app = (Path(__file__).resolve().parents[1] / "mirto" / "gui" / "app.py").read_text(encoding="utf-8")
         self.assertIn("tile.show_frame(frame, ts)", app,
                       "l'ora del fotogramma arrivava fino al riquadro e veniva buttata via")
-        # La scheda di «Tutte le cam» resta com'è di proposito: lì lo stato («In uso · non
+        # La scheda di «Camere e microfoni» resta com'è di proposito: lì lo stato («In uso · non
         # raggiungibile») è scritto a parole accanto alla miniatura, quindi l'immagine vecchia non
         # finge di essere in diretta. Il riquadro della sorveglianza no: è solo video.
 

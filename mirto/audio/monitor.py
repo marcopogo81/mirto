@@ -35,6 +35,11 @@ from .classifier import WINDOW
 
 log = logging.getLogger(__name__)
 
+# Il microfono di **questo computer** nel monitor dei suoni. Sta qui e non in `gui/mic_qt.py`
+# perche' chi legge lo stato dei microfoni (la scheda «Camere e microfoni») non deve tirarsi
+# dentro Qt per sapere come si chiama la sorgente — e perche' cosi' si puo' provare.
+MIC_DEL_COMPUTER = "mac"
+
 HOP = WINDOW // 2  # una finestra ogni ~0,49 s
 
 

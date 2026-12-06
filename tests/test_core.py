@@ -5132,3 +5132,111 @@ class IlMicrofonoDelMacNonFotografaACasaDAltriTest(unittest.TestCase):
         avanti = self.finto({}, [("0", "local"), ("1", "local")])
         indietro = self.finto({}, [("1", "local"), ("0", "local")])
         self.assertEqual(avanti, indietro, "l'ordine di apertura non deve decidere chi fotografa")
+
+
+class IlMicrofonoDelComputerSiAccendeDaUnPostoSoloTest(unittest.TestCase):
+    """L'interruttore del microfono del computer ha **un** proprietario: la scheda della home.
+
+    Marco, 6/12: *«vorrei che l'uso dell'hardware del pc fosse circoscritto tutto in un punto delle
+    impostazioni»*. Fino a qui la casella stava in *Impostazioni -> AI -> Microfoni* mentre la camera
+    dello stesso computer si accendeva dalla home: due pezzi di hardware, due posti, e uno dei due
+    chiamato «AI».
+
+    Il guaio non era solo dove stava la casella. La finestra delle impostazioni salvava cosi':
+
+        c.set("audio", {**(c.get("audio") or {}), "mac_mic": self.mac_mic.isChecked(), ...})
+
+    cioe' riscriveva `audio.mac_mic` col valore che la casella aveva **quando l'avevi aperta**.
+    Acceso il microfono dalla home e poi premuto Salva in una finestra gia' aperta, tornava spento
+    senza dire niente. E' la stessa forma del guaio di novembre con la memoria della domotica dentro
+    un blocco che qualcuno riscriveva intero: **due posti che scrivono la stessa chiave non si
+    accordano mai**, e non si scopre leggendo, perche' ognuno dei due da solo e' giusto.
+
+    Questa prova non guarda le etichette (quelle cambiano): guarda **chi scrive**.
+    """
+
+    @staticmethod
+    def _scrive_la_chiave(albero: ast.AST) -> bool:
+        """`X.set("audio.mac_mic", …)` oppure `X.set("audio", {… "mac_mic": … })`.
+
+        Un `{**vecchio, "altro": …}` che non nomina `mac_mic` **non** e' una scrittura: conserva
+        quello che c'e'. La differenza e' tutta qui, e per questo non basta cercare la stringa.
+        """
+        for n in ast.walk(albero):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "set"):
+                continue
+            primo = n.args[0] if n.args else None
+            if not (isinstance(primo, ast.Constant) and isinstance(primo.value, str)):
+                continue
+            if primo.value == "audio.mac_mic":
+                return True
+            if primo.value == "audio" and len(n.args) > 1 and isinstance(n.args[1], ast.Dict):
+                for k in n.args[1].keys:
+                    if isinstance(k, ast.Constant) and k.value == "mac_mic":
+                        return True
+        return False
+
+    def _chi_scrive(self) -> set[str]:
+        radice = Path(__file__).resolve().parents[1] / "mirto"
+        return {f.relative_to(radice.parent).as_posix()
+                for f in radice.rglob("*.py")
+                if self._scrive_la_chiave(ast.parse(f.read_text(encoding="utf-8")))}
+
+    def test_only_the_home_tab_turns_the_microphone_on(self):
+        self.assertEqual(self._chi_scrive(), {"mirto/gui/app.py"},
+                         "l'interruttore del microfono lo possiede la scheda «Camere e microfoni»: "
+                         "un secondo posto che scrive questa chiave la riporta indietro di nascosto")
+
+    def test_the_settings_window_only_reads_it(self):
+        """Detto a parte perche' e' il posto da cui e' appena uscito, ed e' dove tornerebbe."""
+        radice = Path(__file__).resolve().parents[1]
+        testo = (radice / "mirto" / "gui" / "settings.py").read_text(encoding="utf-8")
+        self.assertIn("audio.mac_mic", testo, "la finestra lo legge ancora: serve a elencare i microfoni")
+        self.assertFalse(self._scrive_la_chiave(ast.parse(testo)),
+                         "la finestra delle impostazioni non deve piu' scrivere audio.mac_mic")
+
+
+class LaRigaDelMicrofonoDiceAccesoESenteSeparatiTest(unittest.TestCase):
+    """«Acceso» e «sente» sono due cose diverse, e la riga le dice tutte e due.
+
+    Un microfono acceso che non riceve audio manda a cercare il permesso del sistema; uno che riceve
+    e sta zitto manda a cercare il guadagno. Scrivere «in ascolto» in tutti e due i casi manda nel
+    posto sbagliato — ed e' lo stesso ragionamento gia' fatto il 24/10 per i microfoni dei nodi,
+    quando «non lo ascolto» e «lo ascolto e non sento niente» si confondevano.
+    """
+
+    def riga(self, acceso, stato=None, errore=""):
+        from mirto.gui.sistema import riga_del_microfono
+
+        return riga_del_microfono(acceso, stato, errore)
+
+    def test_switched_off_is_not_silent_it_is_off(self):
+        r = self.riga(False)
+        self.assertFalse(r["enabled"])
+        self.assertFalse(r["live"])
+
+    def test_on_but_no_audio_is_not_listening(self):
+        r = self.riga(True, {"id": "mac", "live": False, "level": 0.0, "error": ""})
+        self.assertTrue(r["enabled"])
+        self.assertFalse(r["live"], "acceso senza audio non e' «in ascolto»: manda a cercare il permesso")
+
+    def test_on_and_hearing_passes_the_level_through(self):
+        r = self.riga(True, {"id": "mac", "live": True, "level": 0.37, "error": ""})
+        self.assertTrue(r["live"])
+        self.assertAlmostEqual(r["level"], 0.37)
+
+    def test_a_fault_wins_over_everything(self):
+        r = self.riga(True, {"id": "mac", "live": True, "level": 0.5, "error": ""}, "Permesso Microfono negato")
+        self.assertEqual(r["error"], "Permesso Microfono negato",
+                         "un guasto e' la cosa che spiega perche' non succede niente: viene prima")
+
+    def test_an_old_source_does_not_make_a_switched_off_microphone_look_alive(self):
+        """Il monitor toglie la sorgente quando si spegne, ma non nello stesso istante.
+
+        Fra lo spegnimento e il giro dopo, `status()` puo' ancora contenere la sorgente del
+        microfono con l'ultimo livello misurato. Senza questa riga la scheda resterebbe verde e col
+        livello fermo su un microfono gia' spento — una bugia che dura poco e si vede benissimo.
+        """
+        r = self.riga(False, {"id": "mac", "live": True, "level": 0.9, "error": ""})
+        self.assertFalse(r["live"])
+        self.assertEqual(r["level"], 0.0)
