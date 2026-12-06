@@ -141,9 +141,20 @@ third time in two months.
   an alert is a running action too. A recognised smoke alarm sent its alert, and the broken glass
   right after was thrown away as our own noise — a sound nobody heard, discarded because of a
   message on a phone. A test that already existed turned red the moment alerts became actions.
-- *AI → Microphones* keeps no knob at all: the thresholds live on the action that listens for each
-  sound. What is left is a page that explains, and the comment in the code says so, along with the
-  one reason it is still there.
+- **The *Microphones* page under *AI* is gone.** It emptied itself while its knobs went where they
+  are used: the microphone switch moved to the home page with the cameras, a node's to its own box,
+  the camera that takes the photo onto the microphone's row, and the ten sound checkboxes became
+  actions. What was left was a page that explained — and keeping it for the live-confidence bench
+  that does not exist yet is the same mistake we corrected this morning with the *Tests* tab, in the
+  opposite direction: **a tab exists where there is a knob**, not where there will be one. The two
+  useful sentences went to the microphone's switch instead, in the home page and in a node's box:
+  what happens to the audio Mirto listens to, and who decides what a sound does. The first is a
+  privacy statement, and removing a statement in silence is worse than never having written it.
+- **A test can no longer ask the settings window for a field it has lost.** Removing a field left a
+  test still naming it, and that test opens the window — so it is skipped where this code is
+  written, because PySide6 cannot be installed there. It would have gone red on the next CI run. A
+  static guardian now reads which fields the window really has and checks every one a test asks for,
+  which is the one thing that can run in place of what cannot.
 
 ### Christmas is coming
 

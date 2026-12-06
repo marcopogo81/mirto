@@ -425,6 +425,12 @@ class AudioDialog(QDialog):
         lay.addWidget(self.micro_ascolto)
         lay.addWidget(self._nota_piccola(
             _('L\'audio non viene salvato sul nodo: arriva a Mirto solo mentre lo sta ascoltando.')))
+        # E cosa **fa** un suono: la domanda che viene subito dopo aver acceso un microfono, e la cui
+        # risposta non e' in questa finestra. Stessa frase della scheda nella home, dallo stesso
+        # posto: due copie si allontanano, e una delle due finisce per mandare dove non c'e' niente.
+        from .testi import SUONI_SONO_AZIONI  # noqa: PLC0415
+
+        lay.addWidget(self._nota_piccola(_(SUONI_SONO_AZIONI)))
         self.scelta_micro.currentIndexChanged.connect(lambda _i: self._microfono_cambiato())
         self.micro_on.toggled.connect(lambda _b: self._microfono_cambiato())
         self.micro_ascolto.toggled.connect(self._ascolto_cambiato)

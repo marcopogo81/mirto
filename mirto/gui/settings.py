@@ -594,17 +594,38 @@ class SettingsDialog(QDialog):
         mezzo alla lingua e all'avvio automatico. Marco, 25/10: *«devono andare in un tab solo
         chiamato AI, dove sposti anche il modello di riconoscimento e le sue impostazioni»*.
 
-        Dentro, **due sottoschede**: quello che si vede e quello che si sente. Non è un vezzo di
-        ordine: sono due modelli diversi, con due soglie diverse e due elenchi di cose diverse, e
-        messi nella stessa pagina si confondevano — una soglia alzata per i gatti sembrava valere
-        anche per i vetri rotti.
+        Aveva **due sottoschede**, «Camere» e «Microfoni», per una ragione buona: due modelli
+        diversi, due soglie diverse, due elenchi di cose diverse, e messi nella stessa pagina si
+        confondevano — una soglia alzata per i gatti sembrava valere anche per i vetri rotti.
+
+        **«Microfoni» non c'è più** (6/12 sera), e non perché l'audio conti meno: perché quella
+        pagina si è svuotata da sé mentre le sue manopole andavano dove si usano. L'interruttore del
+        microfono è andato nella home con le camere, quello di un nodo nel suo box, la camera che
+        fotografa sulla riga del microfono, e le dieci spunte dei suoni sono diventate azioni. Quello
+        che restava era una pagina che spiegava, e Marco guardandola: *«non capisco il modulo
+        microfoni sotto AI cosa ci stia a fare, lo vedo vuoto»*.
+
+        L'avevo tenuta per il **banco** della tappa 2 — la confidenza dal vivo di ogni suono con la
+        sua soglia accanto — cioè per una cosa che non esiste ancora. È lo stesso errore che abbiamo
+        corretto stamattina con la scheda «Prove», commesso nel verso opposto: **una scheda esiste
+        dove c'è una manopola**, non dove ce ne sarà una. Quando il banco si farà, le sottoschede
+        tornano, con dentro qualcosa.
+
+        Le due frasi utili che c'erano sono andate dove si usano: cosa succede all'audio ascoltato e
+        chi decide quali suoni avvisano stanno accanto all'**interruttore** del microfono — nella
+        home e nel box del nodo (vedi `testi.ASCOLTO`).
+
+        La fila delle sottoschede resta **nascosta** finché la pagina è una: una scheda sola non dice
+        niente e ruba una riga (stessa regola della finestra dell'audio, oggi). Il contenitore invece
+        resta, perché la pagina delle camere **è** una delle due e il giorno del banco la seconda si
+        aggiunge accanto a lei, senza rifare niente.
         """
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         self.ai_tabs = QTabWidget()
         self.ai_tabs.addTab(aiuto_in_fondo(self._ai_cam()), T.icon("video", T.TEXT, 16), _("Camere"))
-        self.ai_tabs.addTab(aiuto_in_fondo(self._ai_audio()), T.icon("bell", T.TEXT, 16), _("Microfoni"))
+        self.ai_tabs.tabBar().setVisible(self.ai_tabs.count() > 1)
         lay.addWidget(self.ai_tabs)
         return w
 
@@ -702,65 +723,6 @@ class SettingsDialog(QDialog):
                                        "compare un uccello"))
         f.addRow(self.bird_species)
         lay.addLayout(f)
-        lay.addStretch(1)
-        return w
-
-    def _ai_audio(self) -> QWidget:
-        """L'orecchio del programma: cos'è, dove stanno le sue manopole, e cosa non fa.
-
-        La libreria dei suoni del **nodo** non sta più qui (25/10): quelli non sono cose che Mirto
-        riconosce, sono cose che un nodo suona, e appartengono al nodo. Stanno in Nodi → Suoni, una
-        per nodo — e così sparisce da sé il titolo «I suoni del nodo» su una casa con cinque nodi.
-
-        **Dal 6/12 questa pagina non ha più manopole**, e lo scrivo invece di nasconderlo: le dieci
-        spunte sono diventate azioni, l'interruttore del microfono sta nella home e quello di un nodo
-        nel suo box. Quello che resta è una pagina che spiega — e secondo il criterio di stamattina
-        (*una prova sta dove sta la manopola che fa girare*) una pagina senza manopole è un
-        candidato a sparire. Resta per una ragione sola, scritta nel piano: è qui che va il **banco**
-        della tappa 2 — la confidenza dal vivo di ogni suono con la sua soglia accanto. Se quel banco
-        non si farà, questa pagina va chiusa e le sue due frasi utili vanno accanto ai microfoni.
-        """
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.addWidget(help_box([
-            _("Il microfono di questo computer si accende <b>nella home</b>, in «Camere e microfoni», insieme alle camere: l'hardware di questo computer sta tutto in un posto solo."),
-            _("Il microfono di un nodo si accende e si ascolta da <b>Nodi → Configurazione → "
-              "Microfono</b>."),
-            _("Quali suoni mandano un <b>avviso</b> lo decidono le <b>azioni</b>: ognuna si accende, si "
-              "spegne e si limita per conto suo. In <b>Azioni → Libreria</b> ce n'è una pronta per ogni "
-              "suono."),
-            _("Per far <b>reagire</b> un nodo a un suono (es. vetro rotto → sirena) aggiungilo tra gli obiettivi "
-              "dell'azione in <b>Azioni</b>."),
-            _("La <b>soglia</b> di un suono — quanto il modello deve essere sicuro prima di dire «è "
-              "quello» — si imposta dentro l'azione che lo ascolta, accanto al suono."),
-        ], _('8.2 Microfoni: i suoni'), self))
-        # Qui c'era «Foto dalla camera», e non c'e' piu'. Era una tendina **globale** che elencava
-        # tutte le camere, comprese quelle dei nodi — che stanno in un'altra stanza per definizione —
-        # e il 5/12 un «vetro rotto» sentito dal microfono del Mac e' arrivato col video
-        # dell'ingresso. La scelta e' ora sulla riga del microfono, in «Camere e microfoni»: un
-        # microfono sta in una stanza, e la stanza non cambia da un'azione all'altra. Il microfono
-        # di un nodo non la chiede nemmeno — fotografa la camera del suo nodo — ed e' la prova che
-        # quella domanda non e' del programma ma del **dispositivo**.
-        # **Qui c'erano le dieci spunte dei suoni, e la casella dell'allarme fumo.** Non sono state
-        # spostate: sono diventate **azioni**, convertite al primo avvio
-        # (`porta_le_spunte_nelle_azioni`). Una spunta non si poteva spegnere per un'ora, limitare a
-        # una fascia oraria, né leggere in elenco; e l'avviso che mandava partiva da una strada sua,
-        # parallela alle azioni, che nessuno vedeva. Marco, 6/12: *«per ora lo uso solo io Mirto,
-        # quindi possiamo spostare le spunte»*, e *«voglio vederle nella libreria azioni»*.
-        #
-        # Quello che resta in questa scheda è **AI**: il modello che ascolta e le sue soglie.
-        # «non viene registrato» era vero per tutto il programma fino al 26/10. Oggi lo e' ancora
-        # **qui**: questo e' l'ascolto per riconoscere i suoni, e quell'audio resta in memoria pochi
-        # secondi. Dirlo al presente senza distinguere, adesso che un nodo puo' registrarlo, vorrebbe
-        # dire una promessa smentita da un'altra schermata — e una promessa smentita vale meno di
-        # nessuna promessa.
-        note = QLabel(_("Questo ascolto non viene registrato né inviato: l'audio resta in memoria pochi "
-                        "secondi, giusto il tempo di riconoscere il suono. Un nodo può invece registrare il "
-                        "suo microfono dentro il video, ma solo se lo accendi tu "
-                        "(Nodi → Configurazione → Disco → «Registra anche l'audio»). Avvisa chi vive in casa che Mirto ascolta."))
-        note.setWordWrap(True)
-        note.setStyleSheet("color:#9AA8BA; font-size:12px; margin-top:6px;")
-        lay.addWidget(note)
         lay.addStretch(1)
         return w
 

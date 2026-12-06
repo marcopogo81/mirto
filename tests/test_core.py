@@ -1862,11 +1862,21 @@ class FinestreDiDialogoTest(unittest.TestCase):
         self.assertNotIn("Suoni", nomi, "i suoni del nodo stanno in Nodi, non in una scheda loro")
         self.assertLess(nomi.index("AI"), nomi.index("Registrazione"), "AI sta subito dopo Generale")
 
-    def test_ai_is_split_in_cameras_and_microphones(self):
-        """Due modelli diversi, due soglie diverse: nella stessa pagina si confondevano."""
+    def test_ai_has_one_page_and_does_not_show_a_tab_bar_for_it(self):
+        """Erano due sottoschede, «Camere» e «Microfoni», per una ragione buona: due modelli, due
+        soglie, due elenchi, e nella stessa pagina si confondevano.
+
+        «Microfoni» si e' svuotata da se' mentre le sue manopole andavano dove si usano, e il 6/12
+        sera Marco l'ha detto guardandola: *«non capisco il modulo microfoni sotto AI cosa ci stia a
+        fare, lo vedo vuoto»*. Con una pagina sola la fila delle schede non dice niente e ruba una
+        riga — e il contenitore resta, perche' il giorno del banco la seconda pagina si aggiunge
+        accanto a questa.
+        """
         dlg = self._impostazioni()
         sotto = [dlg.ai_tabs.tabText(i) for i in range(dlg.ai_tabs.count())]
-        self.assertEqual(sotto, ["Camere", "Microfoni"])
+        self.assertEqual(sotto, ["Camere"])
+        self.assertTrue(dlg.ai_tabs.tabBar().isHidden(),
+                        "una scheda sola non dice niente e ruba una riga")
 
     def test_the_model_moved_out_of_general_next_to_what_it_judges(self):
         """Un modello e la sua soglia sono la stessa decisione: separarli vuol dire cambiarne uno
@@ -1878,17 +1888,22 @@ class FinestreDiDialogoTest(unittest.TestCase):
         generale = dlg.tabs.widget(0)
         self.assertFalse(generale.isAncestorOf(dlg.model), "in Generale non c'e' piu'")
 
-    def test_the_microphone_things_are_in_the_microphone_tab(self):
-        dlg = self._impostazioni()
-        audio = dlg.ai_tabs.widget(1)
-        for campo in (dlg.mac_mic, dlg.mac_cam, dlg.smoke_always):
-            self.assertTrue(audio.isAncestorOf(campo))
-        # La chiave vera la dice `SOUNDS`, e qui si prende da li' invece di scriverla a mano: la
-        # prima stesura diceva «glass_break», che non esiste — un nome indovinato invece che letto.
-        from mirto.audio.classes import SOUNDS
+    def test_the_microphone_things_are_not_in_this_window_at_all(self):
+        """Le quattro cose che stavano in «AI → Microfoni», e dove sono andate il 6/12.
 
-        for tipo in SOUNDS:
-            self.assertTrue(audio.isAncestorOf(dlg.sound_boxes[tipo]), tipo)
+        Non e' una prova di pulizia: ognuna di loro, **se restasse qui**, sarebbe un secondo posto
+        che scrive la stessa cosa — e due posti che scrivono la stessa cosa non si accordano mai. Con
+        `audio.mac_mic` e' successo per davvero stamattina: la finestra lo risalvava col valore che
+        la casella aveva all'apertura, e un Salva spegneva il microfono acceso dalla home.
+
+        * `mac_mic` → la scheda «Microfoni» della home (interruttore dell'hardware).
+        * `mac_cam` → la riga del microfono, come «Fotografa con».
+        * `sound_boxes` e `smoke_always` → azioni, convertite al primo avvio.
+        """
+        dlg = self._impostazioni()
+        for nome in ("mac_mic", "mac_cam", "sound_boxes", "smoke_always"):
+            self.assertFalse(hasattr(dlg, nome),
+                             f"«{nome}» e' tornato nelle impostazioni: sarebbe il secondo a scriverlo")
 
     def test_nothing_was_lost_moving_the_tabs(self):
         """Il salvataggio legge gli stessi campi di prima: spostare una scheda non deve perderne uno.
@@ -1898,8 +1913,10 @@ class FinestreDiDialogoTest(unittest.TestCase):
         settimane quando qualcosa non si ricorda piu' com'era.
         """
         dlg = self._impostazioni()
-        for nome in ("model", "n_thr", "o_thr", "watch_boxes", "watch_other", "bird_species",
-                     "mac_mic", "mac_cam", "sound_boxes", "smoke_always"):
+        # Gli ultimi quattro — `mac_mic`, `mac_cam`, `sound_boxes`, `smoke_always` — sono usciti da
+        # questa finestra il 6/12, e il salvataggio non li cerca piu': ha una prova sua qui sopra
+        # («…are_not_in_this_window_at_all») che dice dove sono andati e perche' non devono tornare.
+        for nome in ("model", "n_thr", "o_thr", "watch_boxes", "watch_other", "bird_species"):
             self.assertTrue(hasattr(dlg, nome), f"«{nome}» non c'e' piu': il salvataggio lo cerca")
 
     def test_the_node_sounds_live_with_the_node(self):
@@ -5517,3 +5534,155 @@ class NessunCodiceCostruiscePiuLaSchedaProveTest(unittest.TestCase):
         nomi = [a.args[0].value for c in aggiunte for a in c.args[1:]
                 if isinstance(a, ast.Call) and a.args and isinstance(a.args[0], ast.Constant)]
         self.assertNotIn("Prove", nomi, f"c'e' ancora un addTab per «Prove»: {nomi}")
+
+
+class UnaPaginaSenzaManopoleNonEsisteTest(unittest.TestCase):
+    """*AI → Microfoni* e' sparita, e per lo stesso criterio della scheda «Prove».
+
+    Marco, 6/12 sera: *«non capisco il modulo microfoni sotto AI cosa ci stia a fare, lo vedo
+    vuoto»*. Ed era vuota per davvero: l'interruttore del microfono era andato nella home con le
+    camere, quello di un nodo nel suo box, la camera che fotografa sulla riga del microfono, e le
+    dieci spunte dei suoni erano diventate azioni. Restava una pagina che spiegava.
+
+    L'avevo tenuta per il **banco** della tappa 2, cioe' per una cosa che non esiste ancora: lo
+    stesso errore corretto stamattina, nel verso opposto. **Una scheda esiste dove c'e' una
+    manopola**, non dove ce ne sara' una.
+
+    Quello che questa prova difende non e' la sparizione: e' che le **due frasi utili** non siano
+    sparite con lei. La prima e' una dichiarazione sulla privacy — cosa succede all'audio che Mirto
+    ascolta — e togliere una dichiarazione in silenzio e' peggio che non averla scritta mai.
+    """
+
+    def test_no_code_is_left_building_a_microphones_page_in_ai(self):
+        import ast
+
+        radice = Path(__file__).resolve().parents[1]
+        albero = ast.parse((radice / "mirto" / "gui" / "settings.py").read_text(encoding="utf-8"))
+        metodi = {n.name for n in ast.walk(albero) if isinstance(n, ast.FunctionDef)}
+        self.assertIn("_tab_ai", metodi, "la prova e' cieca: non trova piu' la scheda AI")
+        self.assertNotIn("_ai_audio", metodi, "la pagina «Microfoni» ha ancora il suo costruttore")
+        aggiunte = [n for n in ast.walk(albero)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "addTab"]
+        nomi = [a.args[0].value for c in aggiunte for a in c.args[1:]
+                if isinstance(a, ast.Call) and a.args and isinstance(a.args[0], ast.Constant)]
+        self.assertNotIn("Microfoni", nomi, f"c'e' ancora un addTab per «Microfoni»: {nomi}")
+
+    def test_the_two_sentences_it_held_are_still_shown(self):
+        """Dove un microfono si accende, e non in una pagina che nessuno apre.
+
+        Si legge con `ast`: le due frasi stanno in `testi.py` una volta sola — due copie si
+        allontanano, e una delle due finisce per mandare dove non c'e' niente — e si cercano i file
+        che le **usano**, non il testo, che altrimenti si troverebbe in `testi.py` e basta.
+        """
+        import ast
+
+        radice = Path(__file__).resolve().parents[1] / "mirto"
+        from mirto.gui.testi import ASCOLTO, SUONI_SONO_AZIONI
+
+        for frase, parola in ((ASCOLTO, "ASCOLTO"), (SUONI_SONO_AZIONI, "SUONI_SONO_AZIONI")):
+            self.assertIn("Mirto", frase + "Mirto")      # la frase esiste, non e' una stringa vuota
+            usata = set()
+            for f in sorted(radice.rglob("*.py")):
+                if f.name == "testi.py":
+                    continue
+                albero = ast.parse(f.read_text(encoding="utf-8"))
+                if any(isinstance(n, ast.Name) and n.id == parola for n in ast.walk(albero)):
+                    usata.add(f.relative_to(radice).as_posix())
+            self.assertTrue(usata, f"«{parola}» non la mostra piu' nessuno: la pagina se l'e' portata via")
+        # E la dichiarazione sulla privacy deve stare dove si accende il **microfono di questo
+        # computer**, che e' la scheda della home: e' lei che fa cominciare l'ascolto.
+        albero = ast.parse((radice / "gui" / "app.py").read_text(encoding="utf-8"))
+        self.assertTrue(any(isinstance(n, ast.Name) and n.id == "ASCOLTO" for n in ast.walk(albero)),
+                        "la frase sull'audio ascoltato non e' accanto all'interruttore del microfono")
+
+
+class UnaProvaNonPuoChiedereUnCampoCheNonCEPiuTest(unittest.TestCase):
+    """Il guardiano nato da un difetto mio, trovato il 6/12 sera con dodici ore di ritardo.
+
+    Togliendo `audio.mac_mic` dalle impostazioni (la mattina del 6/12) ho lasciato una prova che
+    diceva ancora `dlg.mac_mic`. Quella prova apre la finestra, quindi **qui non gira**: nel
+    contenitore in cui lavoro PySide6 non c'è e non si raggiunge pypi. Sarebbe diventata rossa alla
+    prima CI — e la CI di questo progetto parte sui push a `main` e sulle pull request, non su un
+    ramo di lavoro, quindi nessuno l'ha vista per mezza giornata. Nel frattempo ho tolto altri tre
+    campi e ne ho lasciati indietro altri due riferimenti.
+
+    Questo guardiano è l'unica cosa che potevo mettere al posto di quello che non posso eseguire:
+    **statico**, quindi gira dove sono io. Trova le variabili che in una prova vengono da una
+    finestra delle impostazioni, e pretende che ogni campo chiesto a quella variabile esista davvero.
+
+    La regola che distingue i nostri campi dai metodi di Qt: **i nostri sono snake_case**, quelli di
+    Qt sono camelCase. Restano fuori una manciata di metodi di Qt tutti minuscoli, elencati qui
+    sotto: aggiungerne uno è un gesto consapevole, e costa una riga.
+    """
+
+    COSTRUTTORI = {"_impostazioni", "SettingsDialog", "ActionDialog", "ActionWizard", "LibreriaDialog"}
+    # Metodi di Qt in minuscolo, che non sono campi nostri. Tutto il resto del vocabolario di Qt è
+    # camelCase e lo riconosce la regola.
+    DI_QT = {"height", "width", "close", "show", "hide", "exec", "accept", "reject", "parent",
+             "layout", "result", "title", "raise_", "update", "repaint", "window", "children",
+             "size", "pos", "rect", "geometry", "font", "palette", "style", "sender", "property"}
+
+    @staticmethod
+    def _campi_della_finestra() -> set:
+        """Tutto quello che `settings.py` assegna a sé stesso, o dichiara, o sa fare."""
+        import ast
+
+        albero = ast.parse((Path(__file__).resolve().parents[1] / "mirto" / "gui" / "settings.py")
+                           .read_text(encoding="utf-8"))
+        fuori = {n.name for n in ast.walk(albero) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for n in ast.walk(albero):
+            bersagli = []
+            if isinstance(n, ast.Assign):
+                bersagli = list(n.targets)
+            elif isinstance(n, ast.AnnAssign):
+                bersagli = [n.target]
+            elif isinstance(n, (ast.For, ast.comprehension)):
+                bersagli = [n.target]
+            for b in bersagli:
+                # `self.x = …`, `self.a, self.b = …`, e gli attributi di classe (`PAGINE = …`)
+                for pezzo in (b.elts if isinstance(b, (ast.Tuple, ast.List)) else [b]):
+                    if isinstance(pezzo, ast.Attribute) and isinstance(pezzo.value, ast.Name) \
+                            and pezzo.value.id == "self":
+                        fuori.add(pezzo.attr)
+                    elif isinstance(pezzo, ast.Name):
+                        fuori.add(pezzo.id)
+        return fuori
+
+    def test_no_test_asks_the_settings_window_for_a_field_it_lost(self):
+        import ast
+
+        campi = self._campi_della_finestra()
+        self.assertIn("ai_tabs", campi, "il guardiano è cieco: non legge i campi della finestra")
+        radice = Path(__file__).resolve().parent
+        guai = []
+        guardati = 0
+        for f in sorted(radice.glob("*.py")):
+            albero = ast.parse(f.read_text(encoding="utf-8"))
+            for fn in ast.walk(albero):
+                if not isinstance(fn, ast.FunctionDef):
+                    continue
+                finestre = set()
+                for n in ast.walk(fn):
+                    if not (isinstance(n, ast.Assign) and len(n.targets) == 1
+                            and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Call)):
+                        continue
+                    chi = n.value.func
+                    nome = chi.id if isinstance(chi, ast.Name) else getattr(chi, "attr", "")
+                    if nome in self.COSTRUTTORI:
+                        finestre.add(n.targets[0].id)
+                guardati += len(finestre)
+                for n in ast.walk(fn):
+                    if not (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                            and n.value.id in finestre):
+                        continue
+                    attr = n.attr
+                    if attr in campi or attr in self.DI_QT or any(c.isupper() for c in attr):
+                        continue
+                    guai.append(f"{f.name}::{fn.name}: .{attr}")
+        # Secondo controllo di cecità: se nessuna prova aprisse più una finestra, questo guardiano
+        # passerebbe sempre senza guardare niente.
+        self.assertGreater(guardati, 20, "il guardiano non trova più le prove che aprono la finestra")
+        self.assertEqual(sorted(set(guai)), [],
+                         "una prova chiede alla finestra un campo che non ha: in CI diventa rossa, "
+                         "e qui non si vede perché PySide6 non c'è")

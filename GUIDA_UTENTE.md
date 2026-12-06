@@ -395,6 +395,11 @@ luce sufficiente. Le soglie di questa scheda sono quelle di serie: un'azione pu�
 
 Mirto riconosce i suoni con un modello locale (YAMNet, ~15 MB, scaricato al primo uso).
 
+> **Nella scheda AI non c'è una pagina «Microfoni»**: non c'è niente da impostare lì. Il modello che
+> ascolta non ha scelte (è uno), il microfono si accende dove sta il microfono, e cosa fa un suono lo
+> decide un'azione. Questo capitolo resta perché spiega come funziona, non perché descriva una
+> pagina.
+
 1. Accendi il microfono del computer in **Camere e microfoni** (vedi [5](#5-camere-e-microfoni)): la prima
    volta il sistema chiede il permesso **Microfono**.
 2. Se questo computer ha **più di una camera accesa**, sulla riga del microfono compare **Fotografa con**:
@@ -952,7 +957,7 @@ Strumenti di diagnostica:
 | Non arrivano avvisi | Lo stato deve essere **Protetta** e non *In pausa*; tra due prove aspetta 2 minuti; controlla le categorie in **AI → Camere** |
 | Troppi falsi avvisi | Alza la soglia in **AI → Camere** di 0,05 alla volta; per animali e oggetti usa la loro soglia |
 | Gli uccelli restano «Uccello» senza gruppo | Il modello delle specie si scarica al primo uccello (serve internet); sotto il 35% di sicurezza il gruppo non viene indicato |
-| I suoni non vengono riconosciuti | **AI → Microfoni**: microfono spuntato? Su macOS concedi il permesso in *Privacy e sicurezza → Microfono*. La riga **Suoni** di *Sistema* indica i microfoni in ascolto |
+| I suoni non vengono riconosciuti | Il microfono è accesso? (**Camere e microfoni** per questo computer, **Nodi → Configurazione → Microfono** per un nodo). Su macOS concedi il permesso in *Privacy e sicurezza → Microfono*. E c'è un'**azione** che ascolta quel suono? Senza, Mirto non lo calcola nemmeno: guarda in **Azioni**, o importalo dalla libreria. La riga **Suoni** di *Sistema* indica i microfoni in ascolto |
 | Il computer va in stop | Coperchio aperto, alimentatore collegato, **Impedisci la sospensione del computer** attiva |
 
 ### Notifiche

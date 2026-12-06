@@ -391,6 +391,11 @@ light. The thresholds in this tab are the defaults: an action can use its own (s
 
 Mirto recognises sounds with a local model (YAMNet, ~15 MB, downloaded on first use).
 
+> **There is no "Microphones" page in the AI tab**: there is nothing to set there. The model that
+> listens has no choices (there is one), a microphone is turned on where the microphone is, and what
+> a sound does is up to an action. This chapter is here because it explains how it works, not
+> because it describes a page.
+
 1. Turn the computer's microphone on in **Cameras and microphones** (see
    [5](#5-cameras-and-microphones)): the first time the system asks for **Microphone** permission.
 2. If this computer has **more than one camera switched on**, the microphone row shows **Snapshot with**:
@@ -943,7 +948,7 @@ Diagnostic tools:
 | No alerts arrive | The state must be **Protected** and not *Paused*; wait 2 minutes between two tests; check the categories in **AI → Cameras** |
 | Too many false alerts | Raise the threshold in **AI → Cameras** by 0.05 at a time; for animals and objects use their own threshold |
 | Birds stay "Bird" without a group | The species model is downloaded with the first bird (internet needed); below 35% confidence the group is not shown |
-| Sounds are not recognised | **AI → Microphones**: is the microphone ticked? On macOS grant the permission in *Privacy & Security → Microphone*. The **Sounds** row in *System* shows the microphones being listened to |
+| Sounds are not recognised | Is the microphone on? (**Cameras and microphones** for this computer, **Nodes → Configuration → Microphone** for a node.) On macOS grant the permission in *Privacy & Security → Microphone*. And is there an **action** listening for that sound? Without one Mirto does not even compute it: look in **Actions**, or import it from the library. The **Sounds** row in *System* shows the microphones being listened to |
 | The computer goes to sleep | Lid open, power supply connected, **Prevent the computer from sleeping** on |
 
 ### Notifications

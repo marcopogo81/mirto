@@ -547,6 +547,18 @@ class MainWindow(QMainWindow):
         self.mic_card.toggled.connect(self._toggle_mac_mic)
         self.mic_card.camera_scelta.connect(self._camera_del_microfono)
         lay.addWidget(self.mic_card)
+        # Le due cose che si vogliono sapere appena acceso un microfono: **cosa succede a quell'audio**
+        # e **chi decide cosa fa un suono**. Stavano in «AI → Microfoni», che il 6/12 e' rimasta
+        # vuota ed e' stata chiusa: portarle qui era la parte che non si poteva saltare, perche' la
+        # prima e' una dichiarazione sulla privacy e togliere una dichiarazione in silenzio e' peggio
+        # che non averla scritta mai. Il testo sta in `testi.py`, una volta per tutti e due i posti.
+        from .testi import ASCOLTO, SUONI_SONO_AZIONI  # noqa: PLC0415
+
+        for frase in (SUONI_SONO_AZIONI, ASCOLTO):
+            nota = label(_(frase))
+            nota.setWordWrap(True)
+            nota.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px; margin:2px 2px 0 2px;")
+            lay.addWidget(nota)
 
         # Camere che si annunciano in rete (mDNS). Il riquadro resta SEMPRE visibile e le
         # righe non vengono mai distrutte: farlo apparire e sparire lasciava su macOS
@@ -1516,7 +1528,9 @@ class MainWindow(QMainWindow):
         pieno = "<br>".join(lines)
         detail = pieno if aperta else ""
         quanto = dict(chiave="suoni", aperto=aperta, espandibile=bool(pieno))
-        tip = _("Camere e microfoni · Impostazioni → AI → Microfoni per i suoni")
+        # «AI → Microfoni» non c'e' piu' (6/12): i microfoni si accendono in «Camere e
+        # microfoni» e cosa fa un suono lo decidono le azioni.
+        tip = _("Camere e microfoni · Impostazioni → Azioni per quello che fanno i suoni")
         if mic is not None and mic.error:
             # un microfono rotto lo si dice sempre, anche a riga chiusa: è un guasto, non un dettaglio
             self.row_audio.set(T.ALARM, _("Suoni: problema con il microfono"), tip,

@@ -140,6 +140,26 @@ def _tinta(colore: str, quota: float = 0.22, sfondo: str = colori.PANEL) -> str:
                          for a, b in zip(pezzi(colore), pezzi(sfondo)))
 
 
+# **Cosa succede all'audio che Mirto ascolta.** È una promessa sulla privacy, quindi sta scritta una
+# volta e si mostra dove un microfono si accende — sulla scheda della home per questo computer, e nel
+# box «Microfono» di un nodo. Stava in *AI → Microfoni* finché quella pagina aveva le spunte dei
+# suoni; quando le spunte sono diventate azioni (6/12) quella pagina è rimasta vuota, e chiuderla
+# senza portare via questa frase vorrebbe dire togliere una dichiarazione in silenzio.
+#
+# «non viene registrato» era vero per tutto il programma fino al 26/10. Oggi lo è ancora **per
+# questo ascolto**: l'audio resta in memoria pochi secondi, il tempo di riconoscere il suono. Dirlo
+# al presente senza distinguere, adesso che un nodo può registrarlo, vorrebbe dire una promessa
+# smentita da un'altra schermata — e una promessa smentita vale meno di nessuna promessa.
+ASCOLTO = N_("Questo ascolto non viene registrato né inviato: l'audio resta in memoria pochi secondi, "
+             "giusto il tempo di riconoscere il suono. Un nodo può invece registrare il suo microfono "
+             "dentro il video, ma solo se lo accendi tu (Nodi → Configurazione → Disco → «Registra "
+             "anche l'audio»). Avvisa chi vive in casa che Mirto ascolta.")
+# Dove si decide **cosa** fa un suono. Sta accanto all'interruttore perché è la domanda che viene
+# subito dopo averlo acceso, e la risposta non è più in questa finestra.
+SUONI_SONO_AZIONI = N_("Quali suoni mandano un avviso lo decidono le azioni: Impostazioni → Azioni "
+                       "(nella libreria ce n'è una pronta per ogni suono).")
+
+
 # Le tipologie: nome, icona e colore in un posto solo. La fascia in cima, la riga in elenco e
 # l'ultima schermata del wizard leggono di qui, così non possono chiamare la stessa cosa in tre modi —
 # e il colore è quello che il programma usa già altrove (rosso le persone, blu le informazioni, viola
