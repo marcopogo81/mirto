@@ -25,7 +25,7 @@ icons; they are installed with `pip` or downloaded at first run. A packaged app 
 | [protobuf](https://github.com/protocolbuffers/protobuf), [flatbuffers](https://github.com/google/flatbuffers), [packaging](https://github.com/pypa/packaging) | BSD-3-Clause / Apache-2.0 / Apache-2.0 OR BSD-2-Clause | Dependencies of ONNX Runtime |
 | [PyObjC](https://github.com/ronaldoussoren/pyobjc) (macOS) | MIT | |
 | [cv2_enumerate_cameras](https://github.com/lukehugh/cv2_enumerate_cameras) (Windows) | MIT | |
-| [Lucide icons](https://lucide.dev) | ISC | Bundled in `mirto/gui/icons/`, license in `LICENSE-lucide.txt` |
+| [Lucide icons](https://lucide.dev) | ISC | Bundled in `mirto/gui/icons/`, license in `LICENSE-lucide.txt`. **Except `mic.svg`**, which Lucide does not have: it is original work, drawn to match their stroke style (24×24, `currentColor`, 2px round caps) so the grid looks like one set |
 | [PyInstaller](https://pyinstaller.org) (build only) | GPL-2.0 with bootloader exception | The exception allows distributing the built app under any license |
 
 Licenses verified on 17/10/2026 from the installed package metadata. To regenerate the list:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QAbstractButton,
     QAbstractItemView,
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -1499,11 +1500,13 @@ class MicCard(QFrame):
     """
 
     toggled = Signal(str, bool)
+    camera_scelta = Signal(str, str)      # (id del microfono, id della camera)
 
     def __init__(self, mic: dict, parent=None):
         super().__init__(parent)
         self.setObjectName("camCard")
         self.mic_id = mic["id"]
+        self._zitto = False        # mentre riempio la tendina non deve partire «hai scelto»
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 12, 16, 12)
         lay.setSpacing(16)
@@ -1522,10 +1525,26 @@ class MicCard(QFrame):
             lb.setWordWrap(True)
             lb.setMinimumWidth(80)
         self.state_row = StatusRow()
+        # **Con quale camera fotografa.** Un microfono sta in una stanza, e la stanza non cambia da
+        # un'azione all'altra: la camera che fotografa quando questo microfono sente qualcosa e' una
+        # proprieta' del **microfono**, non di chi lo ascolta. Il microfono di un nodo non ha questa
+        # riga perche' la risposta non e' una domanda — fotografa la camera del suo nodo, e nessuno
+        # si e' mai sbagliato. Qui una scelta c'e', ma solo con due camere di questo computer
+        # accese: con una sola non c'e' niente da chiedere e la riga non compare.
+        self.camera_riga = QWidget()
+        cam_lay = QHBoxLayout(self.camera_riga)
+        cam_lay.setContentsMargins(0, 0, 0, 0)
+        cam_lay.setSpacing(6)
+        cam_lay.addWidget(label(_("Fotografa con"), obj="faint"))
+        self.camera_box = QComboBox()
+        self.camera_box.setMinimumWidth(170)
+        self.camera_box.currentIndexChanged.connect(self._camera_cambiata)
+        cam_lay.addWidget(self.camera_box, 1)
         text.addStretch(1)
         text.addWidget(self.name_lb)
         text.addWidget(self.kind_lb)
         text.addWidget(self.state_row)
+        text.addWidget(self.camera_riga)
         text.addStretch(1)
         lay.addLayout(text, 1)
 
@@ -1545,8 +1564,31 @@ class MicCard(QFrame):
         lay.addWidget(box)
         self.update_mic(mic)
 
+    def _camera_cambiata(self, _i: int) -> None:
+        if not self._zitto:
+            self.camera_scelta.emit(self.mic_id, str(self.camera_box.currentData() or ""))
+
+    def _aggiorna_camere(self, mic: dict) -> None:
+        """La tendina c'e' solo se la domanda ha senso, e **chi lo decide e' la riga**, non io."""
+        camere = [(str(i), str(n)) for i, n in (mic.get("camere") or [])]
+        self.camera_riga.setVisible(bool(mic.get("chiede_camera")))
+        if len(camere) <= 1:
+            return
+        voci = [("", _("La prima"))] + camere
+        if [self.camera_box.itemData(i) for i in range(self.camera_box.count())] != [v for v, _n in voci]:
+            self._zitto = True
+            self.camera_box.clear()
+            for valore, nome in voci:
+                self.camera_box.addItem(nome, valore)
+            self._zitto = False
+        scelta = str(mic.get("camera") or "")
+        if str(self.camera_box.currentData() or "") != scelta:
+            self._zitto = True
+            self.camera_box.setCurrentIndex(max(0, self.camera_box.findData(scelta)))
+            self._zitto = False
+
     def update_mic(self, mic: dict) -> None:
-        """``{id, name, kind, enabled, live, level, error}``.
+        """``{id, name, kind, enabled, live, level, error, camere, camera}``.
 
         **«Acceso» e «sente» sono due cose diverse**, e vanno dette tutte e due: un microfono acceso
         che non riceve audio manda a cercare il permesso di macOS, uno che riceve e sta zitto manda a
@@ -1555,6 +1597,7 @@ class MicCard(QFrame):
         self.mic = mic
         self.name_lb.setText(mic["name"])
         self.kind_lb.setText(mic.get("kind") or "")
+        self._aggiorna_camere(mic)
         if mic.get("error"):
             self.state_row.set(T.ALARM, mic["error"])
         elif not mic["enabled"]:

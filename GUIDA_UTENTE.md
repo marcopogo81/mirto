@@ -397,8 +397,10 @@ Mirto riconosce i suoni con un modello locale (YAMNet, ~15 MB, scaricato al prim
 
 1. Accendi il microfono del computer in **Camere e microfoni** (vedi [5](#5-camere-e-microfoni)): la prima
    volta il sistema chiede il permesso **Microfono**.
-2. In **Foto dalla camera** scegli quale camera fotografare quando il computer sente un suono.
-3. Il microfono di un **nodo** si accende in **Impostazioni → Nodi → Configurazione → Audio → Microfono** con
+2. Se questo computer ha **più di una camera accesa**, sulla riga del microfono compare **Fotografa con**:
+   scegli quale fotografare quando il computer sente un suono. Con una camera sola la riga non c'è,
+   perché non ci sarebbe niente da scegliere.
+3. Il microfono di un **nodo** si accende in **Impostazioni → Nodi → Configurazione → Microfono** con
    **Usa questo microfono**; **Mirto ascolta questo microfono** lo usa per il riconoscimento (vedi
    [12.3](#123-configurare-un-nodo)).
 4. In **Suoni che mandano un avviso** scegli i suoni e premi **Salva**.
@@ -976,7 +978,7 @@ Strumenti di diagnostica:
 | La sirena non suona | **Configurazione → Audio**: verifica l'uscita e premi **Suono di prova**. Una cassa USB spenta non è distinguibile da una accesa: controlla l'interruttore |
 | La cassa Bluetooth risulta «non più abbinata» o non risponde | Spesso è collegata a un telefono o ha sostituito la chiave del nodo con quella di un altro dispositivo. Metti la cassa in abbinamento (tasto Bluetooth che lampeggia veloce) e premi **Abbina** in **Configurazione → Audio**; spegni il Bluetooth sul telefono se necessario. Per la sirena preferisci jack o USB |
 | Il dissuasore non scatta | Il nodo deve essere in linea; controlla obiettivi, pausa tra due scatti, limite giornaliero, fascia oraria e budget orario (l'avviso indica quando riprende) |
-| `/ascolta` risponde «Audio non disponibile» | Collega un microfono USB al nodo e accendilo in **Configurazione → Audio → Microfono** |
+| `/ascolta` risponde «Audio non disponibile» | Collega un microfono USB al nodo e accendilo in **Configurazione → Microfono** |
 | Aggiornamento del nodo non riuscito | **Stato e diagnosi** riporta il motivo; il nodo resta alla versione precedente e l'aggiornamento si può ripetere |
 
 Il registro dettagliato si apre da **Aiuto → Apri la cartella dei log**.

@@ -56,6 +56,27 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   shrink, with whatever does not fit kept in the tooltip.
 - **New action** and **Action library** are no longer two grey buttons on a grey panel: filled for the one
   you press most, outlined for the other.
+- **The «Tests» tab is gone, and every test button moved next to the knob it turns.** Three of its eight
+  entries — Telegram, email, SMS — were *already* on their own page: that tab showed them twice. The
+  criterion is one line, and following it to the end makes the tab disappear by itself: *a test sits where
+  the knob it turns sits*. Asked for by name: «if the mail and Telegram settings are somewhere else, I want
+  the test buttons there too — why did you separate them?»
+- **An action that listens through blocks is actually heard.** The audio monitor read the old `targets`
+  field to decide which sounds to watch for, so an action built with the new listening blocks — the ones
+  whose position gives them their meaning — switched nothing on, and its sound was never recognised. It now
+  reads the blocks, through the same conversion the rest of the program uses.
+- **Which camera photographs a sound now sits with the microphone.** It was a dropdown in *Settings → AI →
+  Microphones* called «Photo from camera», listing every camera including the nodes' — which are in another
+  room by definition. A microphone sits in a room, and the room does not change from one action to the next:
+  the choice belongs to the microphone, so it is on its own row in the home, and it is only asked when this
+  computer has more than one camera on. A node's microphone has no such row at all: it photographs its own
+  node's camera, because that is the same room.
+- **The node's microphone has a box of its own.** «Audio» means *outputs* — jack, Bluetooth, USB — and a
+  microphone is an input; it sat in there because it goes through the same sound card, which is a reason
+  belonging to whoever wrote the window and not to whoever opens it. *Configuration* now has a **Microphone**
+  box beside **Audio**: the same window, opened on the face you asked for, with the tab bar hidden when
+  there is only one page. Every sentence in the program that pointed at the old address was redirected, in
+  both guides too: a line that sends you to a knob that is not there is worse than no line at all.
 
 ### Christmas is coming
 

@@ -75,7 +75,17 @@ COLORE_LIVELLO = {"bene": "ARMED", "piano": "PAUSED", "forte": "PAUSED",
 
 
 class AudioDialog(QDialog):
-    """I dispositivi audio del nodo: jack, casse Bluetooth, casse USB, microfono."""
+    """I dispositivi audio del nodo. ``solo`` dice di quali: le uscite, o il microfono.
+
+    Marco, 6/12: *«vorrei un box fra le configurazioni del nodo riservato al microfono, perché per
+    audio si intende uscite»*. E ha ragione: un microfono e' un **ingresso**, stava fra tre uscite
+    per comodita' di chi aveva scritto la finestra, non di chi la apre. Chi cerca «dove si regola il
+    microfono» non va a cercarlo dentro «Audio».
+
+    Una finestra sola con due facce invece di due finestre: la macchina sotto e' la stessa — lo stato
+    del nodo, le manopole, l'attesa, il thread che legge il livello — e duplicarla vorrebbe dire due
+    posti da tenere allineati per sempre.
+    """
 
     # Il livello arriva da un thread che legge il flusso del nodo: un segnale è l'unico modo onesto di
     # portarlo all'interfaccia, che vive in un thread suo e non si tocca da fuori.
@@ -83,10 +93,11 @@ class AudioDialog(QDialog):
     # Lo stato del nodo arriva anche lui da un thread, per il motivo spiegato in `_ripassa`.
     stato_letto = Signal(dict)
 
-    def __init__(self, nome: str, ponte, parent=None):
+    def __init__(self, nome: str, ponte, parent=None, solo: str = ""):
         super().__init__(parent)
         self.ponte = ponte
-        self.setWindowTitle(_('Audio del nodo'))
+        self.solo = solo if solo in ("uscite", "microfono") else ""
+        self.setWindowTitle(_('Microfono del nodo') if self.solo == "microfono" else _('Audio del nodo'))
         self.setModal(True)
         self.stato = dict(ponte.stato() or {})
         # «getattr»: un nodo più vecchio non ha queste strade, e il ponte nemmeno. Chiedere
@@ -193,10 +204,14 @@ class AudioDialog(QDialog):
                 vecchia = self.tabs.widget(0)
                 self.tabs.removeTab(0)
                 vecchia.deleteLater()
-            self.tabs.addTab(self._tab_jack(), _('Jack'))
-            self.tabs.addTab(self._tab_bluetooth(), _('Bluetooth'))
-            self.tabs.addTab(self._tab_usb(), _('USB'))
-            self.tabs.addTab(self._tab_microfono(), _('Microfono'))
+            if self.solo != "microfono":
+                self.tabs.addTab(self._tab_jack(), _('Jack'))
+                self.tabs.addTab(self._tab_bluetooth(), _('Bluetooth'))
+                self.tabs.addTab(self._tab_usb(), _('USB'))
+            if self.solo != "uscite":
+                self.tabs.addTab(self._tab_microfono(), _('Microfono'))
+            # Con una pagina sola la fila delle schede non dice niente e ruba una riga: si nasconde.
+            self.tabs.tabBar().setVisible(self.tabs.count() > 1)
             if 0 <= aperta < self.tabs.count():
                 self.tabs.setCurrentIndex(aperta)
         finally:
@@ -862,7 +877,7 @@ class AudioDialog(QDialog):
         self._costruisci()
 
 
-def audio_dialog(parent, ponte, nome: str) -> dict | None:
+def audio_dialog(parent, ponte, nome: str, solo: str = "") -> dict | None:
     """Apre la finestra. Non manda piu' niente alla chiusura: l'ha gia' mandato tutto lei.
 
     Fino all'8/11 qui dentro c'era meta' del pannello: l'uscita delle azioni, il microfono e
@@ -872,10 +887,11 @@ def audio_dialog(parent, ponte, nome: str) -> dict | None:
     fine. Adesso ogni gesto arriva al nodo quando lo si fa, e qui resta solo l'ultimo stato
     conosciuto, per chi ha aperto la finestra e vuole sapere com'e' il nodo adesso.
     """
+    titolo = _('Microfono del nodo') if solo == "microfono" else _('Audio del nodo')
     try:
-        dlg = AudioDialog(nome, ponte, parent)
+        dlg = AudioDialog(nome, ponte, parent, solo=solo)
     except Exception as exc:  # noqa: BLE001
-        QMessageBox.warning(parent, _('Audio del nodo'), _('Il nodo non risponde: {exc}', exc=exc))
+        QMessageBox.warning(parent, titolo, _('Il nodo non risponde: {exc}', exc=exc))
         return None
     dlg.exec()
     return dlg.disp or dlg.stato or None

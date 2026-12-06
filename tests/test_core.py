@@ -1322,7 +1322,9 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         piano = con(0.01)        # la voce col guadagno di fabbrica
         self.assertIn("troppo piano", piano)
-        self.assertIn("Configurazione → Audio", piano, "e dove si alza")
+        # Dal 6/12 il guadagno sta nel box «Microfono» e non in «Audio», che sono le uscite: un
+        # indirizzo vecchio in una riga di aiuto manda a cercare una manopola dove non c'e'.
+        self.assertIn("Configurazione → Microfono", piano, "e dove si alza")
         self.assertNotIn("troppo piano", con(0.38), "col guadagno giusto non si dice niente")
         self.assertIn("satura", con(0.99), "e anche il contrario si dice")
         # Il silenzio **non** si commenta: in una casa tranquilla e' lo stato normale, e «fai un
@@ -2332,6 +2334,28 @@ class FinestreDiDialogoTest(unittest.TestCase):
                          "dal 24/10 non e' piu' vero: ogni azione sceglie la sua cassa (API 1.10)")
         self.assertIn("Uscita predefinita del nodo:", self._etichette(dlg),
                       "quello che resta e' l'uscita **del nodo**: la usa chi non dice niente")
+
+    def test_the_microphone_box_opens_on_the_microphone_alone(self):
+        """«Audio» sono le uscite, il microfono ha un box suo: la stessa finestra, due facce.
+
+        Marco, 6/12: *«per audio si intende uscite»*. Stavano insieme perche' passano dalla stessa
+        scheda sonora del nodo — una ragione di chi scrive la finestra, non di chi la apre. Da qui
+        la finestra apre la faccia che le si chiede, e con una pagina sola la fila delle schede si
+        nasconde, perche' una scheda sola non dice niente e ruba una riga.
+        """
+        from mirto.gui.audio_ui import AudioDialog
+
+        ponte, _f = self._ponte_audio()
+        mic = AudioDialog("Ingresso", ponte, solo="microfono")
+        self.assertEqual([mic.tabs.tabText(i) for i in range(mic.tabs.count())], ["Microfono"])
+        self.assertTrue(mic.tabs.tabBar().isHidden(),
+                        "con una pagina sola la fila delle schede ruba una riga e non dice niente")
+        self.assertEqual(mic.windowTitle(), "Microfono del nodo")
+        usc = AudioDialog("Ingresso", ponte, solo="uscite")
+        self.assertEqual([usc.tabs.tabText(i) for i in range(usc.tabs.count())],
+                         ["Jack", "Bluetooth", "USB"],
+                         "il box «Audio» sono le uscite: il microfono non e' un'uscita")
+        self.assertEqual(usc.windowTitle(), "Audio del nodo")
 
     def test_the_box_at_the_bottom_follows_the_tab(self):
         """Il riquadro in basso dice di che cosa parla la scheda aperta, e non e' una tendina.
@@ -5157,7 +5181,8 @@ class IlMicrofonoDelComputerSiAccendeDaUnPostoSoloTest(unittest.TestCase):
 
     @staticmethod
     def _scrive_la_chiave(albero: ast.AST) -> bool:
-        """`X.set("audio.mac_mic", …)` oppure `X.set("audio", {… "mac_mic": … })`.
+        """`X.set("audio.mac_mic", …)` oppure `X.set("audio", {… "mac_mic": … })` — e lo stesso
+        per `mac_camera`, che dal 6/12 e' anche lei della scheda della home.
 
         Un `{**vecchio, "altro": …}` che non nomina `mac_mic` **non** e' una scrittura: conserva
         quello che c'e'. La differenza e' tutta qui, e per questo non basta cercare la stringa.
@@ -5168,11 +5193,11 @@ class IlMicrofonoDelComputerSiAccendeDaUnPostoSoloTest(unittest.TestCase):
             primo = n.args[0] if n.args else None
             if not (isinstance(primo, ast.Constant) and isinstance(primo.value, str)):
                 continue
-            if primo.value == "audio.mac_mic":
+            if primo.value in ("audio.mac_mic", "audio.mac_camera"):
                 return True
             if primo.value == "audio" and len(n.args) > 1 and isinstance(n.args[1], ast.Dict):
                 for k in n.args[1].keys:
-                    if isinstance(k, ast.Constant) and k.value == "mac_mic":
+                    if isinstance(k, ast.Constant) and k.value in ("mac_mic", "mac_camera"):
                         return True
         return False
 
@@ -5240,6 +5265,104 @@ class LaRigaDelMicrofonoDiceAccesoESenteSeparatiTest(unittest.TestCase):
         r = self.riga(False, {"id": "mac", "live": True, "level": 0.9, "error": ""})
         self.assertFalse(r["live"])
         self.assertEqual(r["level"], 0.0)
+
+
+class ConQualeCameraFotografaIlMicrofonoTest(unittest.TestCase):
+    """La camera che fotografa sta col **microfono**, non con l'azione.
+
+    Era una tendina nella scheda AI delle impostazioni, «Foto dalla camera», e Marco il 6/12 ha
+    detto che non aveva senso. Aveva ragione per un motivo preciso: un microfono sta in una stanza,
+    e la stanza non cambia da un'azione all'altra. Con quale camera guardare quando *quel* microfono
+    sente qualcosa è una proprietà del microfono — quindi sta sulla sua scheda, in cima alla home,
+    accanto al suo interruttore.
+
+    E la domanda si fa solo se ha più di una risposta: con una camera sola `chiede_camera` è falso e
+    la riga non compare, invece di mostrare una tendina da cui si può scegliere una cosa sola. Il
+    microfono di un **nodo** non ha questa riga affatto: fotografa la camera del suo nodo, perché è
+    nella stessa stanza, e non c'è niente da chiedere.
+    """
+
+    def riga(self, acceso=True, camere=None, camera=""):
+        from mirto.gui.sistema import riga_del_microfono
+
+        stato = {"id": "mac", "live": True, "level": 0.2, "error": ""}
+        return riga_del_microfono(acceso, stato, "", camere, camera)
+
+    def test_with_one_camera_there_is_nothing_to_ask(self):
+        r = self.riga(camere=[("local:0", "FaceTime HD")])
+        self.assertFalse(r["chiede_camera"],
+                         "con una camera sola la tendina avrebbe una voce: non è una domanda")
+
+    def test_with_no_camera_there_is_nothing_to_ask_either(self):
+        self.assertFalse(self.riga(camere=[])["chiede_camera"])
+
+    def test_with_two_cameras_the_question_is_asked(self):
+        r = self.riga(camere=[("local:0", "FaceTime HD"), ("local:1", "USB")])
+        self.assertTrue(r["chiede_camera"])
+        self.assertEqual([i for i, _n in r["camere"]], ["local:0", "local:1"])
+
+    def test_a_switched_off_microphone_asks_nothing(self):
+        """Spento non guarda niente: la riga della camera è una domanda che non si pone."""
+        r = self.riga(acceso=False, camere=[("local:0", "A"), ("local:1", "B")])
+        self.assertFalse(r["chiede_camera"])
+
+    def test_the_chosen_camera_comes_through_as_it_is(self):
+        r = self.riga(camere=[("local:0", "A"), ("local:1", "B")], camera="local:1")
+        self.assertEqual(r["camera"], "local:1")
+
+    def test_nothing_chosen_is_not_an_error_it_is_the_rule(self):
+        """Vuoto vuol dire «decidi tu»: `mac_mic_camera()` prende la prima locale accesa."""
+        self.assertEqual(self.riga(camere=[("local:0", "A"), ("local:1", "B")])["camera"], "")
+
+
+class IlMicrofonoDelNodoHaUnBoxSuoTest(unittest.TestCase):
+    """«Audio» sono le **uscite**; il microfono è un ingresso e ha un box suo.
+
+    Marco, 6/12: *«in realtà vorrei un box tra le configurazioni del nodo riservato al microfono,
+    perché per audio si intende uscite»*. Stavano insieme perché passano dalla stessa scheda sonora
+    del nodo — una ragione di chi scrive la finestra, non di chi la apre.
+
+    Questa prova non guarda la griglia (sarebbe Qt): guarda l'unica cosa che può rompersi in
+    silenzio, cioè che il box del microfono apra davvero la **faccia del microfono**. Se `solo` non
+    arriva fino in fondo, il box si apre sulle uscite e siamo tornati esattamente alla segnalazione
+    di Marco — ed è il difetto che avevo scritto io la prima volta.
+    """
+
+    @staticmethod
+    def _funzione(nome: str) -> ast.FunctionDef:
+        import ast as _ast
+        from pathlib import Path
+
+        sorgente = Path(__file__).resolve().parents[1] / "mirto" / "gui" / "settings.py"
+        albero = _ast.parse(sorgente.read_text(encoding="utf-8"))
+        for n in _ast.walk(albero):
+            if isinstance(n, _ast.FunctionDef) and n.name == nome:
+                return n
+        raise AssertionError(f"in settings.py non c'è più `{nome}`")
+
+    def test_the_microphone_box_opens_the_microphone_face(self):
+        fn = self._funzione("_open_microfono_dialog")
+        chiamate = [n for n in ast.walk(fn)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "_open_audio_dialog"]
+        self.assertTrue(chiamate, "il box del microfono non apre più la finestra dell'audio")
+        facce = [k.value.value for c in chiamate for k in c.keywords
+                 if k.arg == "solo" and isinstance(k.value, ast.Constant)]
+        self.assertIn("microfono", facce,
+                      "il box «Microfono» apre la finestra senza dire quale faccia: "
+                      "si riapre sulle uscite, che è la segnalazione da cui siamo partiti")
+
+    def test_which_face_was_asked_for_reaches_the_window(self):
+        """Il passaggio che avevo dimenticato: `solo` scritto nella firma e non passato."""
+        fn = self._funzione("_open_audio_dialog")
+        self.assertIn("solo", [a.arg for a in fn.args.args],
+                      "`_open_audio_dialog` non sa più quale faccia aprire")
+        passaggi = [k for n in ast.walk(fn) if isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Name) and n.func.id == "audio_dialog"
+                    for k in n.keywords if k.arg == "solo"]
+        self.assertTrue(passaggi,
+                        "`solo` arriva nella funzione e si ferma lì: la finestra apre tutto "
+                        "e il box «Microfono» non è distinguibile da «Audio»")
 
 
 class OgniProvaStaDoveStaLaSuaManopolaTest(unittest.TestCase):

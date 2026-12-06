@@ -718,20 +718,19 @@ class SettingsDialog(QDialog):
         lay = QVBoxLayout(w)
         lay.addWidget(help_box([
             _("Il microfono di questo computer si accende <b>nella home</b>, in «Camere e microfoni», insieme alle camere: l'hardware di questo computer sta tutto in un posto solo."),
-            _("Il microfono di un nodo si accende e si ascolta da <b>Nodi → Configurazione → Audio → "
+            _("Il microfono di un nodo si accende e si ascolta da <b>Nodi → Configurazione → "
               "Microfono</b>."),
             _("Scegli quali suoni mandano un <b>avviso</b>: arriva la foto della camera vicina al microfono."),
             _("Per far <b>reagire</b> un nodo a un suono (es. vetro rotto → sirena) aggiungilo tra gli obiettivi "
               "dell'azione in <b>Azioni</b>."),
         ], _('8.2 Microfoni: i suoni'), self))
-        f = QFormLayout()
-        self.mac_cam = QComboBox()
-        self.mac_cam.addItem(_("La prima camera del {computer}", computer=questo_computer()), "")
-        for c in self.core.cameras.all_cameras():
-            self.mac_cam.addItem(c["name"], c["id"])
-        self.mac_cam.setCurrentIndex(max(0, self.mac_cam.findData(self.cfg.get("audio.mac_camera", ""))))
-        f.addRow(_("Foto dalla camera"), self.mac_cam)
-        lay.addLayout(f)
+        # Qui c'era «Foto dalla camera», e non c'e' piu'. Era una tendina **globale** che elencava
+        # tutte le camere, comprese quelle dei nodi — che stanno in un'altra stanza per definizione —
+        # e il 5/12 un «vetro rotto» sentito dal microfono del Mac e' arrivato col video
+        # dell'ingresso. La scelta e' ora sulla riga del microfono, in «Camere e microfoni»: un
+        # microfono sta in una stanza, e la stanza non cambia da un'azione all'altra. Il microfono
+        # di un nodo non la chiede nemmeno — fotografa la camera del suo nodo — ed e' la prova che
+        # quella domanda non e' del programma ma del **dispositivo**.
         title = QLabel(_("Suoni che mandano un avviso"))
         title.setStyleSheet("font-weight:700; margin-top:8px;")
         lay.addWidget(title)
@@ -1580,9 +1579,14 @@ class SettingsDialog(QDialog):
         # Niente riferimenti ai singoli bottoni: la griglia li **ricrea** a ogni cambio di larghezza, e
         # un attributo che punta a un pulsante buttato via è un difetto che aspetta solo una finestra
         # ridimensionata.
+        # «Audio» sono le **uscite** — jack, Bluetooth, USB — e il microfono ha un box suo. Marco,
+        # 6/12: *«per audio si intende uscite»*. Stavano insieme perche' passano dalla stessa scheda
+        # sonora del nodo, che e' una ragione di chi scrive la finestra e non di chi la apre: chi
+        # cerca dove si regola il microfono non lo cerca dentro «Audio».
         voci = [(_('Altri computer'), "link", self._open_abbinamenti_dialog),
                 (_('Audio'), "bell", self._open_audio_dialog),
                 (_('Camera'), "video", self._open_camera_dialog),
+                (_('Microfono'), "mic", self._open_microfono_dialog),
                 (_('Disco'), "folder-open", self._open_disco_dialog),
                 (_('Modalità Prank'), "flask-conical", self._open_prank_dialog),
                 (_('Stato e diagnosi'), "shield-check", self._open_stato_dialog),
@@ -1648,8 +1652,9 @@ class SettingsDialog(QDialog):
         come scelta possibile; perché non vedo il microfono USB dell'ingresso?»*.
 
         Adesso la lista si costruisce da quello che è **configurato**: il microfono del computer se è
-        acceso in Generale, e quello di ogni nodo che dichiara di averlo acceso. Un nodo con una
-        scheda audio attaccata ma il microfono spento non compare: va acceso in Nodi → Audio del nodo,
+        acceso dalla sua scheda nella home, e quello di ogni nodo che dichiara di averlo acceso. Un nodo
+        con una scheda audio attaccata ma il microfono spento non compare: va acceso in
+        Nodi → Configurazione → Microfono,
         ed è lì che si vede.
 
         Sul computer il microfono è **uno**: Mirto ascolta l'ingresso predefinito del sistema. Se hai
@@ -2114,8 +2119,16 @@ class SettingsDialog(QDialog):
         prank_dialog(self, nome, stato if isinstance(stato, dict) else None,
                      lambda minuti: self.core.prank(nid, minuti), lambda: self.core.prank(nid, 0))
 
-    def _open_audio_dialog(self) -> None:
-        """Uscita della sirena e cassa Bluetooth del nodo, senza aprire un terminale."""
+    def _open_microfono_dialog(self) -> None:
+        """Il microfono del nodo: quale, se Mirto lo ascolta, il guadagno e il livello."""
+        self._open_audio_dialog(solo="microfono")
+
+    def _open_audio_dialog(self, solo: str = "uscite") -> None:
+        """Uscite del nodo — jack, Bluetooth, USB — senza aprire un terminale.
+
+        ``solo``: quale faccia della finestra aprire. Di serie le uscite, perche' questo e' il box
+        «Audio»; il box «Microfono» apre la stessa finestra sull'altra faccia.
+        """
         client, nd = self._node_client()
         if client is None:
             self._info(_('Il nodo non risponde: controlla che sia acceso e collegato alla rete.'))
@@ -2142,8 +2155,12 @@ class SettingsDialog(QDialog):
             dimentica = staticmethod(client.forget_speaker)
             flusso = staticmethod(client.stream_audio)
 
-        if audio_dialog(self, Ponte(), nd.get("name") or str(nd["id"])):
-            self._info(_('Fatto: il nodo riavvia il servizio e la sirena suonerà da lì.'))
+        if audio_dialog(self, Ponte(), nd.get("name") or str(nd["id"]), solo=solo):
+            # La frase dipende dalla faccia aperta: «la sirena suonerà da lì» detto chiudendo il box
+            # del **microfono** parla di una cosa che quel box non ha toccato, e una conferma che
+            # nomina la cosa sbagliata fa credere di aver cambiato qualcosa d'altro.
+            self._info(_('Fatto: il nodo riavvia il servizio di ascolto.') if solo == "microfono"
+                       else _('Fatto: il nodo riavvia il servizio e la sirena suonerà da lì.'))
 
     def _open_wifi_dialog(self) -> None:
         """Rete Wi-Fi del nodo, scelta fra quelle che vede lui, senza aprire un terminale."""
@@ -2886,12 +2903,12 @@ class SettingsDialog(QDialog):
         always = [k for k in (c.get("audio.always_notify") or []) if k != "smoke_alarm"]
         if self.smoke_always.isChecked():
             always.append("smoke_alarm")
-        # `audio.mac_mic` **non si tocca qui**: lo possiede la scheda «Camere e microfoni» della
-        # home. Scriverlo anche di qua voleva dire riportarlo al valore che la casella aveva
-        # all'apertura della finestra: acceso il microfono dalla home, un Salva qui lo spegneva
-        # senza dire niente. Due posti che scrivono la stessa chiave non si accordano mai.
+        # `audio.mac_mic` e `audio.mac_camera` **non si toccano qui**: li possiede la scheda
+        # «Camere e microfoni» della home, dove sta l'hardware di questo computer. Scriverli anche
+        # di qua vorrebbe dire riportarli al valore che il campo aveva all'apertura della finestra:
+        # acceso il microfono dalla home, un Salva qui lo spegneva senza dire niente. Due posti che
+        # scrivono la stessa chiave non si accordano mai.
         c.set("audio", {**(c.get("audio") or {}),
-                        "mac_camera": self.mac_cam.currentData() or "",
                         "watch": [k for k, cb in self.sound_boxes.items() if cb.isChecked()],
                         "always_notify": always})
         folder = self.rec_folder.text().strip()
@@ -3549,13 +3566,17 @@ class ActionDialog(QDialog):
         """Cosa manca perché un microfono si possa usare. Vuoto = non manca niente.
 
         Due interruttori diversi, e nessuno dei due lo diceva: il nodo accende **il suo** microfono
-        (Nodi → Audio del nodo), e lì accanto Mirto decide se ascoltarlo. Marco il
+        (Nodi → Configurazione → Microfono), e lì accanto Mirto decide se ascoltarlo. Marco il
         24/10 aveva il primo acceso, il secondo spento, e in elenco non compariva niente — senza un
         motivo da nessuna parte.
+
+        I due indirizzi sono cambiati tutti e due il 6/12 — il microfono di questo computer si
+        accende dalla home, quello del nodo da un box suo — e una frase che manda nel posto
+        sbagliato è peggio di una frase che non c'è: chi la segue conclude che la spunta non esiste.
         """
         if self.mics.count() == 0:
-            return _('Nessun microfono acceso: accendilo in AI → Microfoni per questo computer, o in '
-                     'Nodi → Configurazione → Audio per un nodo.')
+            return _('Nessun microfono acceso: accendilo nella scheda «Microfoni» della home per '
+                     'questo computer, o in Nodi → Configurazione → Microfono per un nodo.')
         return ""
 
     def _fonti_cambiate(self) -> None:

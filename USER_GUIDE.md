@@ -393,8 +393,10 @@ Mirto recognises sounds with a local model (YAMNet, ~15 MB, downloaded on first 
 
 1. Turn the computer's microphone on in **Cameras and microphones** (see
    [5](#5-cameras-and-microphones)): the first time the system asks for **Microphone** permission.
-2. In **Photo from camera** choose which camera to photograph when the computer hears a sound.
-3. A **node**'s microphone is turned on in **Settings → Nodes → Configuration → Audio → Microphone** with **Use
+2. If this computer has **more than one camera switched on**, the microphone row shows **Snapshot with**:
+   choose which one to photograph when the computer hears a sound. With a single camera the row is not
+   there, because there would be nothing to choose.
+3. A **node**'s microphone is turned on in **Settings → Nodes → Configuration → Microphone** with **Use
    this microphone**; **Mirto listens to this microphone** uses it for recognition (see
    [12.3](#123-configuring-a-node)).
 4. In **Sounds that send an alert** choose the sounds and press **Save**.
@@ -967,7 +969,7 @@ Diagnostic tools:
 | The siren does not sound | **Configuration → Audio**: check the output and press **Test sound**. A switched-off USB speaker cannot be told from one that is on: check its switch |
 | The Bluetooth speaker shows "pairing lost" or does not respond | It is often connected to a phone or has replaced the node's key with another device's. Put the speaker in pairing mode (Bluetooth button flashing fast) and press **Pair** in **Configuration → Audio**; turn off Bluetooth on the phone if needed. For the siren prefer jack or USB |
 | The deterrent does not fire | The node must be online; check targets, pause between triggers, daily limit, time window and hourly budget (the alert says when it resumes) |
-| `/listen` replies "Audio not available" | Connect a USB microphone to the node and turn it on in **Configuration → Audio → Microphone** |
+| `/listen` replies "Audio not available" | Connect a USB microphone to the node and turn it on in **Configuration → Microphone** |
 | Node update failed | **Status & diagnosis** gives the reason; the node stays on the previous version and the update can be repeated |
 
 The detailed log opens from **Help → Open logs folder**.

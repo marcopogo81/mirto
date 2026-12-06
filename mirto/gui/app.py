@@ -545,6 +545,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(mic_title)
         self.mic_card = MicCard(self._stato_microfono())
         self.mic_card.toggled.connect(self._toggle_mac_mic)
+        self.mic_card.camera_scelta.connect(self._camera_del_microfono)
         lay.addWidget(self.mic_card)
 
         # Camere che si annunciano in rete (mDNS). Il riquadro resta SEMPRE visibile e le
@@ -1745,8 +1746,24 @@ class MainWindow(QMainWindow):
         mon = self.core.audio
         stato = next((s for s in (mon.status() if mon else []) if s["id"] == MIC_DEL_COMPUTER), None)
         mic = getattr(self, "mic", None)
+        # Le camere **di questo computer** accese: sono le sole che possano fotografare quello che
+        # questo microfono sente, ed e' la stessa regola che applica `mac_mic_camera()`.
+        locali = sorted(((str(s.info.id), str(s.info.name)) for s in self.core.cameras.sources.values()
+                         if s.info.kind == "local"), key=lambda c: c[0])
         return riga_del_microfono(bool(self.core.config.get("audio.mac_mic", False)), stato,
-                                  mic.error if mic is not None else "")
+                                  mic.error if mic is not None else "",
+                                  locali, str(self.core.config.get("audio.mac_camera", "")))
+
+    def _camera_del_microfono(self, _mic_id: str, cam_id: str) -> None:
+        """Con quale camera fotografa il microfono di questo computer. Vuoto = decide la regola.
+
+        Sta qui e non nelle Impostazioni per lo stesso motivo dell'interruttore: e' una proprieta'
+        dell'hardware di questo computer, e due posti che scrivono la stessa chiave non si accordano
+        mai. Un guardiano tiene che a scriverla sia questo file e basta.
+        """
+        self.core.config.set("audio.mac_camera", str(cam_id or ""))
+        self.core.config.save()
+        self._refresh_cards()
 
     def _toggle_mac_mic(self, _mic_id: str, on: bool) -> None:
         """L'interruttore del microfono: scrive la configurazione, il resto si accende da solo.

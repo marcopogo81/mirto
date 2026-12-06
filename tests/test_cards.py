@@ -116,5 +116,75 @@ class LeSchedeNonSpingonoFuoriILoroPulsantiTest(unittest.TestCase):
         self.assertTrue(sotto.wordWrap(), "e deve andare a capo, non spingere la scheda")
 
 
+class LaSchedaDelMicrofonoChiedeConQualeCameraTest(unittest.TestCase):
+    """La tendina «Fotografa con» sta sulla scheda del microfono, e solo quando serve.
+
+    La regola — *quando* chiedere — sta in `riga_del_microfono` ed è provata là, senza Qt. Qui si
+    prova la parte che solo Qt può dire: che la scheda **obbedisce** alla regola invece di
+    rifarsela, e che muovere la tendina dice a Mirto quale camera, e non un indice.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è niente da disporre ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _scheda(self, camere, camera="", acceso=True):
+        from mirto.gui.sistema import riga_del_microfono
+        from mirto.gui.widgets import MicCard
+
+        riga = riga_del_microfono(acceso, {"id": "mac", "live": True, "level": 0.2, "error": ""},
+                                  "", camere, camera)
+        self.assertEqual(riga["id"], "mac")      # da cui l'id nel segnale, più sotto
+        scheda = MicCard(riga)
+        self.addCleanup(scheda.deleteLater)
+        scheda.show()
+        self.addCleanup(scheda.hide)
+        self.app.processEvents()
+        return scheda
+
+    def test_with_one_camera_the_row_is_not_there(self):
+        scheda = self._scheda([("local:0", "FaceTime HD")])
+        # `isHidden()` e non `isVisible()`: `isVisible()` guarda anche i genitori, e nelle prove
+        # risponde sempre «no» — un guardiano del progetto lo ricorda a chi lo scrive di nuovo.
+        self.assertTrue(scheda.camera_riga.isHidden(),
+                        "una tendina con una voce sola è una domanda finta")
+
+    def test_with_two_cameras_the_row_is_there(self):
+        scheda = self._scheda([("local:0", "FaceTime HD"), ("local:1", "USB")])
+        self.assertFalse(scheda.camera_riga.isHidden())
+        # «La prima» in cima: è il valore vuoto, cioè *decidi tu*, ed è quello che vale finché
+        # nessuno ha scelto. Senza quella voce, una scelta non si potrebbe disfare.
+        self.assertEqual(scheda.camera_box.itemData(0), "")
+        self.assertEqual([scheda.camera_box.itemData(i) for i in range(scheda.camera_box.count())],
+                         ["", "local:0", "local:1"])
+
+    def test_choosing_says_which_camera_not_which_row(self):
+        """Il segnale porta l'id della camera: un indice si sposta da sé quando una camera si
+        spegne, e la scelta finirebbe su un'altra stanza senza che nessuno abbia toccato niente."""
+        scheda = self._scheda([("local:0", "FaceTime HD"), ("local:1", "USB")])
+        detto = []
+        scheda.camera_scelta.connect(lambda mic, cam: detto.append((mic, cam)))
+        scheda.camera_box.setCurrentIndex(2)
+        self.app.processEvents()
+        self.assertEqual(detto, [("mac", "local:1")])
+
+    def test_redrawing_the_card_does_not_look_like_a_choice(self):
+        """Un giro di aggiornamento non è un gesto: se lo fosse, la scelta tornerebbe indietro da
+        sola sotto le dita di chi l'ha appena fatta — lo stesso difetto del pannello audio."""
+        scheda = self._scheda([("local:0", "A"), ("local:1", "B")], camera="local:1")
+        detto = []
+        scheda.camera_scelta.connect(lambda mic, cam: detto.append((mic, cam)))
+        scheda.update_mic(dict(scheda.mic))
+        self.app.processEvents()
+        self.assertEqual(detto, [], "ridisegnare la scheda ha scritto la configurazione")
+        self.assertEqual(scheda.camera_box.currentData(), "local:1",
+                         "e la scelta di prima deve restare dov'era")
+
+
 if __name__ == "__main__":
     unittest.main()

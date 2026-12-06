@@ -143,7 +143,8 @@ def level_bar(level: float) -> str:
     return "▮" * n + "▯" * (8 - n)
 
 
-def riga_del_microfono(acceso: bool, stato: dict | None, errore: str = "") -> dict:
+def riga_del_microfono(acceso: bool, stato: dict | None, errore: str = "",
+                       camere: list | None = None, camera: str = "") -> dict:
     """La riga del microfono del computer, come la vuole :class:`MicCard`.
 
     Sta qui, fuori dalle finestre, per lo stesso motivo di `colonne_griglia`: è l'unica parte che si
@@ -162,7 +163,15 @@ def riga_del_microfono(acceso: bool, stato: dict | None, errore: str = "") -> di
             "enabled": bool(acceso),
             "live": bool(acceso and (stato or {}).get("live")),
             "level": livello if acceso else 0.0,
-            "error": errore or (stato or {}).get("error") or ""}
+            "error": errore or (stato or {}).get("error") or "",
+            # Le camere **di questo computer** accese, e quella scelta. `chiede_camera` è la regola,
+            # non una comodità per la finestra: la domanda «con quale fotografi?» ha senso solo se
+            # c'è più di una risposta possibile, e con una sola camera la riga sparisce invece di
+            # mostrare una tendina con un'unica voce. Sta qui e non dentro la scheda perché è una
+            # regola, e una regola provata è una regola che resta.
+            "camere": [(str(i), str(n)) for i, n in (camere or [])],
+            "camera": str(camera or ""),
+            "chiede_camera": bool(acceso) and len(camere or []) > 1}
 
 
 def colonne_griglia(larghezza: int, larghezza_box: int, spazio: int = 8, massimo: int = 4) -> int:
@@ -373,10 +382,10 @@ def _consiglio_sul_guadagno(picco: float) -> str:
     esito, _consiglio = giudizio_livello(picco)
     if esito == "piano":
         return _(" <span style='color:{paused}'>· troppo piano: alza il guadagno in "
-                 "Impostazioni → Nodi → Configurazione → Audio</span>", paused=T.PAUSED)
+                 "Impostazioni → Nodi → Configurazione → Microfono</span>", paused=T.PAUSED)
     if esito == "saturo":
         return _(" <span style='color:{paused}'>· satura: abbassa il guadagno in "
-                 "Impostazioni → Nodi → Configurazione → Audio</span>", paused=T.PAUSED)
+                 "Impostazioni → Nodi → Configurazione → Microfono</span>", paused=T.PAUSED)
     return ""
 
 
@@ -429,12 +438,12 @@ def _riga_microfono(mic: dict | None, ascoltato: bool, misura: dict | None) -> s
     if not mic:
         return ""      # un nodo prima della 0.12.1 non lo dice: meglio tacere che inventare
     if not mic.get("attivo"):
-        return _("<span style='color:{faint}'>spento sul nodo · Impostazioni → Nodi → Configurazione → Audio</span>",
+        return _("<span style='color:{faint}'>spento sul nodo · Impostazioni → Nodi → Configurazione → Microfono</span>",
                  faint=T.FAINT)
     if not mic.get("acceso_ora"):
         return _("<span style='color:{paused}'>⚠ acceso sul nodo ma la scheda non risponde</span>",
                  paused=T.PAUSED)
-    return _("<span style='color:{paused}'>c'è, ma Mirto non lo ascolta · Impostazioni → Nodi → Configurazione → Audio → Microfono</span>",
+    return _("<span style='color:{paused}'>c'è, ma Mirto non lo ascolta · Impostazioni → Nodi → Configurazione → Microfono</span>",
              paused=T.PAUSED)
 
 

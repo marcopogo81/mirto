@@ -956,7 +956,7 @@ class Node:
         acceso = bool(dati.get("attivo", False))
         if acceso:
             if self.mic is None:
-                raise ActionError("il microfono del nodo è spento: accendilo prima (Nodi → Audio del nodo)",
+                raise ActionError("il microfono del nodo è spento: accendilo prima (Nodi → Configurazione → Microfono)",
                                   409, {"motivo": "audio_reg_senza_microfono"})
             if not shutil.which("ffmpeg"):
                 raise ActionError("su questo nodo manca ffmpeg, che serve a mettere l'audio accanto al "
