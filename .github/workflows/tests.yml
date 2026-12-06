@@ -6,7 +6,10 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    # Anche i rami di lavoro, ma con **un solo** sistema (vedi la matrice qui sotto): le prove della
+    # finestra girano solo dove c'e' PySide6, e chi scrive il codice non ce l'ha — fino al 6/12 su un
+    # ramo non girava niente, e una prova rotta e' stata invisibile per mezza giornata.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
   # Richiamabile da release.yml: il rilascio non parte finche' queste prove non sono verdi.
@@ -22,8 +25,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.11", "3.12"]
+        # Su un **ramo** una corsa sola; su main, sulle pull request e su un tag tutte e sei.
+        #
+        # `startsWith(github.ref, 'refs/heads/')` non e' un dettaglio: su un tag il rilascio richiama
+        # queste prove con `workflow_call`, e dentro una chiamata `event_name` resta `push` mentre
+        # `ref` e' `refs/tags/v…`. Senza quel confronto **un rilascio girerebbe solo su Linux**, e i
+        # pacchetti macOS e Windows uscirebbero senza che le loro prove siano mai girate — niente di
+        # rosso, niente da cercare. La condizione e' scritta due volte e una prova pretende che
+        # restino identiche (`test_a_narrowed_matrix_never_narrows_a_release`).
+        os: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        python: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && fromJSON('["3.12"]') || fromJSON('["3.11", "3.12"]') }}
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen

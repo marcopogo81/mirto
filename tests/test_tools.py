@@ -699,25 +699,46 @@ class UnMetodoSenzaSelfVuoleStaticmethodTest(unittest.TestCase):
 class UnWorkflowNonAspettaUnRamoCheNonCeTest(unittest.TestCase):
     """`branches: [main, lancio]` dopo il passaggio al pubblico (8/11).
 
-    `lancio` era il ramo del repository privato. Qui non esiste e non puo' esistere: il blocco in
-    `.git/hooks/pre-push` verso `mirto` accetta solo `main` e i tag `v*`, perche' gli altri rami
-    hanno dentro la storia privata. Un innesco su un ramo che non c'e' non rompe niente — e' peggio:
-    non fa niente, e chi legge il file crede che da qualche parte ci sia un ramo `lancio`.
+    `lancio` era il ramo del repository privato, e qui non esiste: un innesco su un ramo che non c'e'
+    non rompe niente — e' peggio, non fa niente, e chi legge il file crede che da qualche parte ci sia
+    un ramo `lancio`.
+
+    **Questa prova e' stata rossa per una ragione scaduta, il 6/12.** Diceva «passa solo `main`»,
+    perche' la prima stesura del blocco in `.git/hooks/pre-push` (11/11) vietava tutto tranne `main`
+    e i tag. Quel blocco e' stato riscritto il **15/11** e adesso guarda il **contenuto**, non il
+    nome: passano i commit firmati con l'indirizzo noreply di GitHub, si fermano i cinque rami che
+    hanno dentro la storia privata. Il suo stesso commento lo dice — *«un ramo di lavoro pulito si
+    pubblica e ci gira la CI»*. La prova era rimasta a descrivere la regola di prima, e ha detto no a
+    una cosa che da tre settimane si puo' fare.
+
+    Quindi: un **modello** (`'**'`, `'feature/*'`) non e' il nome di un ramo e passa; i cinque nomi
+    vietati non passano, comunque li si scriva. Il blocco vive in `.git/hooks/`, che non e' nel
+    repository: in un clone pulito non c'e', ed e' il motivo per cui questi nomi stanno scritti qui
+    invece di essere letti da lui.
     """
 
+    # I cinque rami che hanno dentro la storia privata (la mail personale di Marco, in commit che
+    # una volta pubblicati restano nei cloni e nelle cache). Copiati dal `VIETATI` del pre-push.
+    VIETATI = {"lancio", "main-privato", "funzioni-rapide", "prima-delle-firme",
+               "prima-della-riparazione-identita"}
+
     def test_no_workflow_waits_for_a_branch_that_cannot_exist(self):
-        atteso = {"main"}
         guai = []
+        visti = 0
         for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
             for i, riga in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 m = re.match(r"\s*branches:\s*\[(?P<rami>[^\]]*)\]", riga)
                 if not m:
                     continue
+                visti += 1
                 rami = {r.strip().strip("'\"") for r in m.group("rami").split(",") if r.strip()}
-                if rami - atteso:
-                    guai.append(f"{f.name}:{i}: {sorted(rami - atteso)}")
-        self.assertEqual(guai, [], "rami che sul repository pubblico non esistono (il pre-push "
-                                   "lascia passare solo main e i tag v*):\n  " + "\n  ".join(guai))
+                # Un modello vale per i rami che ci sono: non e' un nome che qualcuno ha indovinato.
+                cattivi = {r for r in rami if "*" not in r and r != "main"} | (rami & self.VIETATI)
+                if cattivi:
+                    guai.append(f"{f.name}:{i}: {sorted(cattivi)}")
+        self.assertGreater(visti, 0, "il guardiano e' cieco: nessun workflow nomina piu' dei rami")
+        self.assertEqual(guai, [], "rami che sul repository pubblico non esistono, o che il pre-push "
+                                   "ferma perche' hanno dentro la storia privata:\n  " + "\n  ".join(guai))
 
 
 class WorkflowsArePinnedTest(unittest.TestCase):
