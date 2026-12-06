@@ -109,7 +109,9 @@ class SettingsDialog(QDialog):
                  aggiorna_nodo: bool = False, stato_nodo: bool = False):
         super().__init__(parent)
         self.core = core
-        self._tests = tests or []  # [(testo, icona, funzione, spiegazione) | None]
+        # Le prove, per chiave. Dal 6/12 non c'e' piu' una scheda che le elenca: ognuna si va a
+        # piazzare accanto alla configurazione che prova, e la si chiede per nome.
+        self._prove = {v[0]: v[1:] for v in (tests or []) if v}
         self.cfg = core.config
         self.secrets = core.secrets
         self.setWindowTitle(_('Impostazioni Mirto'))
@@ -143,8 +145,19 @@ class SettingsDialog(QDialog):
         tabs.addTab(aiuto_in_fondo(self._tab_nodes_actions()), _("Nodi"))
         tabs.addTab(aiuto_in_fondo(self._tab_smarthome()), _("SmartHome"))
         tabs.addTab(aiuto_in_fondo(self._tab_actions()), _("Azioni"))
-        if self._tests:
-            tabs.addTab(aiuto_in_fondo(self._tab_tests()), _("Prove"))
+        # Qui c'era «Prove», e non c'e' piu'. Marco, 6/12: *«se le configurazioni della mail e di
+        # Telegram stanno in altri posti vorrei fossero li' i tasti per testare, perche' li hai
+        # separati?»*. Non c'era un motivo: quella scheda esisteva gia' e non si era mai chiesto se
+        # se lo fosse guadagnato. **Una prova sta dove sta la manopola che quella prova fa girare**,
+        # e seguendo la regola fino in fondo la scheda sparisce da se'.
+        #
+        # Tre delle sue voci erano gia' al loro posto — Telegram, email e SMS hanno il «prova»
+        # nella propria pagina da sempre — quindi quella scheda li mostrava **due volte**. Le altre
+        # sono andate dove si configura quello che provano: l'avviso completo in Notifiche, i nodi
+        # in Nodi, i test automatici in Generale. «Scatta una foto da tutte le camere» non e'
+        # andata da nessuna parte: l'inquadratura si guarda nella home, camera per camera, con
+        # l'anteprima. Resta nel menu del Mac, che e' un elenco di cose da fare e non una pagina di
+        # impostazioni.
         for i in range(tabs.count()):  # apertura su una scheda precisa (es. dopo l'abbinamento di un nodo)
             if tab and tabs.tabText(i) in (tab, _(tab)):
                 tabs.setCurrentIndex(i)
@@ -269,35 +282,34 @@ class SettingsDialog(QDialog):
             self.secrets.delete(name)
 
     # --- schede ---------------------------------------------------------------
-    def _tab_tests(self) -> QWidget:
-        """Prove di invio, foto, nodi e test automatici (prima erano un pulsante nella colonna)."""
+    def _pulsante_prova(self, chiave: str) -> QWidget | None:
+        """Il pulsante di una prova, pronto da mettere accanto a quello che prova.
+
+        Torna ``None`` se quella prova non e' stata passata alla finestra: le Impostazioni si aprono
+        anche da sole nelle prove automatiche, e un pulsante che non c'e' non deve far saltare una
+        scheda intera.
+        """
         from .theme import icon  # noqa: PLC0415
 
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.addWidget(help_box([
-            _('<b>Avviso di prova completo</b>: controlla in un colpo Telegram, email ed SMS (parte anche a protezione disattivata).'),
-            _('<b>Foto da tutte le camere</b>: per verificare le inquadrature.'),
-            _('<b>Test automatici</b>: dopo un aggiornamento, per controllare che tutto funzioni.'),
-        ], _("16. Prove e diagnostica"), self))
-        for item in self._tests:
-            if item is None:
-                lay.addSpacing(8)
-                continue
-            text, icon_name, fn, tip = item
-            row = QHBoxLayout()
-            b = QPushButton("  " + text)
-            b.setIcon(icon(icon_name, "#E8EDF3", 18))
-            b.setMinimumWidth(320)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-            hint = QLabel(tip)
-            hint.setWordWrap(True)
-            hint.setStyleSheet("color:#6B7A8F;")
-            row.addWidget(hint, 1)
-            lay.addLayout(row)
-        lay.addStretch(1)
-        return w
+        voce = self._prove.get(chiave)
+        if voce is None:
+            return None
+        testo, nome_icona, funzione, suggerimento = voce
+        riga = QWidget()
+        lay = QHBoxLayout(riga)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        b = QPushButton("  " + testo)
+        b.setIcon(icon(nome_icona, "#E8EDF3", 18))
+        b.setMinimumWidth(300)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(funzione)
+        lay.addWidget(b, 0)
+        aiuto = QLabel(suggerimento)
+        aiuto.setWordWrap(True)
+        aiuto.setStyleSheet("color:#6B7A8F;")
+        lay.addWidget(aiuto, 1)
+        return riga
 
     def _tab_general(self) -> QWidget:
         from ..system import autostart  # noqa: PLC0415
@@ -371,12 +383,18 @@ class SettingsDialog(QDialog):
         f.addRow(_("Invia statistiche d'uso"), self.tm_stats)
         f.addRow(_('Controlla se esce una nuova versione di Mirto'), self.tm_updates)
         f.addRow(tm_row)
+        # I test automatici stanno qui perche' sono l'unica prova che non prova una
+        # configurazione ma **il programma**, e Generale e' le impostazioni del programma.
+        prova = self._pulsante_prova("automatici")
+        if prova is not None:
+            f.addRow(prova)
         f.addRow(help_box([
             _("<b>Avvia Mirto all'accesso</b>: riparte da solo quando accendi il {computer} o se si chiude.",
               computer=questo_computer()),
             _('Lascia attivo <b>Impedisci la sospensione</b> e tieni il coperchio aperto: un computer sospeso non sorveglia.'),
             _("<b>Statistiche d'uso</b>: aiutano a sapere quante installazioni sono attive; «Cosa viene inviato…» mostra il messaggio esatto. Non partono finché non le spunti."),
             _('Il <b>modello di riconoscimento</b> e le <b>soglie</b> stanno in <b>AI</b>; <b>per quanto tenere foto ed eventi</b> in <b>Registrazione</b>.'),
+            _('<b>Test automatici</b>: dopo un aggiornamento, per controllare che tutto funzioni. Le altre prove stanno dove si configura quello che provano.'),
         ], _('15. Impostazioni generali e funzionamento continuo'), self))
         return w
 
@@ -549,7 +567,20 @@ class SettingsDialog(QDialog):
         left.addWidget(note)
         lay.addLayout(left)
         lay.addWidget(stack, 1)
-        return w
+        # L'avviso completo tocca **tutti e tre** i canali, quindi non appartiene a nessuna delle
+        # tre pagine: sta qui, nella scheda che le contiene. Gli altri tre pulsanti di prova —
+        # Telegram, email, SMS — erano gia' ognuno nella propria pagina da sempre: la vecchia
+        # scheda «Prove» li mostrava una seconda volta.
+        prova = self._pulsante_prova("avviso")
+        if prova is None:
+            return w
+        fuori = QWidget()
+        colonna = QVBoxLayout(fuori)
+        colonna.setContentsMargins(0, 0, 0, 0)
+        colonna.setSpacing(10)
+        colonna.addWidget(w, 1)
+        colonna.addWidget(prova)
+        return fuori
 
     def _refresh_channels(self):
         for i, (name, cb) in enumerate(zip(self._channel_names, self._channel_checks)):
@@ -1444,6 +1475,13 @@ class SettingsDialog(QDialog):
         self.search_btn.setIcon(T.icon("wifi", "#FFFFFF", 20))
         self.search_btn.clicked.connect(self._discover_nodes)
         lay.addWidget(self.search_btn)
+
+        # «Controlla i nodi» sta qui, accanto agli indirizzi che controlla: era in una scheda
+        # «Prove» dall'altra parte della finestra, e chi ha appena scritto un indirizzo e vuole
+        # sapere se risponde non ha nessun motivo di andarlo a cercare altrove.
+        prova = self._pulsante_prova("nodi")
+        if prova is not None:
+            lay.addWidget(prova)
 
         # Il nastro dell'aggiornamento. Stava solo dentro «Stato e diagnosi», cioe' a tre clic di
         # distanza e dentro una finestra che si apre quando qualcosa non va: Marco, 25/10,

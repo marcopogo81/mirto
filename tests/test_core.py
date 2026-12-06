@@ -5240,3 +5240,152 @@ class LaRigaDelMicrofonoDiceAccesoESenteSeparatiTest(unittest.TestCase):
         r = self.riga(False, {"id": "mac", "live": True, "level": 0.9, "error": ""})
         self.assertFalse(r["live"])
         self.assertEqual(r["level"], 0.0)
+
+
+class OgniProvaStaDoveStaLaSuaManopolaTest(unittest.TestCase):
+    """La scheda «Prove» non esiste piu': ogni pulsante sta accanto a cio' che prova.
+
+    Marco, 6/12: *«se le configurazioni della mail e di Telegram stanno in altri posti vorrei
+    fossero li' i tasti per testare, perche' li hai separati?»*. Non c'era un motivo: quella scheda
+    esisteva gia' e non mi ero chiesto se se lo fosse guadagnato — lo stesso difetto scritto in cima
+    a «Le schede delle impostazioni», commesso mentre lo si correggeva.
+
+    Il criterio e' uno: **una prova sta dove sta la manopola che quella prova fa girare**. Seguito
+    fino in fondo, la scheda sparisce da se'. E si e' scoperto che tre delle sue otto voci —
+    Telegram, email, SMS — erano **gia'** nella propria pagina: quella scheda le mostrava due volte.
+
+    Nota onesta: senza PySide6 questa prova si salta, e nel contenitore dove l'ho scritta PySide6
+    non c'e'. L'ho vista passare solo in CI.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _finestra(self):
+        import types
+
+        from mirto.config import Config
+        from mirto.gui.settings import SettingsDialog
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+
+        class Portachiavi:
+            def __init__(self):
+                self.dati = {}
+
+            def get(self, nome):
+                return self.dati.get(nome, "")
+
+            def set(self, nome, valore):
+                self.dati[nome] = valore
+
+            def delete(self, nome):
+                self.dati.pop(nome, None)
+
+        core = types.SimpleNamespace(
+            config=cfg, cameras=types.SimpleNamespace(all_cameras=lambda: []), actions=None,
+            notifier=None, telemetry=None, secrets=Portachiavi(), recorder=None, schedule=None,
+            presence=types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None),
+            audio=None, reload_config=lambda: None)
+        self.visto = []
+        prove = [("avviso", "Invia un avviso di prova completo", "circle-alert",
+                  lambda: self.visto.append("avviso"), "tutti i canali"),
+                 ("telegram", "Messaggio Telegram di prova", "send",
+                  lambda: self.visto.append("telegram"), "solo testo"),
+                 ("email", "Email di prova", "mail", lambda: self.visto.append("email"), "ai destinatari"),
+                 ("sms", "SMS di prova", "send", lambda: self.visto.append("sms"), "al primo numero"),
+                 None,
+                 ("foto", "Scatta una foto da tutte le camere", "camera",
+                  lambda: self.visto.append("foto"), "le inquadrature"),
+                 ("nodi", "Controlla i nodi", "shield", lambda: self.visto.append("nodi"), "rispondono?"),
+                 None,
+                 ("automatici", "Esegui i test automatici del programma", "flask-conical",
+                  lambda: self.visto.append("automatici"), "circa 30 secondi")]
+        dlg = SettingsDialog(core, tests=prove)
+        self.addCleanup(dlg.deleteLater)
+        return dlg
+
+    @staticmethod
+    def _scheda(dlg, nome: str):
+        for i in range(dlg.tabs.count()):
+            if dlg.tabs.tabText(i) == nome:
+                return dlg.tabs.widget(i)
+        raise AssertionError(f"scheda «{nome}» non trovata fra {[dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]}")
+
+    @staticmethod
+    def _pulsanti(dove) -> list[str]:
+        from PySide6.QtWidgets import QPushButton
+
+        return [b.text().strip() for b in dove.findChildren(QPushButton)]
+
+    def test_the_tests_tab_is_gone(self):
+        dlg = self._finestra()
+        schede = [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())]
+        self.assertNotIn("Prove", schede, schede)
+
+    def test_each_test_sits_next_to_what_it_tests(self):
+        dlg = self._finestra()
+        for scheda, pezzo in (("Generale", "test automatici"),
+                              ("Nodi", "Controlla i nodi"),
+                              ("Notifiche", "avviso di prova completo")):
+            pulsanti = self._pulsanti(self._scheda(dlg, scheda))
+            self.assertTrue(any(pezzo.lower() in b.lower() for b in pulsanti),
+                            f"in «{scheda}» manca «{pezzo}»: {pulsanti}")
+
+    def test_the_three_channels_already_had_their_own_button(self):
+        """Non spostati: erano gia' li'. E' il motivo per cui quella scheda era un doppione."""
+        dlg = self._finestra()
+        pulsanti = " · ".join(self._pulsanti(self._scheda(dlg, "Notifiche"))).lower()
+        for pezzo in ("messaggio di prova", "email di prova", "sms di prova"):
+            self.assertIn(pezzo, pulsanti, pulsanti)
+
+    def test_the_photo_from_all_cameras_did_not_move_into_a_settings_page(self):
+        """L'inquadratura si guarda nella home, camera per camera: in Impostazioni non serve."""
+        dlg = self._finestra()
+        for i in range(dlg.tabs.count()):
+            pulsanti = self._pulsanti(dlg.tabs.widget(i))
+            self.assertFalse(any("da tutte le camere" in b.lower() for b in pulsanti),
+                             f"in «{dlg.tabs.tabText(i)}»: {pulsanti}")
+
+    def test_the_buttons_actually_call_their_test(self):
+        """Un pulsante piazzato e non collegato e' peggio di un pulsante che non c'e'."""
+        from PySide6.QtWidgets import QPushButton
+
+        dlg = self._finestra()
+        for b in self._scheda(dlg, "Nodi").findChildren(QPushButton):
+            if "controlla i nodi" in b.text().lower():
+                b.click()
+        self.assertIn("nodi", self.visto)
+
+
+class NessunCodiceCostruiscePiuLaSchedaProveTest(unittest.TestCase):
+    """La sola delle prove sulla scheda «Prove» che non chiede Qt — e quindi la sola che ho potuto
+    **vedere fallire** prima di correggere. Le altre cinque aprono la finestra e le vede solo la CI.
+    """
+
+    def test_no_code_is_left_building_a_tests_tab(self):
+        """La finestra non deve piu' avere un costruttore di quella scheda, ne' un `addTab` per lei.
+
+        Si legge con `ast`: `"Prove" in sorgente` sarebbe vero per via del menu del Mac, che quel
+        nome lo tiene ed e' giusto che lo tenga.
+        """
+        import ast
+
+        radice = Path(__file__).resolve().parents[1]
+        albero = ast.parse((radice / "mirto" / "gui" / "settings.py").read_text(encoding="utf-8"))
+        metodi = {n.name for n in ast.walk(albero) if isinstance(n, ast.FunctionDef)}
+        self.assertNotIn("_tab_tests", metodi, "la scheda «Prove» ha ancora il suo costruttore")
+        aggiunte = [n for n in ast.walk(albero)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "addTab"]
+        nomi = [a.args[0].value for c in aggiunte for a in c.args[1:]
+                if isinstance(a, ast.Call) and a.args and isinstance(a.args[0], ast.Constant)]
+        self.assertNotIn("Prove", nomi, f"c'e' ancora un addTab per «Prove»: {nomi}")

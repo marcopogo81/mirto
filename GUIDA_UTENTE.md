@@ -181,7 +181,7 @@ Gli eventi più vecchi del periodo di conservazione (di serie 30 giorni) si canc
 | Menu | Voci |
 |---|---|
 | **Mirto** | **Impostazioni…** (⌘, / Ctrl+,), **Chiudi finestra (resta in background)** (⌘W / Ctrl+W), **Esci da Mirto** (⌘Q / Ctrl+Q) |
-| **Prove** | Le prove di [15](#16-prove-e-diagnostica) |
+| **Prove** | Le prove di [16](#16-prove-e-diagnostica), tutte insieme |
 | **Aiuto** | **Comandi Telegram**, **Guida utente**, **Apri la cartella dei log**, **Sostieni Mirto**, **Condizioni d'uso**, **Informazioni su Mirto** |
 
 Le conferme delle operazioni importanti (uscire, Ferma tutto, svuotare gli eventi, spegnere l'unica camera)
@@ -910,15 +910,18 @@ la conservazione di foto ed eventi in **Registrazione** (vedi [9](#9-registrazio
 
 ## 16. Prove e diagnostica
 
-Le prove si trovano in **Impostazioni → Prove** e nel menu **Prove**:
+**Ogni prova sta dove sta la cosa che prova**, così chi ha appena scritto un indirizzo o un token lo
+verifica senza cambiare scheda. Nel menu **Prove** ci sono tutte insieme, per chi le cerca lì.
 
-| Prova | Funzione |
-|---|---|
-| **Invia un avviso di prova completo** | Foto dal vivo su Telegram, email ed eventuali SMS, anche a protezione disattivata |
-| **Messaggio Telegram di prova** / **Email di prova** / **SMS di prova** | Verifica un singolo canale |
-| **Scatta una foto da tutte le camere** | Controlla le inquadrature |
-| **Controlla i nodi** | Verifica che i nodi rispondano |
-| **Esegui i test automatici del programma** | Controlla il funzionamento interno (circa 30 secondi) |
+| Prova | Dove | Funzione |
+|---|---|---|
+| **Invia un avviso di prova completo** | Notifiche | Foto dal vivo su Telegram, email ed eventuali SMS, anche a protezione disattivata |
+| **Invia messaggio di prova** | Notifiche → Telegram | Verifica il solo Telegram |
+| **Invia email di prova** | Notifiche → Email | Verifica la sola email |
+| **Invia SMS di prova** | Notifiche → SMS | Verifica i soli SMS |
+| **Controlla i nodi** | Nodi | Verifica che i nodi rispondano |
+| **Esegui i test automatici del programma** | Generale | Controlla il funzionamento interno (circa 30 secondi) |
+| **Scatta una foto da tutte le camere** | menu **Prove** | Controlla le inquadrature; camera per camera l'anteprima è in *Camere e microfoni* |
 
 Strumenti di diagnostica:
 

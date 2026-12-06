@@ -178,7 +178,7 @@ Events older than the retention period (30 days by default) are deleted automati
 | Menu | Items |
 |---|---|
 | **Mirto** | **Settings…** (⌘, / Ctrl+,), **Close window (keeps running in background)** (⌘W / Ctrl+W), **Quit Mirto** (⌘Q / Ctrl+Q) |
-| **Tests** | The tests in [15](#16-tests-and-diagnostics) |
+| **Tests** | The tests in [16](#16-tests-and-diagnostics), all together |
 | **Help** | **Telegram commands**, **User guide**, **Open logs folder**, **Support Mirto**, **Terms of use**, **About Mirto** |
 
 Confirmations of important operations (quitting, Stop all, clearing events, switching off the only camera)
@@ -900,15 +900,19 @@ New settings apply as soon as you press **Save**. Model and thresholds are in **
 
 ## 16. Tests and diagnostics
 
-The tests are in **Settings → Tests** and in the **Tests** menu:
+**Every test sits where the thing it tests is configured**, so that whoever has just typed an address
+or a token can check it without changing tab. The **Tests** menu has them all together, for whoever looks
+for them there.
 
-| Test | Function |
-|---|---|
-| **Send a full test alert** | Live photo on Telegram, email and any SMS, even with protection off |
-| **Test Telegram message** / **Test email** / **Test SMS** | Checks a single channel |
-| **Take a photo from all cameras** | Checks what the cameras frame |
-| **Check the nodes** | Checks that the nodes respond |
-| **Run the app's automatic tests** | Checks the internal workings (about 30 seconds) |
+| Test | Where | Function |
+|---|---|---|
+| **Send a full test alert** | Notifications | Live photo on Telegram, email and any SMS, even with protection off |
+| **Send a test message** | Notifications → Telegram | Checks Telegram alone |
+| **Send a test email** | Notifications → Email | Checks email alone |
+| **Send a test SMS** | Notifications → SMS | Checks SMS alone |
+| **Check the nodes** | Nodes | Checks that the nodes respond |
+| **Run the app's automatic tests** | General | Checks the internal workings (about 30 seconds) |
+| **Take a photo from all cameras** | **Tests** menu | Checks what the cameras frame; camera by camera the preview is in *Cameras and microphones* |
 
 Diagnostic tools:
 

@@ -774,19 +774,28 @@ class MainWindow(QMainWindow):
             log.exception("Salvataggio della grandezza delle anteprime fallito")
 
     def _test_items(self) -> list:
-        """Le prove, usate nella scheda Impostazioni → Prove e nel menu del Mac."""
+        """Le prove: il menu del Mac le mostra tutte, le Impostazioni le mettono una per una.
+
+        Ogni voce porta una **chiave**, perché dal 6/12 non esiste più una scheda «Prove» che le
+        elenca: ognuna sta accanto alla configurazione che prova, e chi la piazza la chiede per
+        nome. Qui restano insieme solo per il menu, che è un elenco di cose da fare e non una
+        pagina di impostazioni.
+        """
         return [
-            (_('Invia un avviso di prova completo'), "circle-alert", self._test_alert,
+            ("avviso", _('Invia un avviso di prova completo'), "circle-alert", self._test_alert,
              _('Foto dal vivo su Telegram, email ed eventuali SMS')),
-            (_('Messaggio Telegram di prova'), "send", self._test_telegram, _('Solo testo nel gruppo')),
-            (_('Email di prova'), "mail", self._test_email, _('Ai destinatari configurati')),
-            (_('SMS di prova'), "send", self._test_sms, _('Al primo numero configurato')),
+            ("telegram", _('Messaggio Telegram di prova'), "send", self._test_telegram,
+             _('Solo testo nel gruppo')),
+            ("email", _('Email di prova'), "mail", self._test_email, _('Ai destinatari configurati')),
+            ("sms", _('SMS di prova'), "send", self._test_sms, _('Al primo numero configurato')),
             None,
-            (_('Scatta una foto da tutte le camere'), "camera", self._snapshot, _('Per controllare le inquadrature')),
-            (_("Controlla i nodi"), "shield", self._test_nodes, _('Raggiungibilità dei dispositivi esterni')),
+            ("foto", _('Scatta una foto da tutte le camere'), "camera", self._snapshot,
+             _('Per controllare le inquadrature')),
+            ("nodi", _("Controlla i nodi"), "shield", self._test_nodes,
+             _('Raggiungibilità dei dispositivi esterni')),
             None,
-            (_('Esegui i test automatici del programma'), "flask-conical", self._run_unit_tests,
-             "Circa 30 secondi"),
+            ("automatici", _('Esegui i test automatici del programma'), "flask-conical",
+             self._run_unit_tests, _('Circa 30 secondi')),
         ]
 
     def _build_test_menu(self) -> QMenu:
@@ -795,8 +804,8 @@ class MainWindow(QMainWindow):
             if it is None:
                 m.addSeparator()
                 continue
-            act = QAction(T.icon(it[1], T.TEXT, 18), it[0], self)
-            act.triggered.connect(it[2])
+            act = QAction(T.icon(it[2], T.TEXT, 18), it[1], self)
+            act.triggered.connect(it[3])
             m.addAction(act)
         return m
 
