@@ -513,5 +513,57 @@ class LaSchedaTest(unittest.TestCase):
         self.assertIn("Home Assistant", altra.nota_scoperta.text())
 
 
+class LaSchedaDelBrokerSiPuoTogliereTest(unittest.TestCase):
+    """Marco, 6/12: *«non c'è modo una volta inserito il broker di rimuoverlo»*.
+
+    Era vero alla lettera, e nel modo peggiore: la scheda del broker compariva solo se la domotica
+    era **accesa**, quindi togliendo la spunta spariva anche l'unico posto da cui si sarebbe potuto
+    togliere. Restavano scritti per sempre l'indirizzo, l'utente, la password e i dispositivi
+    adottati di un broker provato una sera.
+
+    Non eredita da `LaSchedaTest` per riusarne il `setUp`: ereditando da un `TestCase` si ereditano
+    anche le sue prove e si rifanno tutte sotto un altro nome — lezione del 17/11. Qui serve una
+    scheda con un broker **configurato e spento**, che è un `setUp` diverso, e si scrive.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è scheda da provare ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from PySide6.QtWidgets import QLineEdit
+
+        from mirto.gui.smarthome_ui import SchedaSmartHome
+
+        self.cfg = ConfigFinta({"smarthome": {"enabled": False, "host": "192.168.1.9", "port": 1883,
+                                              "adopted": [{"topic": "casa/luce", "name": "Luce"}]}})
+        self.scheda = SchedaSmartHome(self.cfg, SegretiFinti(), QLineEdit())
+        self.addCleanup(self.scheda.deleteLater)
+        self.addCleanup(lambda: self.scheda.domotica.stop())
+
+    def _righe(self) -> list[dict]:
+        return self.scheda._riga_del_broker_card(self.scheda.domotica.stato())   # noqa: SLF001
+
+    def test_a_broker_that_is_configured_but_off_still_has_its_card(self):
+        righe = self._righe()
+        self.assertEqual(len(righe), 1, "con la domotica spenta la scheda del broker era sparita")
+        self.assertIn("192.168.1.9", righe[0]["title"])
+
+    def test_and_that_card_offers_a_way_out(self):
+        etichette = [b[0] for b in self._righe()[0].get("buttons") or []]
+        self.assertTrue(any("imentica" in e for e in etichette),
+                        f"nessun modo di togliere il broker: {etichette}")
+
+    def test_with_no_address_there_is_no_card_at_all(self):
+        self.scheda.host.clear()
+        self.cfg.set("smarthome.host", "")
+        self.assertEqual(self._righe(), [], "una scheda per un broker che non c'è")
+
+
 if __name__ == "__main__":
     unittest.main()

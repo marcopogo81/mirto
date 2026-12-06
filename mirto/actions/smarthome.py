@@ -204,17 +204,28 @@ class CasaSmart:
     def collegata(self) -> bool:
         return self._cliente is not None and self._cliente.collegato()
 
-    def pubblica(self, argomento: str, carico: bytes, ritenuto: bool = False) -> bool:
+    def pubblica(self, argomento: str, carico: bytes, ritenuto: bool = False, *,
+                 sicuro: bool = False) -> bool:
         """Mette un messaggio sul broker. False se non siamo collegati, senza sollevare.
 
         Serve al racconto di Mirto (passo 5) e passa dallo **stesso collegamento** che ascolta la
         casa: due collegamenti allo stesso broker sarebbero due cose da tenere in piedi, due modi di
         cadere e due righe da capire nel pannello Sistema, per nessun guadagno.
+
+        ``sicuro=True`` aspetta il riscontro del broker (QoS 1) invece di accontentarsi di aver
+        scritto sul socket. Serve **solo a chi sta per chiudere**: senza, fra lo `_manda` e il
+        `chiudi()` il messaggio si perde, e il 3 dicembre si era misurato sei volte su otto. Costa
+        un giro di rete, quindi non e' il modo normale di parlare: il racconto di tutti i giorni non
+        ha nessuno che chiude subito dopo.
         """
         cliente = self._cliente
         if cliente is None or not cliente.collegato():
             return False
-        cliente.pubblica(argomento, carico, ritenuto=ritenuto)
+        try:
+            cliente.pubblica(argomento, carico, ritenuto=ritenuto, qos=1 if sicuro else 0)
+        except Exception as exc:  # noqa: BLE001 - un addio non riuscito non deve bloccare chi se ne va
+            log.warning("domotica: %s non riscontrato (%s)", argomento, exc)
+            return False
         return True
 
     def __enter__(self) -> "CasaSmart":
@@ -660,7 +671,7 @@ class Domotica:
             self.config.set("homeassistant.cameras", [[a, b] for a, b in elenco])
         return quante
 
-    def _dimenticami(self, casa, prefisso: str) -> None:
+    def _dimenticami(self, casa, prefisso: str, *, sicuro: bool = False) -> None:
         """Cancella le voci della scoperta, **solo se le avevamo pubblicate**.
 
         Succede quando si spegne il racconto: senza questo, in Home Assistant resterebbero i sensori
@@ -680,9 +691,56 @@ class Domotica:
         camere = [(str(c[0]), str(c[1])) for c in (self.config.get("homeassistant.cameras") or [])
                   if isinstance(c, (list, tuple)) and len(c) >= 2]
         for argomento, carico, ritenuto in scoperta.cancellazioni(prefisso, camere):
-            casa.pubblica(argomento, carico, ritenuto)
+            casa.pubblica(argomento, carico, ritenuto, sicuro=sicuro)
         self.config.set("homeassistant.published", False)
         self.config.set("homeassistant.cameras", [])
+
+    def dimentica_il_broker(self) -> dict:
+        """Toglie il broker: prima ci si cancella da casa sua, poi si saluta, poi si scorda l'indirizzo.
+
+        Marco, 6/12: *«non c'è modo una volta inserito il broker di rimuoverlo»*. Si poteva solo
+        **spegnere** la domotica — e allora l'indirizzo, la password e i dispositivi adottati
+        restavano scritti per sempre, pronti a tornare alla prima spunta. Per un broker di prova,
+        acceso una sera per vedere come funziona, è un residuo che non se ne va più.
+
+        L'ordine conta e non è negoziabile: **cancellarsi mentre si è ancora collegati**. Chiuso il
+        collegamento, le voci ritenute della scoperta restano sul broker di qualcun altro e in Home
+        Assistant si vedono i sensori di Mirto, grigi e non cancellabili dalla sua interfaccia. È lo
+        stesso motivo per cui `stop()` manda «me ne vado» prima di chiudere invece di affidarsi al
+        testamento. Se il broker non risponde non c'è niente da cancellare, e va bene così.
+
+        Torna cosa è stato fatto, perché l'interfaccia lo dica: se ha salutato, quanti dispositivi
+        adottati se ne sono andati, e che indirizzo era.
+        """
+        from ..credentials import SMARTHOME_PASSWORD  # noqa: PLC0415
+        from .racconto import PREFISSO  # noqa: PLC0415
+
+        dati = self.config.get("smarthome") or {}
+        prefisso = str(dati.get("prefix") or PREFISSO).strip("/ ") or PREFISSO
+        with self._lucchetto:
+            casa, self.casa = self.casa, None
+            racconto, self.racconto = self.racconto, None
+        salutato = False
+        if casa is not None and casa.collegata():
+            self._dimenticami(casa, prefisso, sicuro=True)
+            if racconto is not None:
+                racconto.basta()
+                racconto.me_ne_vado()
+            salutato = True
+        elif racconto is not None:
+            racconto.basta()
+        if casa is not None:
+            casa.chiudi()
+        quanti = len(dati.get("adopted") or [])
+        self.config.set("smarthome", {**dati, "enabled": False, "host": "", "username": "",
+                                      "port": 1883, "adopted": []})
+        self.secrets.delete(SMARTHOME_PASSWORD)
+        self.errore = ""
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("domotica: configurazione non salvata (%s)", exc)
+        return {"salutato": salutato, "adottati": quanti, "host": str(dati.get("host") or "")}
 
     # --- chi vuole saperlo ----------------------------------------------------
     def ascolta(self, chi: Callable[[Dispositivo], None]) -> None:

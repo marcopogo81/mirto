@@ -749,3 +749,100 @@ Usa lo stesso banco della classe di sopra — broker vero, `Domotica` vero, un c
                                 <= {a for a, c, _r in list(ha) if c == b""}),
                         f"al ritorno non ha cancellato: {[a for a, _c, _r in list(ha)]}")
         self.assertFalse(self.cfg.get("homeassistant.published"))
+
+
+class DimenticareIlBrokerTest(BancoDelBrokerVero, unittest.TestCase):
+    """Togliere un broker, non solo spegnerlo.
+
+    Marco, 6/12, dopo aver provato la domotica una sera col broker finto: *«non c'è modo una volta
+    inserito il broker di rimuoverlo»*. Si poteva solo togliere la spunta: l'indirizzo, la password
+    e i dispositivi adottati restavano scritti per sempre, pronti a tornare alla prima spunta.
+
+    L'ordine è la parte che conta: **ci si cancella da Home Assistant mentre si è ancora
+    collegati**. Chiuso il collegamento, le configurazioni ritenute restano sul broker di qualcun
+    altro, e in Home Assistant i sensori di Mirto si vedono grigi e non si cancellano dalla sua
+    interfaccia — bisogna andarli a togliere con un client MQTT. È lo stesso motivo per cui `stop()`
+    manda «me ne vado» prima di chiudere invece di fidarsi del testamento.
+    """
+
+    PROTEZIONE = "homeassistant/binary_sensor/mirto/armed/config"
+    MOVIMENTO = "homeassistant/binary_sensor/mirto/cam1_motion/config"
+
+    def test_forgetting_clears_the_address_the_user_and_the_adopted_devices(self):
+        self.assertTrue(self._accendi(username="marco",
+                                      adopted=[{"topic": "casa/luce", "name": "Luce"}]))
+        fatto = self.dom.dimentica_il_broker()
+        dati = self.cfg.get("smarthome")
+        self.assertEqual(dati["host"], "", "l'indirizzo è rimasto scritto")
+        self.assertEqual(dati["username"], "")
+        self.assertEqual(dati["adopted"], [])
+        self.assertFalse(dati["enabled"], "senza broker non c'è niente da usare")
+        self.assertEqual(fatto["adottati"], 1, "deve dire quanti dispositivi se ne sono andati")
+
+    def test_it_unregisters_from_home_assistant_while_still_connected(self):
+        """Il cuore: le cancellazioni devono **arrivare sul broker**, non essere solo intenzioni."""
+        ha = self._spia("homeassistant/#")
+        self.assertTrue(self._accendi(publish=True))
+        self.dom.scopri([("cam1", "Ingresso")])
+        self.assertTrue(aspetta(lambda: any(a == self.MOVIMENTO for a, _c, _r in ha)),
+                        "non si era nemmeno fatto trovare: la prova non direbbe niente")
+        self.assertTrue(self.dom.dimentica_il_broker()["salutato"])
+        self.assertTrue(aspetta(lambda: {self.PROTEZIONE, self.MOVIMENTO}
+                                <= {a for a, c, _r in list(ha) if c == b""}),
+                        f"non ha cancellato prima di andarsene: {[a for a, _c, _r in list(ha)]}")
+        self.assertFalse(self.cfg.get("homeassistant.published"))
+
+    def test_it_leaves_nothing_retained_behind(self):
+        """Non basta che il messaggio vuoto parta: il magazzino dei ritenuti dev'essere vuoto.
+
+        È la differenza fra «ho detto di cancellare» e «è cancellato»: chi si collega domani non
+        deve trovare un sensore di un Mirto che non c'è più.
+        """
+        self.assertTrue(self._accendi(publish=True))
+        self.dom.scopri([("cam1", "Ingresso")])
+        self.assertTrue(aspetta(lambda: self.cfg.get("homeassistant.published")))
+        self.dom.dimentica_il_broker()
+        broker = self.finta._mio_broker                      # noqa: SLF001
+        self.assertTrue(aspetta(lambda: not broker.ritenuti_per("homeassistant/#")),
+                        f"restano ritenuti: {broker.ritenuti_per('homeassistant/#')}")
+
+    def test_with_the_broker_down_it_forgets_anyway(self):
+        """Il caso di Marco: il broker di prova era già spento quando ha voluto toglierlo.
+
+        Se non si riesce a parlare non c'è niente da cancellare, e un'operazione di pulizia che si
+        rifiuta di pulire perché non riesce a salutare lascia l'utente senza via d'uscita.
+        """
+        self.cfg.set("smarthome", {"enabled": True, "host": "127.0.0.1", "port": 1,
+                                   "adopted": [{"topic": "casa/luce", "name": "Luce"}]})
+        self.assertFalse(self.dom.riapri(), "con la porta 1 non si doveva collegare")
+        fatto = self.dom.dimentica_il_broker()
+        self.assertFalse(fatto["salutato"], "non può aver salutato nessuno")
+        self.assertEqual(self.cfg.get("smarthome")["host"], "")
+        self.assertFalse(self.cfg.get("smarthome")["enabled"])
+
+    def test_it_does_not_write_on_a_broker_where_it_never_published(self):
+        """Cancellare è gentile; scrivere a casa di chi non ha chiesto niente no.
+
+        Chi usa il broker solo per accendere le luci non ha mai pubblicato la scoperta: andandosene
+        non deve lasciare dieci messaggi vuoti sul broker di casa sua.
+        """
+        ha = self._spia("homeassistant/#")
+        self.assertTrue(self._accendi(publish=False))
+        self.assertFalse(self.cfg.get("homeassistant.published", False))
+        casa = self.dom.casa
+        self.assertIsNotNone(casa)
+        self.assertTrue(casa.pubblica("homeassistant/zzz-recinto/config", b"x", False))
+        self.assertTrue(aspetta(lambda: any(a == "homeassistant/zzz-recinto/config"
+                                            for a, _c, _r in list(ha))))
+        prima = len(list(ha))
+        self.dom.dimentica_il_broker()
+        self.assertEqual(len(list(ha)), prima, "ha scritto su un broker dove non aveva mai pubblicato")
+
+    def test_the_password_does_not_survive_the_broker(self):
+        from mirto.credentials import SMARTHOME_PASSWORD
+
+        self.dom.secrets.set(SMARTHOME_PASSWORD, "segreto-di-prova")
+        self.assertTrue(self._accendi())
+        self.dom.dimentica_il_broker()
+        self.assertFalse(self.dom.secrets.get(SMARTHOME_PASSWORD),
+                         "la password di un broker dimenticato non deve restare nel portachiavi")

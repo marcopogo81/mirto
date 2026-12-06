@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QMessageBox,
     QLineEdit,
     QPushButton,
     QScrollArea,
@@ -401,16 +402,66 @@ class SchedaSmartHome(QWidget):
         self._disegna_grezzi()
 
     def _riga_del_broker_card(self, stato: dict) -> list[dict]:
-        """La scheda del broker: una sola, ed è il gemello della scheda di un nodo abbinato."""
-        if not stato["attiva"]:
+        """La scheda del broker: una sola, ed è il gemello della scheda di un nodo abbinato.
+
+        **C'è finché un indirizzo è scritto**, anche con la domotica spenta. Prima compariva solo se
+        `attiva`, cioè accesa *e* con un indirizzo: togliendo la spunta spariva la scheda e con lei
+        l'unico posto da cui si poteva togliere il broker. Marco, 6/12: *«non c'è modo una volta
+        inserito il broker di rimuoverlo»* — ed era vero alla lettera, perché il modo spariva
+        esattamente quando smettevi di usarlo.
+        """
+        host = self.host.text().strip() or str(stato["host"] or "")
+        if not host:
             return []
-        dove = f"{stato['host']}:{self.porta.value()}"
+        dove = f"{host}:{self.porta.value()}"
+        dimentica = [(_('Dimentica'), self._dimentica_broker, True)]
+        if not self.acceso.isChecked():
+            return [{"title": dove, "sub": _('non in uso'), "dot": T.DISARMED, "buttons": dimentica}]
         if not stato["collegata"]:
-            return [{"title": dove, "sub": _('non risponde'), "dot": T.ALARM}]
+            return [{"title": dove, "sub": _('non risponde'), "dot": T.ALARM, "buttons": dimentica}]
         quanti = stato["quanti"]
         sub = (_('collegato · {quanti} dispositivi', quanti=quanti) if quanti
                else _('collegato · nessun dispositivo'))
-        return [{"title": dove, "sub": sub, "dot": T.ARMED}]
+        return [{"title": dove, "sub": sub, "dot": T.ARMED, "buttons": dimentica}]
+
+    def _dimentica_broker(self) -> None:
+        """Toglie il broker per davvero: indirizzo, utente, password, dispositivi adottati.
+
+        Dice **cosa se ne va con lui** prima di chiedere, come fa «Rimuovi nodo»: una domanda che
+        non elenca quello che porta via si risponde sì senza sapere a cosa.
+        """
+        stato = self.domotica.stato()
+        host = self.host.text().strip() or str(stato["host"] or "")
+        dispositivi = len(self._adottati)
+        parola = bool(self.password.text().strip()
+                      or (self.cfg.get("smarthome") or {}).get("username"))
+        if dispositivi and parola:
+            extra = _('\nVerranno tolti anche i {quanti} dispositivi adottati e la password salvata.',
+                      quanti=dispositivi)
+        elif dispositivi:
+            extra = _('\nVerranno tolti anche i {quanti} dispositivi adottati.', quanti=dispositivi)
+        elif parola:
+            extra = _('\nVerrà tolta anche la password salvata.')
+        else:
+            extra = ""
+        if stato["collegata"] and self.cfg.get("homeassistant.published", False):
+            extra += _('\nMirto si cancellerà da Home Assistant prima di scollegarsi.')
+        if QMessageBox.question(self, _('Dimentica il broker'),
+                                _('Dimenticare il broker {host}?{extra}', host=host, extra=extra)) \
+                != QMessageBox.StandardButton.Yes:
+            return
+        fatto = self.domotica.dimentica_il_broker()
+        self._adottati = []
+        self.host.clear()
+        self.utente.clear()
+        self.password.clear()
+        self.porta.setValue(1883)
+        self.acceso.setChecked(False)
+        self.ascolta_btn.setChecked(False)
+        self._mostra_stato(_('Broker dimenticato.') if not fatto["salutato"]
+                           else _('Broker dimenticato: Mirto si è prima cancellato da Home Assistant.'),
+                           T.MUTED)
+        self._ridisegna()
 
     def _riga(self, d) -> dict:
         """Una scheda dell'elenco, con la stessa forma delle camere di un nodo."""
