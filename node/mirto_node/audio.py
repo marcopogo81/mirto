@@ -275,10 +275,125 @@ def matrix_pcm(volume: int = 90, rate: int = RATE) -> bytes:
     return _render_forte(out, volume)
 
 
+def _riverbero(secco: list[float], rate: int, quanto: float) -> list[float]:
+    """Un filo di stanza intorno a un suono: lo Schroeder classico, in venti righe.
+
+    Quattro **pettini** in parallelo — un ritardo che si ricicla su se stesso, cioe' la stessa nota
+    che torna sempre piu' piano — con ritardi che non sono multipli fra loro, se no le ripetizioni
+    cadrebbero tutte insieme e si sentirebbe un'eco invece di una coda. Poi due **passa-tutto**, che
+    non cambiano il timbro ma sparpagliano nel tempo quello che gli passa dentro: servono a che la
+    coda sia un velo e non una fila di colpi.
+
+    Chiesto da Marco il 6/12 — *«si puo' avere un pelo di riverbero?»* — e ha pagato due volte:
+    riempiendo le code alza l'energia media senza alzare il picco, quindi il suono esce **piu' forte
+    restando piu' pulito**. Il limitatore passa dal 15% dei campioni all'1,5%.
+    """
+    n = len(secco)
+    bagnato = [0.0] * n
+    for ritardo_ms, g in ((29.7, 0.78), (37.1, 0.75), (41.1, 0.73), (43.7, 0.71)):
+        d = max(1, int(ritardo_ms * rate / 1000))
+        buf, k = [0.0] * d, 0
+        for i in range(n):
+            v = secco[i] + buf[k] * g
+            bagnato[i] += buf[k]
+            buf[k] = v
+            k = (k + 1) % d
+    bagnato = [v / 4 for v in bagnato]
+    for ritardo_ms, g in ((5.0, 0.7), (1.7, 0.7)):
+        d = max(1, int(ritardo_ms * rate / 1000))
+        buf, k, fuori = [0.0] * d, 0, [0.0] * n
+        for i in range(n):
+            v = bagnato[i] + buf[k] * (-g)
+            fuori[i] = buf[k] + v * g
+            buf[k] = v
+            k = (k + 1) % d
+        bagnato = fuori
+    return [a + quanto * b for a, b in zip(secco, bagnato)]
+
+
+def natale_pcm(volume: int = 90, rate: int = RATE) -> bytes:
+    """La prima frase di *Jingle Bells* su un campanellino, con un filo di stanza intorno.
+
+    Chiesta da Marco il 6/12 per l'azione «Christmas is coming». Lui aveva proposto di cercare un
+    audio senza copyright o di linkarlo senza distribuirlo: non e' servito nessuno dei due, perche'
+    il nodo i suoni li **compone** — e qui c'e' anche un motivo in piu' per comporlo.
+
+    **Sul diritto d'autore, e perche' qui cambia rispetto a `matrix_pcm`.** Il Matrix e' «un pezzo
+    nostro nel gusto di quei film» perche' la loro colonna sonora e' di altri. *Jingle Bells* no: la
+    scrisse James Lord Pierpont nel 1857 ed e' morto nel 1893, quindi il **tema** e' di pubblico
+    dominio ovunque. Protette sono le registrazioni e gli arrangiamenti altrui, non la melodia.
+    Questa e' una nostra sintesi di un tema libero: non imitiamo, suoniamo.
+
+    **Tre cose buttate per arrivare qui**, tutte e tre perche' Marco le ha ascoltate:
+
+    * l'**«oh oh oh»** sintetizzato con le formanti — *«non ci siamo per niente»*. E non torna: una
+      risata umana non si fa con somme di sinusoidi. Chi la vuole la registra e la carica sul nodo;
+    * i **sonagli della slitta** — *«sono stonati»*, ed era scritto nel codice: pescavo le campanelle
+      a caso fra 2100 e 3900 Hz. Intonandole restava il secondo difetto, una scrollata ogni 0,08 s
+      con 0,2 s di coda, che non e' un ritmo ma un tappeto continuo: *«sotto c'e' qualcosa di
+      continuo molto brutto»*;
+    * il **livello pieno** — *«suona un po' distorto»*. La cresta di una melodia di campanelli e'
+      4,7:1, cioe' l'attacco vale cinque volte la coda: pareggiare l'energia media come fanno gli
+      altri suoni generati vuol dire schiacciare il 15% dei campioni nel limitatore. Qui si sta piu'
+      bassi apposta, e il riverbero recupera la differenza.
+
+    Resta il campanellino: parziali 1 · 2,76 · 5,40 · 8,93, il rapporto inarmonico di un
+    glockenspiel, attacco in sei millesimi e coda **legata alla durata della nota** — fissa a mezzo
+    secondo, i tre *mi* di fila si impastavano l'uno sull'altro.
+    """
+    # Si si si · si si si · si re sol—la si———   Le durate sono in **quarti**, e il valore che
+    # conta e' il do **puntato** seguito dalla croma: all'inizio le avevo fatte uguali, e Marco —
+    # *«le note al momento perfetto»* — ha sentito che qualcosa non tornava senza poter dire cosa.
+    # Una melodia nota con un valore sbagliato si riconosce lo stesso e suona storta: e' il modo
+    # peggiore di sbagliarla, perche' nessuno sa indicare la nota colpevole.
+    # In **sol maggiore**: salendo, le parziali del campanellino salgono con la fondamentale, e il
+    # timbro passa da glockenspiel a carillon. Marco ha ascoltato do, mi bemolle, fa e sol maggiore
+    # e ha scelto questa: *«suona meglio di tutte»*. Oltre comincerebbe a sembrare un giocattolo.
+    sol, la, si, re = 392.00, 440.00, 493.88, 587.33
+    frase = ((si, 1), (si, 1), (si, 2), (si, 1), (si, 1), (si, 2),
+             (si, 1), (re, 1), (sol, 1.5), (la, 0.5), (si, 3))
+    quarto = 0.310                                   # 194 battiti al minuto: una slitta ha fretta
+    stacco = 0.78                                    # quanto del suo posto occupa una nota
+    secondi = sum(d for _f, d in frase) * quarto + 0.22 + 0.9   # l'ultimo pezzo e' la coda di stanza
+    n_tot = int(secondi * rate)
+    out = [0.0] * n_tot
+    dec = 0.26
+    parziali = ((1.0, 1.0, dec), (2.76, 0.38, dec * 0.65), (5.40, 0.15, dec * 0.38),
+                (8.93, 0.06, dec * 0.23))
+
+    def campanello(freq: float, posto: float) -> list[float]:
+        """Una nota che dura **meno del suo posto**: il silenzio dopo e' parte della melodia.
+
+        Prima la coda era di 0,40 s con le note ogni 0,235: si sovrapponevano sempre, quindi di
+        pause non ce n'era nessuna — *«le pause devono essere sentite»*.
+        """
+        n = int(min(posto * stacco + 0.25, 1.3) * rate)
+        nota = []
+        for i in range(n):
+            t = i / rate
+            v = sum(a * math.exp(-t / d) * math.sin(2 * math.pi * freq * r * t)
+                    for r, a, d in parziali)
+            # Sfuma anche in chiusura: tagliare una coda a meta' fa un clic, e un clic in una
+            # melodia si sente piu' della nota.
+            nota.append(min(1.0, i / (0.006 * rate)) * v * min(1.0, (n - i) / (0.03 * rate)))
+        return nota
+
+    quando = 0.22
+    for freq, durata in frase:
+        inizio = int(quando * rate)
+        for i, v in enumerate(campanello(freq, durata * quarto)):
+            if inizio + i < n_tot:
+                out[inizio + i] += v
+        quando += durata * quarto
+    # 0,34 invece di 0,70: vedi sopra. Non e' una svista, e una prova lo tiene fermo.
+    return _render_forte(_riverbero(out, rate, 0.18), volume, rms_obiettivo=0.34)
+
+
 GENERATED_SOUNDS = {
     "ufo": ufo_pcm,
     "jingle": jingle_pcm,
     "matrix": matrix_pcm,
+    "natale": natale_pcm,
 }
 
 

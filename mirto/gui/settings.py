@@ -1690,7 +1690,7 @@ class SettingsDialog(QDialog):
         chiederle a quale dei due appartiene non ha una risposta. Qui ci sono tutte, con scritto
         **dove** si fanno — la colonna che prima non poteva esistere.
         """
-        from .cards import CardList  # noqa: PLC0415
+        from .cards import CardList, primary_button, secondary_button  # noqa: PLC0415
 
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -1727,12 +1727,16 @@ class SettingsDialog(QDialog):
         titolo = QLabel(_('Le quattro tipologie di azione'))
         titolo.setStyleSheet(f"font-weight:700; color:{T.TEXT}; background:transparent; border:none;")
         riga_testa.addWidget(titolo, 1)
-        self.btn_azione_nuova = QPushButton(_('Nuova azione'))
+        # I due pulsanti che si usano davvero in questa scheda, e si devono vedere: pieno quello
+        # che si preme di solito, contornato l'altro. Erano due pulsanti di serie, grigi come il
+        # fondo — Marco, 6/12: «sono poco evidenti, vorrei avessero un colore riconoscibile».
+        self.btn_azione_nuova = primary_button(_('  Nuova azione'), T.INFO, tall=False)
+        self.btn_azione_nuova.setIcon(T.icon("plus", "#FFFFFF", 18))
         self.btn_azione_nuova.clicked.connect(lambda: self._nuova_azione_globale())
-        self.btn_azione_libreria = QPushButton(_('Libreria azioni'))
+        self.btn_azione_libreria = secondary_button(_('  Libreria azioni'), T.INFO)
+        self.btn_azione_libreria.setIcon(T.icon("list-checks", T.INFO, 18))
         self.btn_azione_libreria.clicked.connect(self._apri_libreria_globale)
         for b in (self.btn_azione_nuova, self.btn_azione_libreria):
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
             riga_testa.addWidget(b, 0)
         dentro.addLayout(riga_testa)
         griglia = QGridLayout()

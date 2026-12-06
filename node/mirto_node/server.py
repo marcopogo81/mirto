@@ -270,7 +270,7 @@ class DeterrentDevice(Device):
 
 
 class GeneratedAudioDevice(DeterrentDevice):
-    """Audio generato dal nodo: UFO, jingle, Matrix. Suoni, non allarmi.
+    """Audio generato dal nodo: UFO, jingle, Matrix, Natale. Suoni, non allarmi.
 
     Nato il 23/10 da un'idea di Marco, mentre si correggeva il difetto della sirena. Fino a stasera la
     sirena era l'unico comando che suonava **senza avere suoni** — un ululato generato al volo — ed è
@@ -294,7 +294,7 @@ class GeneratedAudioDevice(DeterrentDevice):
 
     def __init__(self, player: AudioPlayer, sounds: dict[str, bytes]):
         super().__init__(player, sounds)
-        self.description = "Audio generato dal nodo (UFO, jingle, Matrix…)"
+        self.description = "Audio generato dal nodo (UFO, jingle, Matrix, Natale…)"
 
 
 class LedDevice(Device):

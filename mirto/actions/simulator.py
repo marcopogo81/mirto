@@ -51,9 +51,9 @@ DEFAULT_ACTIONS = [
     # L'audio generato (23/10): qui le lunghezze sono quelle vere dei suoni del nodo, non SUONO_FINTO,
     # perche' su questa differenza si vede subito se l'interfaccia chiede «quante volte» come deve.
     {"nome": "audio_generato", "tipo": "deterrent",
-     "descrizione": "Audio generato dal nodo (UFO, jingle, Matrix…)",
-     "suoni": ["jingle", "matrix", "ufo"],
-     "durate": {"jingle": 1.7, "matrix": 8.0, "ufo": 3.5}},
+     "descrizione": "Audio generato dal nodo (UFO, jingle, Matrix, Natale…)",
+     "suoni": ["jingle", "matrix", "natale", "ufo"],
+     "durate": {"jingle": 1.7, "matrix": 8.0, "natale": 5.8, "ufo": 3.5}},
 ]
 
 

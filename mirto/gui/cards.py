@@ -291,6 +291,26 @@ def primary_button(text: str, color: str = T.INFO, tall: bool = True) -> QPushBu
     return b
 
 
+def secondary_button(text: str, color: str = T.INFO, tall: bool = False) -> QPushButton:
+    """Il gemello sobrio di :func:`primary_button`: stesso colore, ma contornato invece che pieno.
+
+    Serve quando due pulsanti stanno accanto e **uno dei due è la cosa che fai di solito**. Due
+    pulsanti pieni dello stesso colore litigano e non dicono quale viene prima; due pulsanti grigi
+    non si vedono affatto — Marco, 6/12: *«il pulsante nuova azione e libreria sono poco evidenti,
+    vorrei avessero un colore riconoscibile»*. Pieno il primo, contornato il secondo: si vedono tutti
+    e due, e si capisce l'ordine senza leggerli.
+    """
+    b = QPushButton(text)
+    pad = "13px 17px" if tall else "7px 13px"
+    b.setStyleSheet(f"QPushButton {{ background:transparent; color:{color}; font-weight:700; "
+                    f"padding:{pad}; text-align:center; border:2px solid {color}; border-radius:10px; "
+                    f"font-size:{T.SIZE_BODY + (1 if tall else 0)}px; }}"
+                    f"QPushButton:hover {{ background:rgba(255,255,255,0.08); }}"
+                    f"QPushButton:disabled {{ border-color:#3A4A60; color:{T.MUTED}; }}")
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    return b
+
+
 def settings_style() -> str:
     """Selezioni ben visibili in tutta la finestra Impostazioni (schede, elenchi, caselle, menu a tendina)."""
     check = (T.ICONS / "check-white.svg").as_posix()

@@ -97,7 +97,14 @@ SCOPI = (
     ("campanello", N_("Campanello"), ("audio_generato", "dissuasore")),
     ("dissuasore", N_("Dissuasore uccelli e animali"), ("dissuasore",)),
     ("prank", N_("Prank (scherzo)"), ("audio_generato", "dissuasore")),
+    ("natale", N_("🎄 Christmas is coming"), ("audio_generato",)),
 )
+
+# Qualche scopo non vuole «un suono qualunque di quel comando», ne vuole **uno preciso**: senza
+# quello non è quello scopo. Un Natale fatto con lo sparo del dissuasore non è un Natale, quindi se
+# il nodo non ha il suono la voce non compare — come non compare un antifurto su un nodo senza
+# sirena. Meglio una libreria più corta di una voce che, importata, dà «suono non presente sul nodo».
+SUONO_RICHIESTO = {"natale": "natale"}
 
 
 def _comando_per(scopo: str, comandi: list[dict]) -> dict | None:
@@ -108,8 +115,16 @@ def _comando_per(scopo: str, comandi: list[dict]) -> dict | None:
     è meglio di niente — e chi importa lo cambia, perché il suono si scegle nel modulo.
     """
     voluti = next((c for k, _n, c in SCOPI if k == scopo), ())
+    richiesto = SUONO_RICHIESTO.get(scopo)
     per_nome = {str(c.get("nome")): c for c in (comandi or []) if c.get("nome")}
-    return next((per_nome[n] for n in voluti if n in per_nome), None)
+    for n in voluti:
+        c = per_nome.get(n)
+        if c is None:
+            continue
+        if richiesto and richiesto not in (c.get("suoni") or []):
+            continue        # il nodo ha il comando ma non quel suono: niente da proporre
+        return c
+    return None
 
 
 def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: set) -> list[dict]:
@@ -151,6 +166,16 @@ def azione_per_scopo(scopo: str, node: str, cmd: str, label: str) -> dict | None
         return {"name": label, "node": node, "action": cmd, "kind": "generic", "enabled": True,
                 "quando": "sempre", "mode": "auto", "targets": ["person"], "duration": 4,
                 "cooldown": 60, "max_per_day": 200, "notify": False}
+    if scopo == "natale":
+        # Un campanello travestito da Natale: stesso mestiere — una persona, a casa aperta, un
+        # suono — e la tipologia che ne esce è «campanello», perché è quello che è. Quello che
+        # cambia è il **suono scelto**, ed è l'unica voce della libreria che ne sceglie uno: tutte
+        # le altre lasciano decidere al nodo, qui senza i sonagli non c'è Natale.
+        # Una volta sola per visita: tre secondi e mezzo di slitta sono un saluto, ripetuti
+        # diventano una presa in giro di chi sta aprendo il cancello.
+        return {"name": label, "node": node, "action": cmd, "kind": "generic", "enabled": True,
+                "quando": "sempre", "mode": "auto", "targets": ["person"], "sounds": ["natale"],
+                "duration": 1, "cooldown": 90, "max_per_day": 200, "notify": False}
     if scopo == "prank":
         # Arriva **spenta**, con «persona» spuntata: scelta di Marco il 26/10. Senza «persona» non
         # servirebbe a niente — è l'unica azione a cui è permessa — ma un'azione puntata su una

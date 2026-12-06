@@ -474,7 +474,7 @@ class AudioGeneratoTest(unittest.TestCase):
     def test_the_node_offers_them_as_sounds_with_a_length(self):
         """Senza la lunghezza dichiarata l'interfaccia torna a chiedere i secondi: e' il difetto di oggi."""
         item = next(a for a in self.node.actions_list() if a["nome"] == "audio_generato")
-        self.assertEqual(sorted(item["suoni"]), ["jingle", "matrix", "ufo"])
+        self.assertEqual(sorted(item["suoni"]), ["jingle", "matrix", "natale", "ufo"])
         for nome, secondi in item["durate"].items():
             self.assertGreater(secondi, 0, f"«{nome}» senza lunghezza non si puo' contare")
             self.assertAlmostEqual(secondi, len(self.audio.sounds[nome]) / (2 * 8000), places=1,
@@ -526,23 +526,136 @@ class SoundsTest(unittest.TestCase):
             self.assertTrue(any(pcm[i:i + 2] != b"\0\0" for i in range(0, len(pcm), 2)),
                             f"«{name}» e' silenzio")
 
-    def test_the_generated_sounds_are_equally_loud(self):
-        """Tre suoni nello stesso elenco devono uscire allo stesso volume (23/10).
-
-        Marco: *«matrix è di volume molto più basso delle 3»*. Era vero, ed era colpa della
-        normalizzazione sul **picco**: il Matrix è fatto di colpi di basso, stesso picco dell'UFO e
-        metà dell'energia — nove decibel di differenza, cioè «più basso» a orecchio. Adesso si
-        pareggia il livello percepito (RMS) con un limitatore morbido; questo test tiene il patto.
-        """
+    def _livelli(self) -> dict:
         livelli = {}
         for name, fn in node_audio.GENERATED_SOUNDS.items():
             campioni = array.array("h")
             campioni.frombytes(fn(volume=90, rate=8000))
             livelli[name] = math.sqrt(sum(float(v) * v for v in campioni) / len(campioni))
-        self.assertLess(max(livelli.values()) / min(livelli.values()), 1.6,
+        return livelli
+
+    def test_no_generated_sound_is_drowned_out_by_the_others(self):
+        """Nessuno deve sparire accanto agli altri (23/10) — ma «pari» non vuol dire «identici».
+
+        Marco, 23/10: *«matrix è di volume molto più basso delle 3»*. Era vero, ed era colpa della
+        normalizzazione sul **picco**: il Matrix è fatto di colpi di basso, stesso picco dell'UFO e
+        metà dell'energia — **nove decibel**, cioè 2,8 volte in ampiezza. Da allora si pareggia il
+        livello percepito (RMS) con un limitatore morbido.
+
+        Il tetto era a 1,6 e il 6/12 è salito a 2,0, e non per far entrare un suono nuovo: perché
+        quella prova **chiedeva due cose diverse** e una delle due non era vera. «Nessuno è
+        soverchiato» è la promessa; «tutti identici» era un dettaglio che reggeva finché i suoni
+        erano tre, tutti densi. Una melodia di campanelli ha una cresta di 4,7:1 — l'attacco vale
+        cinque volte la coda — e portarla all'energia media di un ronzio continuo vuol dire
+        schiacciarne gli attacchi nel limitatore. Cioè: quella riga non *tollerava* la distorsione
+        che Marco ha sentito il 6/12, **la causava**.
+
+        A 2,0 il difetto del 23/10 si becca ancora, perché era 2,8. Quello che non si becca più è
+        «un saluto sta un po' sotto a un dissuasore», che è giusto che stia.
+        """
+        livelli = self._livelli()
+        self.assertLess(max(livelli.values()) / min(livelli.values()), 2.0,
                         f"livelli troppo diversi fra loro: {livelli}")
-        self.assertGreater(min(livelli.values()), 0.30 * 32767,
-                           "un suono di dissuasione o di festa si deve sentire: non e' musica di sottofondo")
+        self.assertGreater(min(livelli.values()), 0.22 * 32767,
+                           f"un suono che non si sente non serve a niente: {livelli}")
+
+    def test_a_melody_is_not_squashed_to_match_a_drone(self):
+        """L'altra metà di quella promessa, che prima non c'era: i suoni devono restare **puliti**.
+
+        Si misura dal risultato, non dai parametri: un segnale molto limitato ha i picchi appiattiti,
+        quindi la sua **cresta** (picco diviso energia media) crolla. Il Natale esce a 3,2; chi
+        domani lo rialzasse al livello degli altri lo porterebbe a 2,1, ed è esattamente il suono
+        che Marco ha descritto come *«un po' distorto»*. La soglia a 3,0 sta in mezzo ai due e non
+        si può superare per caso.
+
+        Vale solo per la melodia: UFO, jingle e Matrix sono fatti di rumore e di colpi, dove un filo
+        di limitatore si sente come grinta. Una melodia no — una melodia schiacciata suona rotta.
+        """
+        campioni = array.array("h")
+        campioni.frombytes(node_audio.natale_pcm(volume=90, rate=8000))
+        rms = math.sqrt(sum(float(v) * v for v in campioni) / len(campioni))
+        cresta = max(abs(v) for v in campioni) / rms
+        self.assertGreater(cresta, 3.0,
+                           f"la melodia e' stata schiacciata nel limitatore (cresta {cresta:.2f})")
+
+    def test_the_rests_between_the_notes_are_audible(self):
+        """Marco, 6/12: *«le pause devono essere sentite e le note al momento perfetto»*.
+
+        E la pausa non la fa il taglio della nota: la fa la sua **coda**. Fra un attacco e il
+        successivo l'inviluppo deve scendere in media sotto la meta' del picco di quella nota — se
+        le code si allungano, i due «si» di fila si impastano e la melodia diventa un unico suono
+        che cambia altezza.
+
+        Misurato: cosi' com'e' il fondo e' al 42% del picco; raddoppiando la coda sale al 59% e
+        triplicandola al 65%. La soglia a 0,50 sta in mezzo e non si supera per caso.
+        """
+        campioni = array.array("h")
+        campioni.frombytes(node_audio.natale_pcm(volume=90, rate=8000))
+        finestra = int(0.02 * 8000)
+        env = [math.sqrt(sum(float(v) * v for v in campioni[i:i + finestra]) / finestra)
+               for i in range(0, len(campioni) - finestra, finestra)]
+        massimo = max(env) or 1.0
+        env = [v / massimo for v in env]
+        quarto = 0.310
+        rapporti = []
+        for attacco in (0.22, 0.53, 0.84, 1.46, 1.77, 2.08, 2.70, 3.01, 3.32, 3.78):
+            i0, i1 = int(attacco / 0.02), int((attacco + quarto) / 0.02)
+            if i1 >= len(env):
+                break
+            picco = max(env[i0:i0 + 4])
+            rapporti.append(min(env[i0 + 4:i1 + 1] or [1.0]) / picco)
+        medio = sum(rapporti) / len(rapporti)
+        self.assertLess(medio, 0.50,
+                        f"fra una nota e l'altra non si scende abbastanza ({medio:.2f}): si impastano")
+
+    def test_the_melody_keeps_its_room(self):
+        """Il riverbero c'e' (*«si puo' avere un pelo di riverbero?»*), e qui si guarda il **cablaggio**.
+
+        Detto chiaro: questa prova non ascolta niente. A 0,18 di mandata il riverbero e' troppo
+        sottile per inchiodarlo con una soglia sul segnale senza scrivere una prova fragile, che
+        cadrebbe il giorno che si sposta una nota. Quello che si puo' fissare e' la **decisione**:
+        il Natale passa dal riverbero prima di uscire, e toglierlo deve essere un gesto deliberato e
+        non una semplificazione di passaggio.
+
+        Si legge con `ast` e non cercando una stringa: `"_riverbero" in sorgente` sarebbe vero anche
+        se la chiamata stesse dentro un commento o in una funzione mai usata.
+        """
+        import ast
+        import inspect
+
+        albero = ast.parse(inspect.getsource(node_audio.natale_pcm))
+        chiamate = {n.func.id for n in ast.walk(albero)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertIn("_riverbero", chiamate, "il Natale e' uscito senza la sua stanza intorno")
+
+    def test_the_melody_stays_in_the_key_that_was_chosen_by_ear(self):
+        """Sol maggiore, scelto da Marco il 6/12 ascoltando quattro tonalita': *«suona meglio di tutte»*.
+
+        Non e' un dettaglio di gusto che si puo' spostare senza accorgersene: salendo, le parziali
+        del campanellino salgono con la fondamentale, quindi la tonalita' cambia anche il **timbro**
+        — piu' in basso suona glockenspiel, piu' in su carillon. Una trasposizione fatta per sbaglio
+        cambierebbe il carattere del suono senza che nessuna altra prova se ne accorga.
+
+        L'altezza si **misura dal suono**, invece di rileggere la costante scritta due righe sopra:
+        una prova che confronta una costante con se stessa non prova niente.
+        """
+        campioni = array.array("h")
+        campioni.frombytes(node_audio.natale_pcm(volume=90, rate=8000))
+        rate = 8000
+        pezzo = [float(v) for v in campioni[int(0.26 * rate):int(0.36 * rate)]]
+        # Quanta energia c'e' a ciascuna frequenza fra 300 e 700 Hz: la prima parziale del
+        # campanellino sta a 2,76 volte la fondamentale, quindi fuori da questa finestra, e la
+        # vincitrice e' la nota. (L'autocorrelazione qui sbaglia di venti hertz: premia i periodi
+        # corti, che hanno piu' termini da sommare.)
+        forte, f0 = 0.0, 0.0
+        for f in range(300, 701, 2):
+            w = 2 * math.pi * f / rate
+            quanta = math.hypot(sum(v * math.cos(w * i) for i, v in enumerate(pezzo)),
+                                sum(v * math.sin(w * i) for i, v in enumerate(pezzo)))
+            if quanta > forte:
+                forte, f0 = quanta, float(f)
+        self.assertAlmostEqual(f0, 493.88, delta=12,
+                               msg=f"la prima nota non e' piu' il si di sol maggiore ({f0:.0f} Hz)")
 
     def test_builtin_sounds(self):
         for name, fn in node_audio.BUILTIN_SOUNDS.items():

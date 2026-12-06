@@ -23,6 +23,47 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   Capped at 200 MB, rotated in 20 MB files, kept a month: weeks of a quiet node, and a bounded cost.
 - It goes in `install.sh` rather than in the first-boot script, so nodes already in the field get it at their
   next update instead of only new cards. Node 0.12.2.
+- **A sound event no longer photographs someone else's room.** A «broken glass» heard by the Mac's own
+  microphone arrived with the video of the entrance camera, muted. The culprit was a fallback: *if no camera
+  of this computer is on, any camera will do*. Both local cameras here were off, so the only one left was a
+  node's — which is in another room by definition. Now only cameras of this computer are considered, and
+  with none of them on there is simply no photo: the event still goes out, with the sound and without an
+  image, and you can see at once that a camera is missing. Among several local cameras the choice now goes
+  by id rather than by the order they happened to open.
+- **This computer's hardware is turned on in one place.** The microphone used to live under *Settings → AI →
+  Microphones* while the camera of the same computer was switched on from the home tab: two pieces of
+  hardware, two places, one of them called «AI». The home tab is now **Cameras and microphones** and holds
+  both, with a level meter in place of the preview — for a microphone, that *is* the preview. A node's
+  microphones stay on the node.
+- The settings window no longer writes that switch at all. It used to save it with whatever the checkbox
+  held when the window was opened, so turning the microphone on from the home and then pressing *Save*
+  silently turned it back off. A guardian now counts, with `ast`, who writes that key and insists it is one
+  file.
+- **A broker can be removed, not just switched off.** The broker card only appeared while the smart-home
+  integration was *on*, so unticking it also made the only way of removing it disappear — address, user,
+  password and adopted devices stayed written for ever. The card is now there whenever an address is set,
+  greyed out and marked «not in use», with a **Forget** button. Forgetting unregisters Mirto from Home
+  Assistant *while still connected*, then says goodbye, then closes, and only then clears everything: close
+  first and the retained discovery messages stay on someone else's broker, where Home Assistant shows them
+  as ghost entities that cannot be deleted from its own interface.
+- Those removals are now published at QoS 1. They were sent and the socket was closed immediately after, and
+  the broker's retained store stayed full: `publish()` returns when the bytes are on the socket, not when
+  the broker has obeyed.
+- **A list row no longer pushes its own buttons off screen.** A label that does not wrap asks Qt for the
+  full width of its text; in a compact row that became the minimum width of the card, then of the window,
+  and *Test · Edit · Delete* ended up past the edge — where it does not look cut off, it looks absent. The
+  Actions list now puts the grey description under the title, and in any compact list the subtitle can
+  shrink, with whatever does not fit kept in the tooltip.
+- **New action** and **Action library** are no longer two grey buttons on a grey panel: filled for the one
+  you press most, outlined for the other.
+
+### Christmas is coming
+
+- A new node sound, **natale**: the first phrase of *Jingle Bells* on a glockenspiel in G major, with a
+  touch of room around it. Nothing is downloaded, linked or redistributed — the node composes its own
+  sounds, and the tune itself is public domain (James Lord Pierpont, 1857; he died in 1893). Node 0.13.0.
+- And a matching entry in the action library, which is the only one that picks its own sound: without the
+  bells there is no Christmas, so on a node that does not have it the entry simply does not appear.
 
 ## [0.3.0] – 2026-12-03
 

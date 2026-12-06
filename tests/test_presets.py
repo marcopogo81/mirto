@@ -225,5 +225,70 @@ class QuandoSiLeggeNellaRigaTest(unittest.TestCase):
         self.assertIn("una volta al minuto", riga)
 
 
+class ChristmasIsComingTest(unittest.TestCase):
+    """La voce di Natale in libreria: chiesta da Marco il 6/12, e ha una regola tutta sua.
+
+    Marco voleva «un file audio con il classico OH OH OH e i campanelli della slitta», e proponeva di
+    cercarne uno senza copyright o di linkarlo senza distribuirlo. Non e' servito nessuno dei due: il
+    nodo i suoni li **compone** (`natale_pcm`), come gia' faceva per UFO, jingle e Matrix — nessuna
+    cartella, nessun file, nessuna licenza da verificare, e niente che distribuiamo noi.
+
+    La regola che la distingue da tutte le altre voci: **e' l'unica che sceglie il suono**. Le altre
+    lasciano decidere al nodo, e va bene — un campanello suona quello che c'e'. Senza i sonagli pero'
+    non c'e' Natale, quindi se il nodo non ha quel suono la voce **non compare**: una libreria piu'
+    corta di una voce e' meglio di una voce che, importata, risponde «suono non presente sul nodo».
+    """
+
+    SENZA = [{"nome": "sirena", "tipo": "siren"},
+             {"nome": "audio_generato", "tipo": "deterrent", "suoni": ["ufo", "jingle", "matrix"]}]
+    CON = [{"nome": "sirena", "tipo": "siren"},
+           {"nome": "audio_generato", "tipo": "deterrent",
+            "suoni": ["ufo", "jingle", "matrix", "natale"]}]
+
+    def _per_nome(self, comandi):
+        from mirto.actions.presets import proposte_per_scopo
+
+        return {a["name"]: a for a in proposte_per_scopo("ingresso", "Ingresso", comandi, set())}
+
+    def _natale(self, comandi=None):
+        per = self._per_nome(self.CON if comandi is None else comandi)
+        voci = [a for n, a in per.items() if "Christmas" in n]
+        return voci[0] if voci else None
+
+    def test_an_old_node_is_not_offered_a_christmas_it_cannot_play(self):
+        self.assertIsNone(self._natale(self.SENZA),
+                          "proposto un Natale a un nodo senza il suono: si scopre importandolo")
+
+    def test_a_node_with_the_sound_gets_the_library_entry(self):
+        self.assertIsNotNone(self._natale(), sorted(self._per_nome(self.CON)))
+
+    def test_it_is_the_only_entry_that_picks_its_own_sound(self):
+        """Le altre lasciano scegliere al nodo: qui il suono **e'** la voce."""
+        self.assertEqual(self._natale()["sounds"], ["natale"])
+        campanello = next(a for n, a in self._per_nome(self.CON).items() if "Campanello" in n)
+        self.assertFalse(campanello.get("sounds"), "il campanello non deve imporre un suono")
+
+    def test_it_greets_a_person_at_an_open_house(self):
+        """E' un campanello travestito: una persona, a casa aperta, un suono. Non un antifurto."""
+        from mirto.actions.presets import tipologia_di
+
+        natale = self._natale()
+        self.assertEqual(natale["targets"], ["person"])
+        self.assertEqual(natale["quando"], "sempre", "a casa protetta non saluterebbe nessuno")
+        self.assertTrue(natale["enabled"], "una voce di stagione che arriva spenta si perde il Natale")
+        self.assertEqual(tipologia_di(natale), "campanello",
+                         "la tipologia si deduce e dev'essere quella giusta, non una quinta inventata")
+
+    def test_it_plays_once_per_visit(self):
+        """Tre secondi e mezzo di slitta sono un saluto; ripetuti sono una presa in giro di chi apre."""
+        self.assertEqual(self._natale()["duration"], 1)
+        self.assertGreaterEqual(self._natale()["cooldown"], 60)
+
+    def test_christmas_does_not_shadow_the_doorbell(self):
+        """Stesso comando e stesso «quando»: due voci diverse, e devono esserci tutte e due."""
+        nomi = self._per_nome(self.CON)
+        self.assertTrue(any("Campanello" in n for n in nomi), sorted(nomi))
+        self.assertTrue(any("Christmas" in n for n in nomi), sorted(nomi))
+
 if __name__ == "__main__":
     unittest.main()
