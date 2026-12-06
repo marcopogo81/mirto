@@ -348,6 +348,42 @@ class IlRilascioAspettaLeProveTest(unittest.TestCase):
         self.assertEqual(set(needs), {"macos", "windows"},
                          "la bozza di Release deve avere tutti e due i file, o nasce monca")
 
+    def test_a_narrowed_matrix_never_narrows_a_release(self):
+        """Se la matrice diventa condizionale, la condizione deve **escludere i tag**.
+
+        Proposta a Marco il 6/12 sera, dopo che per mezza giornata la CI non e' partita su un ramo di
+        lavoro e una prova rotta non si e' vista: un solo lavoro (Linux) sui rami, la matrice intera
+        su `main` e sulle pull request, perche' i runner macOS costano dieci volte gli altri.
+
+        **Il difetto che avevo scritto nella prima stesura del diff.** La condizione era
+        `event_name == 'push' && ref != 'refs/heads/main'`. Su un tag il rilascio richiama queste
+        prove con `workflow_call`, e dentro una chiamata `event_name` resta `push` mentre `ref` e'
+        `refs/tags/v…`: vero tutte e due, quindi **un rilascio avrebbe girato solo su Linux**. Niente
+        di rosso, niente da cercare: i pacchetti macOS e Windows usciti senza che le loro prove
+        fossero mai girate. Serve `startsWith(github.ref, 'refs/heads/')`.
+
+        E le due dimensioni della matrice portano la **stessa** condizione scritta due volte, che e'
+        un doppione che prima o poi si allontana: qui si pretende che siano identiche.
+
+        Finche' la matrice e' una lista fissa questa prova non ha niente da dire e si salta: difende
+        una forma, quando quella forma c'e'.
+        """
+        matrice = (self.carica("tests.yml")["jobs"]["tests"].get("strategy") or {}).get("matrix") or {}
+        espressioni = {k: v for k, v in matrice.items() if isinstance(v, str) and "${{" in v}
+        if not espressioni:
+            raise unittest.SkipTest("la matrice e' ancora una lista fissa: niente da difendere")
+        condizioni = set()
+        for chiave, testo in espressioni.items():
+            # **`startsWith`, non la stringa.** La prima stesura di questa riga cercava
+            # `"refs/heads/"` nel testo, e passava anche sul difetto: `ref != 'refs/heads/main'` la
+            # contiene. Cio' che distingue un ramo da un tag e' il confronto col prefisso.
+            self.assertIn("startsWith(github.ref, 'refs/heads/')", testo.replace('"', "'"),
+                          f"la condizione di «{chiave}» non distingue un ramo da un tag: su un tag il "
+                          "rilascio girerebbe su un sistema solo")
+            condizioni.add(testo.split("&& fromJSON")[0].strip())
+        self.assertEqual(len(condizioni), 1,
+                         f"le dimensioni della matrice hanno condizioni diverse: {condizioni}")
+
     def test_the_tests_are_callable_and_do_not_run_twice_on_a_tag(self):
         """`workflow_call` le rende richiamabili; il tag fuori dai suoi inneschi evita il doppione.
 
