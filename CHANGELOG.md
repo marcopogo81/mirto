@@ -5,6 +5,25 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 > **The program used to be called MyHouse** (until 7 November 2026). Entries below that say *Mirto* for
 > dates before then are not a mistake: the name was changed throughout rather than left half-and-half.
 
+## [Unreleased]
+
+### Found by using it
+
+The first things that came out of running 0.3.0 on a real house, not on a test bench.
+
+- **A node that dies at night can now say why.** Raspberry Pi OS keeps the system log in memory and throws
+  it away at every boot. On the night of 6 December the node here vanished from the network at 01:45 and
+  came back at 08:44 only because someone power-cycled it — seven hours — and when we went to read what had
+  happened there was nothing: `journalctl --list-boots` showed a single boot, the one after. The installer
+  now sets `Storage=persistent`, so the logs survive a reboot. It is worse on a device you hand to someone
+  else: when a tester's node dies, the first thing you ask for is the log, and you would find out together
+  that it does not exist.
+- **With a low ceiling, deliberately.** journald would take up to 10% of the disk — six gigabytes on a 64 GB
+  card — and every write wears the microSD, which is exactly what you suspect when a node stops answering.
+  Capped at 200 MB, rotated in 20 MB files, kept a month: weeks of a quiet node, and a bounded cost.
+- It goes in `install.sh` rather than in the first-boot script, so nodes already in the field get it at their
+  next update instead of only new cards. Node 0.12.2.
+
 ## [0.3.0] – 2026-12-03
 
 ### Your smart home, both ways

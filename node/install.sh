@@ -36,7 +36,7 @@ MTX_SHA256="180a235374a548d9133cdd5e20f5dbd8b01317be1c86e0d7e66df585dc42ed6f"   
 MTX_DIR=/opt/mediamtx
 PY="python3 -m mirto_node.install_tools"
 
-echo "1/8  Pacchetti (audio, Bluetooth, annuncio in rete)…"
+echo "1/9  Pacchetti (audio, Bluetooth, annuncio in rete)…"
 if [ "$FIRST" = 0 ]; then
 if apt-get update -qq 2>/dev/null; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq alsa-utils bluez bluez-alsa-utils avahi-daemon openssl \
@@ -69,7 +69,7 @@ fi
 sc enable --now bluetooth >/dev/null 2>&1 || true
 sc enable --now bluealsa >/dev/null 2>&1 || true
 
-echo "2/8  Programma in $DEST…"
+echo "2/9  Programma in $DEST…"
 install -d "$DEST"
 if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST/mirto_node"
@@ -95,7 +95,7 @@ SH
 chmod 755 /usr/local/bin/mirto-nodo
 cd "$DEST"
 
-echo "3/8  Utente del servizio e configurazione in $CONF…"
+echo "3/9  Utente del servizio e configurazione in $CONF…"
 # Il servizio non gira più da root: un bug nel server HTTPS resta confinato a un utente che non
 # possiede niente. I gruppi servono per la cassa (audio), la sirena Bluetooth e la camera.
 id "$NODE_USER" >/dev/null 2>&1 || \
@@ -135,7 +135,7 @@ fi
 PORT="$(sed -n 's/^porta *= *\([0-9]*\).*/\1/p' "$CONF/node.toml" | head -1)"; PORT="${PORT:-8443}"
 FP="$(openssl x509 -in "$CONF/node.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
 
-echo "4/8  Camera (MediaMTX $MTX_VERSION)…"
+echo "4/9  Camera (MediaMTX $MTX_VERSION)…"
 if $PY camera-attiva "$CONF/node.toml"; then
   if [ "$(cat "$MTX_DIR/VERSION" 2>/dev/null)" != "$MTX_VERSION" ]; then
     TMP="$(mktemp -d)"
@@ -224,7 +224,7 @@ else
   rm -f /etc/avahi/services/mirto-cam.service
 fi
 
-echo "5/8  Annuncio del nodo in rete…"
+echo "5/9  Annuncio del nodo in rete…"
 cat > /etc/avahi/services/mirto-node.service <<XML
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
@@ -240,7 +240,7 @@ XML
 chmod 644 /etc/avahi/services/mirto-node.service    # idem: con una umask stretta nascerebbe 0600
 sc reload avahi-daemon 2>/dev/null || sc restart avahi-daemon
 
-echo "6/8  Servizio del nodo…"
+echo "6/9  Servizio del nodo…"
 cat > /etc/systemd/system/mirto-node.service <<UNIT
 [Unit]
 Description=Mirto Node (camera, sirena, luci… per Mirto)
@@ -343,7 +343,33 @@ if [ "$FIRST" = 1 ]; then
   echo "Primo avvio: configurazione rigenerata, impronta $FP"
   exit 0
 fi
-echo "7/8  Controllo…"
+echo "7/9  Registri che sopravvivono al riavvio…"
+# Di serie Raspberry Pi OS tiene il journal **in memoria**: a ogni accensione sparisce tutto. Finché il
+# nodo funziona non importa a nessuno; conta la notte in cui muore. Il 6/12/2026 questo nodo è sparito
+# dalla rete all'01:45 ed è tornato solo alle 08:44, riacceso a mano: sette ore di silenzio, e quando
+# siamo andati a leggere cosa fosse successo non c'era niente — `journalctl --list-boots` mostrava un
+# avvio solo, quello di dopo. La causa di quella notte non la sapremo mai.
+#
+# È peggio su un dispositivo che si consegna a qualcun altro: quando il nodo di un tester muore, la prima
+# cosa che gli chiederemmo è il registro, e scopriremmo con lui che non esiste.
+#
+# `Storage=persistent` crea da sé `/var/log/journal`, quindi non serve prepararla qui.
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/mirto.conf <<CONF
+[Journal]
+# I registri restano fra un riavvio e l'altro: è l'unico modo di sapere perché un nodo è caduto di notte.
+Storage=persistent
+# **Con un tetto, e basso.** Di serie journald prende fino al 10% del disco: su una microSD da 64 GB sono
+# sei giga di registri. E ogni scrittura consuma la scheda — proprio la cosa che sospettiamo quando un
+# nodo smette di rispondere. 200 MB tengono settimane di un nodo tranquillo e limitano il danno.
+SystemMaxUse=200M
+SystemMaxFileSize=20M
+MaxRetentionSec=1month
+CONF
+chmod 644 /etc/systemd/journald.conf.d/mirto.conf    # come gli annunci: una umask stretta lo farebbe 0600
+sc restart systemd-journald 2>/dev/null || true
+
+echo "8/9  Controllo…"
 sleep 3
 for s in mirto-node mediamtx; do
   if systemctl is-enabled "$s" >/dev/null 2>&1; then
@@ -351,7 +377,7 @@ for s in mirto-node mediamtx; do
   fi
 done
 
-echo "8/8  Fatto."
+echo "9/9  Fatto."
 echo
 echo "  Configurazione guidata:  mirto-nodo   (stato · wifi · audio · camera · abbina)"
 echo "  Indirizzo per Mirto:   https://$HOST.local:$PORT"

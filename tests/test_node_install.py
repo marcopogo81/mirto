@@ -518,3 +518,66 @@ class ServizioSenzaRootTest(unittest.TestCase):
         pulizia = (self.NODE / "prepare_image.sh").read_text(encoding="utf-8")
         for f in ("pin-da-mostrare", "pin-da-togliere"):
             self.assertIn(f, pulizia, f)
+
+
+class IRegistriSopravvivonoAlRiavvioTest(unittest.TestCase):
+    """Un nodo che muore di notte deve poter dire perché, il giorno dopo.
+
+    Il 6/12/2026 il nodo di casa è sparito dalla rete all'01:45 ed è tornato alle 08:44, riacceso a
+    mano: sette ore. Siamo andati a leggere cosa fosse successo e non c'era niente —
+    `journalctl --list-boots` mostrava **un avvio solo**, quello di dopo. Raspberry Pi OS tiene il
+    journal in memoria e lo butta a ogni accensione: la causa di quella notte non la sapremo mai.
+
+    Finché il nodo è in casa propria è una seccatura. Quando il nodo è di un tester, la prima cosa che
+    gli chiederemmo è il registro — e scopriremmo insieme a lui che non esiste. Per questo la
+    configurazione sta in `install.sh` e non in `firstboot.sh`: così la prendono anche i nodi già in
+    giro, al primo aggiornamento, e non solo le schede nuove.
+    """
+
+    INSTALL = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+
+    def conf(self) -> str:
+        """Il file che l'installer scrive, fra «cat > …» e «CONF»."""
+        segno = "cat > /etc/systemd/journald.conf.d/mirto.conf <<CONF"
+        self.assertIn(segno, self.INSTALL, "l'installer non configura più il journal")
+        inizio = self.INSTALL.index(segno)
+        return self.INSTALL[inizio:self.INSTALL.index("\nCONF", inizio)]
+
+    def test_i_registri_restano_su_disco(self):
+        self.assertIn("Storage=persistent", self.conf(),
+                      "senza questo il nodo dimentica la notte in cui è caduto")
+
+    def test_c_e_un_tetto_e_non_e_quello_di_serie(self):
+        """**La riga che protegge la microSD.** Di serie journald prende il 10% del disco.
+
+        Su una scheda da 64 GB sono sei giga di registri, e ogni scrittura la consuma — proprio la cosa
+        che sospettiamo quando un nodo smette di rispondere. Un tetto basso è ciò che rende accettabile
+        scrivere registri su una scheda SD invece che in memoria.
+        """
+        conf = self.conf()
+        trovato = re.search(r"SystemMaxUse=(\d+)M\b", conf)
+        self.assertTrue(trovato, f"nessun tetto allo spazio dei registri:\n{conf}")
+        self.assertLessEqual(int(trovato.group(1)), 500,
+                             "il tetto è così alto da non essere un tetto: la microSD si consuma")
+        self.assertIn("SystemMaxFileSize=", conf, "senza, ruota in blocchi grossi quanto tutto il tetto")
+
+    def test_il_file_e_leggibile_dal_servizio(self):
+        """Lo stesso difetto degli annunci di avahi del 20/10: con una umask stretta nascerebbe 0600.
+
+        Un file di configurazione che il suo demone non può leggere non dà errore: viene ignorato, e
+        tutto sembra a posto finché non serve.
+        """
+        self.assertIn("chmod 644 /etc/systemd/journald.conf.d/mirto.conf", self.INSTALL)
+
+    def test_journald_viene_riavviato_subito(self):
+        """Altrimenti la configurazione vale dal riavvio dopo — cioè proprio quello che si vuole leggere."""
+        self.assertRegex(self.INSTALL, r"sc restart systemd-journald")
+
+    def test_i_passi_dell_installer_sono_numerati_bene(self):
+        """Aggiungendo un passo è facile lasciare indietro «7/8» e far sembrare l'installazione monca."""
+        numeri = re.findall(r'^echo "(\d+)/(\d+)\s', self.INSTALL, re.M)
+        self.assertTrue(numeri)
+        totali = {t for _n, t in numeri}
+        self.assertEqual(len(totali), 1, f"i passi dichiarano totali diversi: {sorted(totali)}")
+        self.assertEqual([n for n, _t in numeri], [str(i) for i in range(1, int(numeri[0][1]) + 1)],
+                         "i passi non vanno da 1 al totale senza salti")
