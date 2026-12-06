@@ -153,6 +153,39 @@ class MonitorTest(unittest.TestCase):
             self.mon.analyze(self.src, self.window(), self.hist)
         self.assertEqual([e.label for e in self.events], ["sound:dog"])
 
+    def test_an_action_that_listens_with_blocks_is_heard_too(self):
+        """Il buco silenzioso: `watched()` leggeva solo il vecchio campo `targets`.
+
+        Un'azione scritta coi **blocchi** — il modello del 23/10, dove quello che ascolta e' un
+        mattone come gli altri — mette i suoi suoni in `soggetti` di un blocco «microfono». Nessuno
+        li guardava, quindi il riconoscitore non li calcolava nemmeno: l'azione non scattava **mai**,
+        senza un errore, senza una riga nel registro, senza niente da cercare.
+
+        E' il difetto peggiore da trovare perche' non succede niente: una cosa che non parte non
+        lascia tracce. Si vede solo chiedendo al riconoscitore cosa sta ascoltando — cioe' quello che
+        fa questa prova.
+        """
+        # **Si spengono prima le spunte globali.** «glass» e' fra i suoni sorvegliati di serie,
+        # quindi senza questo la prova sarebbe verde anche sul codice rotto: la trovavo nell'elenco
+        # per un motivo che non c'entra niente con quello che sto provando.
+        self.cfg.set("audio.watch", [])
+        self.cfg.set("audio.always_notify", [])
+        self.cfg.set("actions.items", [{
+            "name": "Vetro", "node": "n", "action": "dissuasore", "kind": "generic",
+            "blocchi": [{"tipo": "microfono", "soggetti": ["sound:glass"]},
+                        {"tipo": "comando", "comando": "sirena", "durata": 5}]}])
+        self.assertIn("glass", self.mon.watched(),
+                      "un'azione che ascolta coi blocchi non viene sentita: non scattera' mai")
+
+    def test_a_switched_off_action_is_not_listened_to(self):
+        """Vale per i blocchi come per gli obiettivi: spenta e' spenta, e ascoltare costa."""
+        self.cfg.set("audio.watch", [])
+        self.cfg.set("audio.always_notify", [])
+        self.cfg.set("actions.items", [{
+            "name": "Vetro", "node": "n", "action": "dissuasore", "kind": "generic", "enabled": False,
+            "blocchi": [{"tipo": "microfono", "soggetti": ["sound:glass"]}]}])
+        self.assertNotIn("glass", self.mon.watched())
+
     def test_threaded_feed(self):
         self.sess.next[NAMES.index("Glass")] = 0.9
         self.mon.add_source(MicSource("mac", "Mac"))

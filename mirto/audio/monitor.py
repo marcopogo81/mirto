@@ -118,14 +118,31 @@ class AudioMonitor:
 
     # --- configurazione ---------------------------------------------------
     def watched(self) -> set[str]:
-        """Tipi di suono da riconoscere: quelli degli avvisi più quelli usati come obiettivo dalle azioni."""
+        """Tipi di suono da riconoscere: quelli degli avvisi più quelli che le azioni aspettano.
+
+        **Gli obiettivi si leggono dai blocchi, non dal campo `targets`.** Un'azione scritta col
+        modello del 23/10 mette quello che ascolta in un blocco «microfono», e fino al 6/12 qui
+        nessuno lo guardava: quel suono non veniva nemmeno calcolato, quindi l'azione non scattava
+        **mai**. Nessun errore, nessuna riga nel registro, niente da cercare — il difetto peggiore
+        da trovare, perché una cosa che non parte non lascia tracce.
+
+        `blocchi_di` legge le due forme con lo stesso risultato (converte in lettura quelle vecchie),
+        quindi chiederli a lui copre tutte e due senza un ramo in più qui dentro.
+        """
+        from ..actions.blocchi import PREFISSO_SUONO, blocchi_di  # noqa: PLC0415
+
         kinds = {k for k in (self.config.get("audio.watch") or []) + (self.config.get("audio.always_notify") or [])
                  if k in SOUNDS}
         for a in self.config.get("actions.items") or []:
-            if a.get("enabled", True):
-                for t in a.get("targets") or []:
-                    if str(t).startswith("sound:") and str(t)[6:] in SOUNDS:
-                        kinds.add(str(t)[6:])
+            if not a.get("enabled", True):
+                continue       # spenta è spenta, e ascoltare un suono in più costa a ogni finestra
+            # Non si filtra per tipo di blocco: a scegliere e' il prefisso `sound:`, che solo un
+            # blocco di ascolto puo' avere. Un `if b.ascolta` in piu' sarebbe una riga che nessuna
+            # prova difende, perche' toglierla non cambia niente.
+            for b in blocchi_di(a):
+                for s in b.soggetti:
+                    if str(s).startswith(PREFISSO_SUONO) and str(s)[len(PREFISSO_SUONO):] in SOUNDS:
+                        kinds.add(str(s)[len(PREFISSO_SUONO):])
         return kinds
 
     # --- analisi ------------------------------------------------------------
