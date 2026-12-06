@@ -290,5 +290,62 @@ class ChristmasIsComingTest(unittest.TestCase):
         self.assertTrue(any("Campanello" in n for n in nomi), sorted(nomi))
         self.assertTrue(any("Christmas" in n for n in nomi), sorted(nomi))
 
+class LaLibreriaNonSiMangiaUnaVoceTest(unittest.TestCase):
+    """La prova che mi sarebbe servita: passare dall'**aggregatore**, non solo dal produttore.
+
+    Il 6/12 «🎄 Christmas is coming» non compariva in libreria, e le mie prove erano tutte verdi:
+    guardavano `proposte_per_scopo`, che la proposta la faceva benissimo. Si perdeva un passo dopo.
+
+    `libreria_aggregata` raggruppa le proposte per «cosa fanno», e la chiave era
+    `comando|tipo|quando`. Il Natale e il campanello hanno la stessa identica terna —
+    `audio_generato|generic|sempre` — e si distinguono **solo** per il suono scelto. Risultato: il
+    Natale finiva dentro la voce del campanello, spariva dall'elenco, e lo stesso nodo veniva
+    contato due volte, cosi' che con un nodo solo si leggeva «presente su 2 nodi». Quel numero
+    sbagliato era l'unica cosa visibile del difetto.
+
+    Questa volta la chiave porta dentro anche il suono, e la prova guarda quello che vede chi apre
+    la finestra: **quante voci** e **con che nomi**.
+    """
+
+    COMANDI = [{"nome": "sirena", "tipo": "siren"},
+               {"nome": "dissuasore", "tipo": "deterrent"},
+               {"nome": "audio_generato", "tipo": "deterrent",
+                "suoni": ["jingle", "matrix", "natale", "ufo"]}]
+
+    def _voci(self, nodi=("porta",)):
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from mirto.actions.presets import proposte_per_scopo
+
+        per_nodo, presi = {}, set()
+        for nid in nodi:
+            pronte = proposte_per_scopo(nid, nid.capitalize(), self.COMANDI, presi)
+            presi |= {a["name"] for a in pronte}
+            per_nodo[nid] = pronte
+        return libreria_aggregata(per_nodo)
+
+    def test_christmas_survives_the_aggregation(self):
+        titoli = [v["titolo"] for v in self._voci()]
+        self.assertTrue(any("Christmas" in x for x in titoli), titoli)
+        self.assertTrue(any("Campanello" in x for x in titoli), titoli)
+
+    def test_every_purpose_gets_its_own_entry(self):
+        """Cinque scopi su un nodo che sa farli tutti: cinque voci, non quattro."""
+        self.assertEqual(len(self._voci()), 5, [v["titolo"] for v in self._voci()])
+
+    def test_one_node_is_never_counted_twice(self):
+        """Il sintomo visibile: «presente su 2 nodi» con un nodo solo."""
+        for voce in self._voci():
+            self.assertEqual(len(voce["nodi"]), len(set(voce["nodi"])),
+                             f"«{voce['titolo']}» conta lo stesso nodo piu' volte: {voce['nodi']}")
+            self.assertEqual(voce["nodi"], ["porta"], voce["titolo"])
+
+    def test_two_nodes_that_do_the_same_thing_share_one_entry(self):
+        """Quello che l'aggregatore deve continuare a fare: una voce, due nodi dentro."""
+        voci = {v["titolo"]: v for v in self._voci(("porta", "garage"))}
+        natale = next(v for n, v in voci.items() if "Christmas" in n)
+        self.assertEqual(sorted(natale["nodi"]), ["garage", "porta"])
+        self.assertEqual(len(voci), 5, sorted(voci))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -78,8 +78,18 @@ def libreria_aggregata(per_nodo: dict) -> list[dict]:
             # stesso comando e lo stesso tipo — un campanello e uno scherzo sullo stesso jingle — e
             # distinguersi solo per quando sono attive. Senza, la seconda si mangiava la prima, e in
             # libreria compariva una voce sola scelta dall'ordine di lettura.
-            chiave = f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}"
+            # E dal 6/12 c'e' dentro anche il **suono scelto**, per la stessa ragione un giro dopo:
+            # «Christmas is coming» e il campanello hanno comando, tipo e «quando» identici
+            # (`audio_generato|generic|sempre`) e si distinguono solo perche' il Natale sceglie il
+            # suo suono. Senza, il Natale spariva dentro il campanello — e il nodo veniva contato
+            # due volte, cosi' che con un nodo solo la libreria scriveva «presente su 2 nodi».
+            suoni = ",".join(str(s) for s in (a.get("sounds") or []))
+            chiave = f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}|{suoni}"
             voce = voci.setdefault(chiave, {"chiave": chiave, "titolo": "", "nodi": [], "per_nodo": {}})
+            # Qui **non** c'e' una protezione contro il nodo contato due volte, ed e' voluto: se un
+            # giorno due proposte si pestassero di nuovo sulla stessa chiave, una sparirebbe
+            # comunque dall'elenco, e il conto sbagliato e' l'unico segnale che resta. Filtrarlo
+            # nasconderebbe il sintomo lasciando il difetto. Lo guarda una prova.
             voce["nodi"].append(str(nid))
             voce["per_nodo"][str(nid)] = a
             if not voce["titolo"]:
