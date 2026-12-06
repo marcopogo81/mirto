@@ -279,10 +279,27 @@ class ChristmasIsComingTest(unittest.TestCase):
         self.assertEqual(tipologia_di(natale), "campanello",
                          "la tipologia si deduce e dev'essere quella giusta, non una quinta inventata")
 
-    def test_it_plays_once_per_visit(self):
-        """Tre secondi e mezzo di slitta sono un saluto; ripetuti sono una presa in giro di chi apre."""
-        self.assertEqual(self._natale()["duration"], 1)
-        self.assertGreaterEqual(self._natale()["cooldown"], 60)
+    def test_it_asks_for_one_play_and_not_for_one_second(self):
+        """Il difetto del 6/12: *«ha fatto solo un suono strozzato e basta»*.
+
+        Avevo scritto `duration: 1` intendendo «una volta sola». Ma un'azione semplice manda al
+        nodo dei **secondi**, e il nodo obbedisce: la melodia veniva tagliata dopo un secondo. La
+        durata di un suono la sa solo il nodo, che e' quello che ce l'ha in mano — per questo dal
+        23/10 esiste `volte`, e per questo la domanda nell'interfaccia e' «quante volte» e non «per
+        quanto». Qui l'azione va in catena con un passo solo e `volte: 1`.
+
+        La prova guarda tutte e due le facce: che ci sia il «quante volte», e che **non** ci sia una
+        durata in secondi, perche' sarebbe di nuovo un numero che taglia un suono di cui non
+        sappiamo la lunghezza.
+        """
+        natale = self._natale()
+        passi = natale.get("passi") or []
+        self.assertEqual(len(passi), 1, passi)
+        self.assertEqual(passi[0].get("volte"), 1, passi[0])
+        self.assertEqual(passi[0].get("suono"), "natale", passi[0])
+        self.assertFalse(passi[0].get("durata"), "una durata in secondi taglierebbe la melodia")
+        self.assertNotIn("duration", natale, "un'azione con una catena non deve portare anche i secondi")
+        self.assertGreaterEqual(natale["cooldown"], 60)
 
     def test_christmas_does_not_shadow_the_doorbell(self):
         """Stesso comando e stesso «quando»: due voci diverse, e devono esserci tutte e due."""
@@ -345,6 +362,71 @@ class LaLibreriaNonSiMangiaUnaVoceTest(unittest.TestCase):
         natale = next(v for n, v in voci.items() if "Christmas" in n)
         self.assertEqual(sorted(natale["nodi"]), ["garage", "porta"])
         self.assertEqual(len(voci), 5, sorted(voci))
+
+
+class QuelloCheArrivaDavveroAlNodoTest(unittest.TestCase):
+    """L'ultimo anello: non cosa scrivo nell'azione, ma **cosa riceve il nodo**.
+
+    Il 6/12 il Natale e' uscito «strozzato»: la melodia tagliata dopo un secondo. Le prove erano
+    verdi perche' guardavano il dizionario dell'azione; il difetto stava nel significato di quel
+    numero una volta arrivato al nodo. E' lo stesso errore del giro prima — provare il pezzo invece
+    della catena — fatto un anello piu' in la'. Quindi qui si guarda la chiamata.
+    """
+
+    def _chiamata(self, azione: dict) -> tuple:
+        import tempfile
+        import types
+        from pathlib import Path
+
+        from mirto.actions.engine import ActionEngine
+        from mirto.config import Config
+        from mirto.credentials import SecretStore
+
+        class Cliente:
+            def __init__(self):
+                self.calls = []
+
+            def activate(self, action, duration, event_id="", camera="", extra=None):
+                self.calls.append((action, duration, dict(extra or {})))
+                return {"esito": "ok"}
+
+            def stop_all(self):
+                return {"esito": "ok"}
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+        cfg.set("actions.items", [azione])
+        segreti = SecretStore()
+        segreti._kr = None                                       # noqa: SLF001
+        cliente = Cliente()
+        core = types.SimpleNamespace(config=cfg, secrets=segreti, notifier=None)
+        eng = ActionEngine(core, client_factory=lambda nd, s: cliente, clock=lambda: 1_800_000_000.0)
+        self.addCleanup(eng.stop)
+        eng.clients = {str(azione["node"]): cliente}
+        eng._pool = types.SimpleNamespace(submit=lambda fn, *a: fn(*a), shutdown=lambda **k: None)  # noqa: SLF001
+        import numpy as np
+
+        from mirto.events import Event
+
+        # `on_intrusion` e non `on_detection`: una persona *vista* non fa agire la casa, serve la
+        # conferma forte. E' la porta da cui passa davvero un campanello.
+        eng.on_intrusion(Event("cam1", "Ingresso", 0.9, np.zeros((10, 10, 3), np.uint8), label="person"))
+        self.assertTrue(cliente.calls, "l'azione non e' partita: la prova non direbbe niente")
+        return cliente.calls[0]
+
+    def test_christmas_asks_the_node_for_one_play_not_for_one_second(self):
+        from mirto.actions.presets import azione_per_scopo
+
+        azione = azione_per_scopo("natale", "porta", "audio_generato", "Natale")
+        comando, secondi, extra = self._chiamata(azione)
+        self.assertEqual(comando, "audio_generato")
+        self.assertEqual(extra.get("suono"), "natale")
+        self.assertEqual(extra.get("volte"), 1,
+                         f"al nodo non arriva «quante volte»: {extra}")
+        self.assertFalse(0 < secondi < 5,
+                         f"al nodo arriva una durata che taglia la melodia ({secondi} s): "
+                         "quanto dura un suono lo sa solo il nodo")
 
 
 if __name__ == "__main__":

@@ -171,11 +171,18 @@ def azione_per_scopo(scopo: str, node: str, cmd: str, label: str) -> dict | None
         # suono — e la tipologia che ne esce è «campanello», perché è quello che è. Quello che
         # cambia è il **suono scelto**, ed è l'unica voce della libreria che ne sceglie uno: tutte
         # le altre lasciano decidere al nodo, qui senza i sonagli non c'è Natale.
-        # Una volta sola per visita: tre secondi e mezzo di slitta sono un saluto, ripetuti
-        # diventano una presa in giro di chi sta aprendo il cancello.
+        #
+        # E va **in catena con «volte»**, non con una durata in secondi. Un'azione semplice manda
+        # al nodo dei secondi, e il nodo gli obbedisce: con `duration: 1` — che io avevo scritto
+        # intendendo «una volta sola» — la melodia veniva tagliata dopo un secondo. Marco, 6/12:
+        # *«ha fatto solo un suono strozzato e basta»*. La durata di un suono la sa il nodo, che è
+        # l'unico ad averlo in mano; qui si dice **quante volte**, ed è esattamente la ragione per
+        # cui `volte` esiste dal 23/10. Una volta sola per visita: sei secondi di slitta sono un
+        # saluto, ripetuti diventano una presa in giro di chi sta aprendo il cancello.
         return {"name": label, "node": node, "action": cmd, "kind": "generic", "enabled": True,
                 "quando": "sempre", "mode": "auto", "targets": ["person"], "sounds": ["natale"],
-                "duration": 1, "cooldown": 90, "max_per_day": 200, "notify": False}
+                "passi": [{"comando": cmd, "suono": "natale", "volte": 1}],
+                "cooldown": 90, "max_per_day": 200, "notify": False}
     if scopo == "prank":
         # Arriva **spenta**, con «persona» spuntata: scelta di Marco il 26/10. Senza «persona» non
         # servirebbe a niente — è l'unica azione a cui è permessa — ma un'azione puntata su una
