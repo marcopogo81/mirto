@@ -52,6 +52,7 @@ from ..actions.pannello_catena import (
     componenti_di,
     cose_da_fare,
     pezzo_da_chiave,
+    conserva_quello_che_non_si_chiede,
     passo_da_scelte,
     vuole_una_cassa,
     lunghezza_per,
@@ -372,14 +373,14 @@ class PassoDialog(QDialog):
         # La cassa vale solo per un pezzo che suona: scriverla su una luce sarebbe una riga che non
         # vuol dire niente, e il nodo la rifiuterebbe.
         passo.uscita = str(self.uscita.currentData() or "") if self._e_un_suono else ""
-        # **Dove sta nella catena non si tocca.** Marco, 25/10: *«se lo modifico e salvo, nel flusso
-        # ha perso "insieme" come collegamento e c'è scritto subito»*. Il pezzo esce da
-        # `passo_da_scelte`, che lo costruisce da zero dalle caselle di questa finestra: tutto quello
-        # che la finestra non chiede nasceva al valore di partenza, e per un pezzo dentro un gruppo
-        # «al valore di partenza» vuol dire **fuori dal gruppo**. Non è una svista di un campo: è
-        # tutta la riga di campi che questa finestra non riguarda, e si ricopiano qui tutti insieme.
-        passo.nel_gruppo = self._prima.nel_gruppo
-        passo.a_turno = self._prima.a_turno
+        # **Quello che questa finestra non chiede non si tocca.** Marco, 25/10: *«se lo modifico e
+        # salvo, nel flusso ha perso "insieme" come collegamento e c'è scritto subito»*. Qui c'erano
+        # due righe che ricopiavano `nel_gruppo` e `a_turno` **per nome**, con scritto accanto che non
+        # era la svista di un campo ma tutta la riga di campi che questa finestra non riguarda — e
+        # proprio per questo elencarli non bastava: il 6/12 è nato `anche_in_pausa` e si perdeva
+        # aprendo e chiudendo la finestra. Adesso i campi si **ricavano**, e il posto dove si fa è
+        # fuori da qui, dove si può provare senza aprire una finestra.
+        conserva_quello_che_non_si_chiede(passo, self._prima)
         # L'attesa non si chiede più qui (25/10). Marco: *«"poi aspetta" non serve a nulla: l'azione
         # successiva può essere l'attesa, e si crea un doppio ritardo»*. Aveva due posti — questa
         # casella e la freccia fra i riquadri — e due posti per lo stesso numero vogliono dire che

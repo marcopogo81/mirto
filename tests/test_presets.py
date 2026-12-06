@@ -722,3 +722,54 @@ class LeSpuntePortateNelleAzioniTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModificareUnPezzoNonGliCambiaQuelloCheNonSiChiedeTest(unittest.TestCase):
+    """La parte senza Qt del difetto che la CI ha trovato il 6/12.
+
+    La finestra del pezzo lo ricostruisce **da zero** dalle sue caselle: quello che non chiede
+    nascerebbe al valore di partenza. Il 25/10 era `nel_gruppo` (un gruppo si scioglieva aprendo il
+    cog e premendo OK), e si corresse ricopiando due campi per nome; il 6/12 è nato
+    `anche_in_pausa` ed è caduto nello stesso buco — cioè l'unica regola di sicurezza che un'azione
+    di avviso porta, persa aprendo e chiudendo una finestra senza toccare niente.
+
+    La prova che l'ha visto apre la finestra, e quindi gira solo in CI. Questa no: prova la stessa
+    promessa dove si può vedere fallire.
+    """
+
+    def test_every_field_the_window_does_not_ask_for_survives(self):
+        import dataclasses
+
+        from mirto.actions.pannello_catena import CHIESTI, conserva_quello_che_non_si_chiede
+        from mirto.actions.passi import Passo
+
+        valori = {"bool": True, "float": 7.5, "int": 3, "str": "x"}
+        restanti = {f.name: valori[f.type] for f in dataclasses.fields(Passo)
+                    if f.name not in CHIESTI}
+        self.assertTrue(restanti, "se la finestra chiede tutto, questa promessa non serve più")
+        self.assertIn("anche_in_pausa", restanti, "il campo del 6/12 deve essere fra quelli conservati")
+        prima = Passo(comando="sirena", durata=3, **restanti)
+        # Quello che esce da `passo_da_scelte`: costruito da zero, coi campi non chiesti a zero.
+        nuovo = Passo(comando="audio_generato", durata=9, volte=2)
+        conserva_quello_che_non_si_chiede(nuovo, prima)
+        for nome, atteso in restanti.items():
+            self.assertEqual(getattr(nuovo, nome), atteso, f"«{nome}» si è perso")
+
+    def test_what_the_window_does_ask_for_is_not_overwritten(self):
+        """L'altro verso, che conta uguale: ricopiare troppo vorrebbe dire buttare via la modifica.
+
+        Chi apre il cog e cambia il suono o la durata deve ritrovare quello che ha scritto, non
+        quello che c'era prima.
+        """
+        from mirto.actions.pannello_catena import conserva_quello_che_non_si_chiede
+        from mirto.actions.passi import Passo
+
+        prima = Passo(comando="sirena", suono="vecchio", durata=3, volte=1, ripeti=2,
+                      dispositivo="nodo:a", uscita="usb:Vecchia", nel_gruppo=True)
+        nuovo = Passo(comando="audio_generato", suono="natale", durata=9, volte=2, ripeti=1,
+                      dispositivo="nodo:b", uscita="usb:Nuova")
+        conserva_quello_che_non_si_chiede(nuovo, prima)
+        self.assertEqual((nuovo.comando, nuovo.suono, nuovo.durata, nuovo.volte, nuovo.ripeti,
+                          nuovo.dispositivo, nuovo.uscita),
+                         ("audio_generato", "natale", 9, 2, 1, "nodo:b", "usb:Nuova"))
+        self.assertTrue(nuovo.nel_gruppo, "e quello che non si chiede resta")

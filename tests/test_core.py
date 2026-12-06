@@ -3898,13 +3898,25 @@ class FinestreDiDialogoTest(unittest.TestCase):
         La prova non elenca i campi da conservare: se li ricava da `Passo`, togliendo quelli che la
         finestra chiede davvero. Cosi' il prossimo campo che nasce o e' una domanda della finestra, o
         questa prova pretende che sopravviva — e un campo nuovo non puo' sparire in silenzio.
+
+        **E il 6/12 e' successo davvero.** Nasceva `anche_in_pausa` (il permesso di un avviso di
+        scavalcare il silenzio degli avvisi) e si perdeva qui: il codice ricopiava due campi *per
+        nome*. Questa prova l'ha visto, in CI, al primo giro dopo averla accesa sui rami di lavoro —
+        io non posso eseguirla, PySide6 non c'e' dove scrivo. Adesso anche il codice li **ricava**
+        invece di elencarli (`conserva_quello_che_non_si_chiede`), e l'elenco dei campi chiesti sta
+        in un posto solo: qui sotto si pretende che sia quello, cosi' allargarlo e' un gesto
+        consapevole e non un modo di addormentare questa prova.
         """
         import dataclasses
 
+        from mirto.actions.pannello_catena import CHIESTI
         from mirto.actions.passi import Passo
         from mirto.gui.catena_ui import PassoDialog
 
         chiesti = {"comando", "suono", "durata", "volte", "ripeti", "dispositivo", "uscita"}
+        self.assertEqual(set(CHIESTI), chiesti,
+                         "la finestra dice di chiedere campi diversi da questi: se e' vero aggiorna "
+                         "questa riga, se non lo e' quei campi vanno conservati")
         restanti = [f for f in dataclasses.fields(Passo) if f.name not in chiesti]
         self.assertTrue(restanti, "se la finestra chiede tutto, questa prova non serve piu'")
         suoi = {"bool": True, "float": 7.5, "int": 3, "str": "x"}

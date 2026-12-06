@@ -150,6 +150,15 @@ third time in two months.
   useful sentences went to the microphone's switch instead, in the home page and in a node's box:
   what happens to the audio Mirto listens to, and who decides what a sound does. The first is a
   privacy statement, and removing a statement in silence is worse than never having written it.
+- **«Even while alerts are paused» was lost by opening and closing a window.** The piece-editing
+  window rebuilds a step from scratch out of its own fields, so anything it does not ask about was
+  born at its default value. On 25 October that cost a group its grouping, and the fix copied two
+  fields **by name**, with a note beside it saying this was not one field's oversight but the whole
+  row of fields the window does not concern itself with. That note was right, which is exactly why
+  listing them was not: the new field fell straight through, and with it the only safety rule an
+  alert action carries. Both the code and the test now **derive** that row from the step itself
+  rather than listing it. Found by CI on its first run on a work branch, through a test written on
+  25 October that does not list the fields either.
 - **A test can no longer ask the settings window for a field it has lost.** Removing a field left a
   test still naming it, and that test opens the window — so it is skipped where this code is
   written, because PySide6 cannot be installed there. It would have gone red on the next CI run. A

@@ -250,6 +250,39 @@ def passo_da_scelte(chiave: str, volte: int, durata: float, ripeti: int, pausa: 
                  durata=max(0.0, float(durata or 0)), ripeti=max(1, int(ripeti or 1)), pausa=pausa)
 
 
+# I campi di un pezzo che la **finestra del pezzo** chiede davvero. Tutti gli altri si ricopiano da
+# quello di prima: vedi `conserva_quello_che_non_si_chiede`.
+CHIESTI = ("comando", "suono", "durata", "volte", "ripeti", "dispositivo", "uscita")
+
+
+def conserva_quello_che_non_si_chiede(nuovo: Passo, prima: Passo) -> Passo:
+    """Ricopia nel pezzo appena costruito tutto quello che la finestra **non** chiede.
+
+    Marco, 25/10: *«se lo modifico e salvo, nel flusso ha perso "insieme" e c'è scritto subito»*. Il
+    pezzo esce da `passo_da_scelte`, che lo costruisce **da zero** dalle caselle della finestra:
+    quello che la finestra non chiede nasceva al valore di partenza, e per un pezzo dentro un gruppo
+    «al valore di partenza» vuol dire *fuori dal gruppo*.
+
+    Allora si ricopiarono due campi **per nome**, `nel_gruppo` e `a_turno`, con scritto accanto che
+    non era la svista di un campo ma «tutta la riga di campi che questa finestra non riguarda». Era
+    vero, e proprio per questo elencarli a mano non bastava: il 6/12 è nato `anche_in_pausa` — il
+    permesso di un avviso di scavalcare il silenzio — e si perdeva aprendo e chiudendo la finestra
+    senza toccare niente. Cioè l'unica regola di sicurezza che un'azione di avviso porta.
+
+    Non l'ho visto io: l'ha visto la CI, al primo giro dopo che l'abbiamo accesa sui rami, con una
+    prova scritta il 25/10 che i campi **non li elenca** — li ricava da `Passo` togliendo quelli
+    chiesti. È il genere di prova che vale più di quella che l'ha trovata.
+
+    Qui si fa la stessa cosa dal lato del codice: si ricava, non si elenca.
+    """
+    import dataclasses  # noqa: PLC0415
+
+    for campo in dataclasses.fields(Passo):
+        if campo.name not in CHIESTI:
+            setattr(nuovo, campo.name, getattr(prima, campo.name))
+    return nuovo
+
+
 def avviso_di(tipo: str) -> str:
     """Cosa comporta questo comando, in una riga. Solo **limiti**, e solo quelli veri.
 
