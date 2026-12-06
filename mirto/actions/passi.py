@@ -87,6 +87,12 @@ class Passo:
     # niente. Così quel gruppo non è una cosa che l'interfaccia evita: è una cosa che non si può
     # scrivere. Su un gruppo di un pezzo solo non vuol dire niente e si ignora.
     a_turno: bool = False
+    # **Avvisa anche quando gli avvisi sono in pausa.** Vale solo per il passo che avvisa (il comando
+    # `avvisa` di «questo computer»): a un nodo non si dice niente del genere, perché un nodo non
+    # sa cos'è una pausa degli avvisi. Esiste per una cosa sola e la dice per nome: l'allarme fumo
+    # deve arrivare anche a chi ha premuto «Silenzia un'ora», ed era l'unico motivo della lista
+    # `audio.always_notify`. Qui si vede nell'azione, invece di stare nascosta in una chiave.
+    anche_in_pausa: bool = False
 
     @classmethod
     def da_dict(cls, d: dict) -> "Passo":
@@ -102,7 +108,8 @@ class Passo:
                    # `insieme` è il nome che questo campo aveva il 24/10: le azioni salvate quel
                    # giorno ce l'hanno scritto, e si leggono senza convertire niente sul disco.
                    nel_gruppo=bool(d.get("nel_gruppo", d.get("insieme"))),
-                   a_turno=bool(d.get("a_turno")))
+                   a_turno=bool(d.get("a_turno")),
+                   anche_in_pausa=bool(d.get("anche_in_pausa")))
 
     def come_dict(self) -> dict:
         """Solo quello che è stato scelto davvero: un passo semplice resta una riga corta."""
@@ -111,7 +118,8 @@ class Passo:
                                       ("ripeti", self.ripeti, 1), ("pausa", self.pausa, 0.0),
                                       ("volte", self.volte, 0), ("dispositivo", self.dispositivo, ""),
                                       ("uscita", self.uscita, ""), ("nel_gruppo", self.nel_gruppo, False),
-                                      ("a_turno", self.a_turno, False)):
+                                      ("a_turno", self.a_turno, False),
+                                      ("anche_in_pausa", self.anche_in_pausa, False)):
             if valore != vuoto:
                 fuori[chiave] = valore
         return fuori
@@ -281,6 +289,7 @@ def srotola(passi: list[Passo], durata_azione: float = 0.0, ripeti_tutto: int = 
                 fuori.append({"comando": passo.comando, "suono": passo.suono,
                               "durata": durata, "attesa_dopo": attesa, "volte": passo.volte,
                               "dispositivo": dove, "uscita": passo.uscita,
+                              "anche_in_pausa": bool(passo.anche_in_pausa),
                               "nel_gruppo": bool(passo.nel_gruppo) and _volta == 0 and bool(fuori)})
                 if len(fuori) >= MAX_CHIAMATE:
                     fuori[-1]["attesa_dopo"] = 0.0

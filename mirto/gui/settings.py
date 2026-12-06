@@ -1767,7 +1767,7 @@ class SettingsDialog(QDialog):
         dentro.setContentsMargins(14, 10, 14, 10)
         dentro.setSpacing(8)
         riga_testa = QHBoxLayout()
-        titolo = QLabel(_('Le quattro tipologie di azione'))
+        titolo = QLabel(_('Le tipologie di azione'))
         titolo.setStyleSheet(f"font-weight:700; color:{T.TEXT}; background:transparent; border:none;")
         riga_testa.addWidget(titolo, 1)
         # I due pulsanti che si usano davvero in questa scheda, e si devono vedere: pieno quello
@@ -1786,7 +1786,13 @@ class SettingsDialog(QDialog):
         griglia.setHorizontalSpacing(18)
         griglia.setVerticalSpacing(6)
         self._tipologie_lab: list[QLabel] = []
-        for k in range(4):
+        # Quante sono **lo dice l'elenco**, non un numero scritto qui. Erano quattro e `range(4)` era
+        # vero; il 6/12 ne è arrivata una quinta (📣 Avviso) e uno `zip` con quattro etichette
+        # l'avrebbe buttata via **in silenzio** — la fascia avrebbe continuato a essere giusta per
+        # quattro tipologie su cinque, che è il modo peggiore di sbagliare.
+        from .testi import tipologie_azioni  # noqa: PLC0415
+
+        for k in range(len(tipologie_azioni(0.6))):
             lb = QLabel("")
             lb.setWordWrap(True)
             lb.setTextFormat(Qt.TextFormat.RichText)

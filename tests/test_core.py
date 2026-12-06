@@ -1022,7 +1022,7 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
         self.assertNotIn("sirena", riassunto_limiti_azioni(0.6, {"deterrent"}))
         self.assertNotIn("dissuasore 30 secondi", riassunto_limiti_azioni(0.6, {"siren"}))
 
-    def test_the_band_opens_with_the_four_kinds(self):
+    def test_the_band_opens_with_every_kind(self):
         """Marco, 27/10: *«voglio che la descrizione parta elencando le tipologie, che espliciti per
         ogni tipologia le sue caratteristiche»*.
 
@@ -1034,12 +1034,15 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         from mirto.gui.testi import tipologie_azioni
 
-        quattro = tipologie_azioni(0.6)
-        self.assertEqual([k for k, _r in quattro],
-                         ["antifurto", "campanello", "dissuasore", "prank"])
+        tutte = tipologie_azioni(0.6)
+        # «📣 Avviso» e' arrivata il 6/12, quando un'azione ha imparato ad avvisare e basta: fino a
+        # quel giorno «🔔 Campanello e avvisi» teneva insieme due cose diverse perche' una delle due
+        # non si poteva scrivere. Un campanello suona **in casa**, un avviso arriva sul telefono.
+        self.assertEqual([k for k, _r in tutte],
+                         ["antifurto", "campanello", "avviso", "dissuasore", "prank"])
         from mirto.gui.testi import riquadro_tipologia
 
-        for chiave, riga in quattro:
+        for chiave, riga in tutte:
             self.assertIn(riquadro_tipologia(chiave), riga,
                           f"la riga di {chiave} non porta il suo riquadro")
 
@@ -1054,20 +1057,22 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         from mirto.gui.testi import tipologie_azioni
 
-        testo = "".join(r for _k, r in tipologie_azioni(0.6))
-        self.assertEqual(testo.count("background-color:"), 4, "un riquadro per tipologia")
+        righe = tipologie_azioni(0.6)
+        testo = "".join(r for _k, r in righe)
+        self.assertEqual(testo.count("background-color:"), len(righe), "un riquadro per tipologia")
         for colore in (colori.ALARM, colori.INFO, colori.OBJECT, colori.PAUSED):
             self.assertIn(f"color:{colore}", testo, "ogni tipologia col suo colore")
-        for icona in ("🚨", "🔔", "🦅", "🎭"):
+        for icona in ("🚨", "🔔", "📣", "🦅", "🎭"):
             self.assertIn(icona, testo)
 
     def test_a_box_never_breaks_in_half(self):
         """Marco, 27/10, guardando l'elenco: «Halloween 🔔» e sotto «Campanello» — il riquadro tagliato
         a meta' da un a capo. Lo spazio fra l'icona e la parola era spezzabile, e in una riga stretta
         Qt ci manda a capo."""
-        from mirto.gui.testi import riquadro_tipologia
+        from mirto.gui.testi import TIPOLOGIE, riquadro_tipologia
 
-        for chiave in ("antifurto", "campanello", "dissuasore", "prank"):
+        # Dall'elenco, non da una tupla scritta a mano: una tipologia nuova e' coperta da se'.
+        for chiave in TIPOLOGIE:
             dentro = riquadro_tipologia(chiave).split("<b>")[1].split("</b>")[0]
             self.assertNotIn(" ", dentro, f"il riquadro di {chiave} si puo' spezzare")
 

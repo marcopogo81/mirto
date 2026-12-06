@@ -418,6 +418,41 @@ class MirtoCore:
                                      camera_id=f"net:{cam}" if cam else ""))
             self._node_mics[nid] = NodeMicSource(self.actions.clients[nid], mon, f"node:{nid}").start()
 
+    def avvisa(self, ev: Event, anche_in_pausa: bool = False) -> bool:
+        """Avvisa: evento in archivio, clip, messaggio su tutti i canali con la foto e i pulsanti.
+
+        **Un posto solo che sa come si avvisa.** Fino al 6/12 questo pezzo stava dentro
+        `handle_sound_event`, e valeva per i suoni e basta: un'azione non poteva avvisare, perché il
+        motore pretende un comando e un dispositivo che lo esegua. Da oggi quel comando esiste —
+        `avvisa` su «questo computer» — e chiama qui. Non una copia che somiglia: la stessa strada,
+        con due chiamanti.
+
+        ``anche_in_pausa``: scavalca il silenzio degli avvisi («Silenzia un'ora», `/pausa`). Era la
+        lista `audio.always_notify`, che esisteva per una cosa sola — l'allarme fumo — e il motivo è
+        che una pausa la si chiede dopo un falso allarme, non per smettere di sapere se la casa sta
+        bruciando.
+
+        Restituisce ``False`` quando il silenzio l'ha trattenuto: non è un guasto, è una scelta di
+        chi ha premuto «Silenzia», e chi chiama non deve raccontarla come un errore.
+        """
+        now = time.time()
+        if (now < self.paused_until or now < self.camera_paused.get(ev.camera_id, 0.0)) \
+                and not anche_in_pausa:
+            return False
+        try:
+            self.store.save(ev)
+            self.recording.request_clip(ev)  # clip della camera associata al microfono, se registra
+        except Exception:
+            log.exception("Salvataggio evento fallito")
+        extra = self.actions.confirmation_buttons(ev) if self.actions else []
+        self.notifier.notify_event(ev, extra, force=anche_in_pausa)
+        for cb in self.on_event:
+            try:
+                cb(ev)
+            except Exception:
+                log.exception("Errore nel callback eventi")
+        return True
+
     def handle_sound_event(self, ev: Event) -> None:
         """Suono confermato: archivio e avviso (se è tra i suoni da segnalare), dissuasori, azioni."""
         kind = ev.label[len("sound:"):]
@@ -426,21 +461,10 @@ class MirtoCore:
             # sirena e dissuasori fanno rumore (spari, gracchi, allarmi): il sistema non deve "sentire sé stesso"
             log.info("Suono %s ignorato: un nodo sta suonando", kind)
             return
-        now = time.time()
-        muted = now < self.paused_until or now < self.camera_paused.get(ev.camera_id, 0.0)
-        if (kind in (self.config.get("audio.watch") or []) and not muted) or always:
-            try:
-                self.store.save(ev)
-                self.recording.request_clip(ev)  # clip della camera associata al microfono, se registra
-            except Exception:
-                log.exception("Salvataggio evento fallito")
-            extra = self.actions.confirmation_buttons(ev) if self.actions else []
-            self.notifier.notify_event(ev, extra, force=always)
-            for cb in self.on_event:
-                try:
-                    cb(ev)
-                except Exception:
-                    log.exception("Errore nel callback eventi")
+        if kind in (self.config.get("audio.watch") or []) or always:
+            # Il silenzio lo guarda `avvisa`, che è l'unico posto che sa cosa vuol dire avvisare: qui
+            # si decide **se questo suono interessa**, e sono due domande diverse.
+            self.avvisa(ev, anche_in_pausa=always)
         if self.actions:
             try:
                 # Una chiamata sola: dal 23/10 il motore ha una strada sola, e dentro decide chi

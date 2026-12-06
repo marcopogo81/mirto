@@ -41,8 +41,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from ..config import data_dir
-from .blocchi import (NODO, SMART, blocchi_di, dispositivo_di, e_un_cambio_di_stato, obiettivi_di,
-                      scatta)
+from .blocchi import (AVVISA, COMPUTER, NODO, SMART, blocchi_di, dispositivo_di, e_un_cambio_di_stato,
+                      obiettivi_di, scatta)
 from .presets import MANUAL_KINDS
 from .passi import (passi_di, problemi as problemi_catena, quanto_dura,
                     quanto_dura_il_gruppo, quanto_suona, scegli_a_turno, srotola)
@@ -241,6 +241,23 @@ class ActionSpec:
         if not fuori and self.node:
             fuori.append("nodo:" + self.node)
         return fuori
+
+    def fa_rumore_in_casa(self) -> bool:
+        """Quest'azione fa qualcosa **dentro casa**, o solo sul telefono di chi la riceve?
+
+        Serve a una cosa sola, e va detta per intero. «Ferma tutto» sospende i dissuasori per un'ora,
+        perché chi lo premo sta chiedendo *silenzio in casa*: una sirena, un rapace, una luce che si
+        accende da sola. Un avviso non è silenzio da togliere — è l'unico modo che Mirto ha di dire
+        cos'è successo, e fino al 6/12 gli avvisi dei suoni non li fermava nessun «Ferma tutto»,
+        perché passavano da una strada loro. Ora che passano da un'azione, quella strada non c'è più:
+        senza questa domanda, portare le spunte nelle azioni avrebbe zittito per un'ora anche gli
+        avvisi — un cambio di comportamento che nessuno ha chiesto, nascosto dentro un riordino.
+
+        Il silenzio **degli avvisi** resta quello di sempre: «Silenzia un'ora» e `/pausa`, che
+        `core.avvisa` guarda da sé (e che l'allarme fumo scavalca).
+        """
+        return any(dispositivo_di(p.dispositivo or (("nodo:" + self.node) if self.node else ""))[0] != COMPUTER
+                   for p in self._passi())
 
     def catena(self, tetti: dict | None = None, tetti_per=None, giro: int = 0) -> list[dict]:
         """Le chiamate da fare, nell'ordine, con le attese in mezzo. Vedi ``passi.srotola``.
@@ -827,7 +844,10 @@ class ActionEngine:
                 if spec.quando != "sempre":
                     protette.append(spec)
                     continue
-                if now < self.deterrents_paused_until or not spec.in_hours(now):
+                # «Ferma tutto» ferma quello che fa rumore in casa; un avviso sul telefono non fa
+                # rumore in casa (vedi `fa_rumore_in_casa`).
+                if (now < self.deterrents_paused_until and spec.fa_rumore_in_casa()) \
+                        or not spec.in_hours(now):
                     continue
                 if now - self._deterrent_last.get(spec.name, -1e12) < spec.cooldown:
                     continue
@@ -1189,6 +1209,11 @@ class ActionEngine:
         # tutto» e l'errore che ferma la fila sono gli stessi (15/11, passo 2 del piano domotica).
         if dispositivo_di(dove)[0] == SMART:
             return self._esegui_smart(spec, ev, catena, i, suono_predefinito)
+        # E «questo computer» non si comanda per niente: quello che sa fare lo fa Mirto, qui dentro.
+        # Stessa forma del ramo sopra, per la stessa ragione: il resto della catena non cambia di una
+        # riga — l'attesa dopo, il gruppo, «Ferma tutto», l'errore che ferma la fila.
+        if dispositivo_di(dove)[0] == COMPUTER:
+            return self._esegui_qui(spec, ev, catena, i, suono_predefinito)
         client = self._client_di(dove)
         if client is None:
             log.error("Azione %s, passo %d: dispositivo %s non disponibile", spec.name, i + 1,
@@ -1295,6 +1320,47 @@ class ActionEngine:
                          "accesa" if d.acceso else "spenta", ", ".join(partite))
         except Exception:  # noqa: BLE001
             log.exception("domotica: il cambio di stato non è stato gestito")
+
+    def _esegui_qui(self, spec: ActionSpec, ev, catena: list[dict], i: int,
+                    suono_predefinito: str = "") -> bool:
+        """Quello che fa **questo computer**: avvisare. Programma il passo dopo, come tutti.
+
+        Un nodo ha i morsetti, questo computer no: sa guardare, ascoltare e avvisare. Quindi di
+        comandi qui ce n'è uno, e un comando che non conosciamo **non si indovina** — meglio un
+        pezzo che non parte che un pezzo che fa un'altra cosa (è la stessa regola di `_client_di`).
+
+        **Il silenzio non è un guasto.** Se gli avvisi sono in pausa, l'avviso non parte e la catena
+        va avanti: fermarla manderebbe «azione non eseguita», cioè un avviso per dire che non si
+        avvisa, proprio a chi ha chiesto silenzio. Per questo si restituisce comunque ``True``: il
+        passo ha fatto quello che doveva, e quello che doveva era tacere.
+        """
+        chiamata = catena[i]
+        comando = str(chiamata.get("comando") or "")
+        if comando != AVVISA:
+            log.error("Azione %s, passo %d: «%s» non è una cosa che questo computer sappia fare",
+                      spec.name, i + 1, comando or "?")
+            self._audit("errore", azione=spec.name, passo=i + 1,
+                        errore=_('questo computer non sa fare «{comando}»', comando=comando or "?"))
+            self._perche_no[spec.name] = _('questo computer non sa fare «{comando}»', comando=comando or "?")
+            return False
+        anche_in_pausa = bool(chiamata.get("anche_in_pausa"))
+        try:
+            partito = bool(self.core.avvisa(ev, anche_in_pausa=anche_in_pausa))
+        except Exception as exc:  # noqa: BLE001 - un avviso che non parte non porta via la catena
+            log.error("Azione %s, passo %d: avviso non mandato: %s", spec.name, i + 1, exc)
+            self._audit("errore", azione=spec.name, passo=i + 1, errore=str(exc))
+            self._perche_no[spec.name] = perche_no(exc)
+            if chiamata.get("nel_gruppo"):
+                self._programma_dopo(spec, ev, catena, i, suono_predefinito)
+            return False
+        what = ev.short_text() if hasattr(ev, "short_text") else getattr(ev, "label", "")
+        if partito:
+            self._audit("avviso", azione=spec.name, passo=i + 1, evento=getattr(ev, "id", ""), cosa=what)
+        else:
+            log.info("Azione %s: avviso trattenuto, gli avvisi sono in pausa", spec.name)
+            self._audit("avviso_in_pausa", azione=spec.name, passo=i + 1, cosa=what)
+        self._programma_dopo(spec, ev, catena, i, suono_predefinito)
+        return True
 
     def _esegui_smart(self, spec: ActionSpec, ev, catena: list[dict], i: int,
                       suono_predefinito: str = "") -> bool:

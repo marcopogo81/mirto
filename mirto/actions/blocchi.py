@@ -72,6 +72,18 @@ PREFISSI = (NODO, COMPUTER, SMART)
 # si scelgono in un blocco come tutto il resto, e la scheda Generale deve solo abilitarli. Farne
 # un'eccezione vorrebbe dire rifare lo stesso lavoro quando arriveranno le camere esterne.
 QUESTO_COMPUTER = "computer:questo"
+# **L'unica cosa che questo computer sa fare.** Un nodo ha i morsetti: accende, suona, apre. Questo
+# computer no — sa guardare, ascoltare e **avvisare**, ed è scritto nero su bianco da ottobre nel
+# commento di `_client_di`. Quindi `avvisa` è un comando come «sirena», solo che il dispositivo che
+# lo esegue è `computer:questo` e chi lo esegue è Mirto: la stessa forma che dal 15/11 ha un pezzo su
+# una lampadina di casa, che non va a un nodo ma al broker.
+#
+# **Perché un comando e non un tipo di blocco nuovo.** Un blocco `avviso` sarebbe un secondo modo di
+# dire la stessa cosa, e due posti che dicono la stessa cosa non si accordano mai: la catena che si
+# esegue si legge dai *passi*, quindi un tipo di blocco in più avrebbe avuto bisogno comunque di un
+# passo sotto. Così invece non c'è niente di nuovo da imparare: è un pezzo che fa una cosa su un
+# dispositivo, come tutti gli altri.
+AVVISA = "avvisa"
 
 
 def dispositivo_di(valore: str) -> tuple[str, str]:
@@ -233,6 +245,24 @@ def dispositivi_di(d: dict) -> list[str]:
         if b.dispositivo and b.dispositivo not in fuori:
             fuori.append(b.dispositivo)
     return fuori
+
+
+def avvisa_e_basta(d: dict) -> bool:
+    """Quest'azione **avvisa e basta**: niente che tocchi la casa, solo un messaggio.
+
+    È una domanda diversa da «fa rumore in casa?» (``ActionSpec.fa_rumore_in_casa``), e le due non
+    sono l'una il contrario dell'altra: un'azione che avvisa **e** fa suonare la sirena fa rumore in
+    casa, e non avvisa e basta. Qui serve per leggerla — la tipologia nell'elenco, la riga della
+    libreria — e lì serve per decidere se «Ferma tutto» la riguarda.
+
+    Un'azione senza passi non avvisa: non avere pezzi non è un modo di avvisare.
+    """
+    passi = passi_di(d)
+    if not passi:
+        return False
+    suo = ("nodo:" + str(d.get("node")).strip()) if str((d or {}).get("node") or "").strip() else ""
+    return all(dispositivo_di(p.dispositivo or suo)[0] == COMPUTER and p.comando == AVVISA
+               for p in passi)
 
 
 def teste(blocchi: list[Blocco]) -> list[Blocco]:

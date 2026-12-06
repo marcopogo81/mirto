@@ -33,8 +33,26 @@ def unique_name(name: str, taken: set) -> str:
 
 def load_actions(items: list, node_ids: set) -> tuple[list[dict], list[str]]:
     """Azioni salvate pronte per il modulo: tipo e modalità in minuscolo; scarta quelle di nodi rimossi
-    o non valide (restituite per avvisare l'utente)."""
+    o non valide (restituite per avvisare l'utente).
+
+    **«Di che nodo è questa azione?» non ha più una risposta sola**, e qui era rimasta l'ultima riga
+    che credeva il contrario: `str(a["node"]) in node_ids` butta via un'azione che di nodi non ne ha.
+    Per due anni non si è visto, perché un'azione senza nodo non si poteva scrivere; dal 6/12 si può
+    — un'azione che **avvisa** e basta la esegue questo computer — e senza questa correzione sarebbe
+    finita fra le «azioni scartate» con la ragione sbagliata scritta accanto.
+
+    La regola nuova: ogni nodo che l'azione nomina deve esistere. Un'azione che non ne nomina nessuno
+    va bene; una che ne nomina uno rimosso no, come prima.
+    """
+    from .blocchi import NODO, dispositivo_di  # noqa: PLC0415
     from .engine import ActionSpec  # noqa: PLC0415
+
+    def i_suoi_nodi_ci_sono(spec) -> bool:
+        nodi = {quale for tipo, quale in (dispositivo_di(d) for d in spec.dispositivi())
+                if tipo == NODO and quale}
+        if str(spec.node or "").strip():
+            nodi.add(str(spec.node).strip())
+        return all(n in node_ids for n in nodi)
 
     keep, dropped = [], []
     for raw in items:
@@ -48,8 +66,7 @@ def load_actions(items: list, node_ids: set) -> tuple[list[dict], list[str]]:
             a.update(kind=LEGACY_KINDS[a["kind"]], mode="confirm")
             a.pop("close_action", None)
         try:
-            ActionSpec.from_dict(a)
-            ok = str(a.get("node")) in node_ids
+            ok = i_suoi_nodi_ci_sono(ActionSpec.from_dict(a))
         except Exception:  # noqa: BLE001
             ok = False
         (keep.append(a) if ok else dropped.append(str(a.get("name") or _('senza nome'))))
@@ -213,7 +230,14 @@ def tipologia_di(a: dict) -> str:
     l'ultima schermata del wizard — Marco, 27/10: *«nella lista non c'è evidenza della tipologia
     assegnata e quindi non si riesce a percepire come funzionerà»*.
     """
+    from .blocchi import avvisa_e_basta  # noqa: PLC0415
+
     quando = str(a.get("quando") or "").strip().lower()
+    # **Prima di tutto il resto**, perché un'azione che avvisa e basta è «sempre» e senza questa riga
+    # risulterebbe un campanello: un campanello suona in casa, un avviso arriva sul telefono. Due
+    # cose che si leggono uguale in elenco sono due cose che qualcuno confonderà.
+    if avvisa_e_basta(a):
+        return "avviso"
     if quando == "prank":
         return "prank"
     if str(a.get("kind") or "") == "deterrent":
@@ -221,6 +245,31 @@ def tipologia_di(a: dict) -> str:
     if quando == "sempre":
         return "campanello"
     return "antifurto"
+
+
+def _descrivi_avviso(a: dict, quando: str, con_quando: bool = True) -> str:
+    """La riga di un'azione che avvisa e basta: cosa sente, e cosa scavalca.
+
+    Tre cose e non più di tre, perché la riga si legge di sfuggita in un elenco: **cosa fa partire
+    l'avviso**, se vale anche a casa aperta, e — solo quando c'è — che scavalca il silenzio. Quella
+    terza è l'unica regola di sicurezza che questa azione porta, ed era nascosta in una chiave di
+    configurazione: qui si legge.
+    """
+    from ..detection.labels import display_name  # noqa: PLC0415
+    from .passi import passi_di  # noqa: PLC0415
+
+    parts = [a.get("name", "?"), _("Avviso")]
+    if con_quando and quando in QUANDO_IN_PAROLE:
+        parts.append(_(QUANDO_IN_PAROLE[quando]))
+    obiettivi = [t for t in (a.get("targets") or []) if str(t).strip()]
+    if obiettivi:
+        parts.append(_("per: {targets}", targets=", ".join(display_name(t) for t in obiettivi)))
+    if any(p.anche_in_pausa for p in passi_di(a)):
+        parts.append(_("anche se gli avvisi sono in pausa"))
+    if a.get("cameras"):
+        parts.append(_("solo {cameras}", cameras=", ".join(a["cameras"])))
+    text = "  ·  ".join(parts)
+    return text if a.get("enabled", True) else _("(spenta) {text}", text=text)
 
 
 def describe_action(a: dict, con_quando: bool = True) -> str:
@@ -232,9 +281,16 @@ def describe_action(a: dict, con_quando: bool = True) -> str:
     giorni: fino a oggi, guardando le azioni, non si leggeva da nessuna parte quali aspettano
     l'antifurto e quali no.
     """
+    from .blocchi import avvisa_e_basta  # noqa: PLC0415
+
     kind = a.get("kind", "generic")
-    parts = [a.get("name", "?"), _(ACTION_KINDS.get(kind, kind))]
     quando = str(a.get("quando") or "").strip().lower()
+    # **Un avviso si racconta da sé**, e il ramo generico diceva tre cose false su di lui: «Uscita o
+    # suono del nodo» (nessun nodo), «60 s» (un messaggio non dura), e «anche per: …» davanti
+    # all'elenco dei suoni, che non è un «anche» — è l'unica cosa per cui esiste.
+    if avvisa_e_basta(a):
+        return _descrivi_avviso(a, quando, con_quando)
+    parts = [a.get("name", "?"), _(ACTION_KINDS.get(kind, kind))]
     # ``con_quando=False`` dove accanto c'è già il riquadro della tipologia, che quella cosa la dice
     # da sé: nell'elenco delle azioni leggere «🎭 Prank» e due parole dopo «🎭 solo a modalità Prank
     # accesa» è la stessa frase due volte su una riga che deve stare corta (27/10).

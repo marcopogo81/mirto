@@ -3545,3 +3545,219 @@ class IlTriggerDiCasaSiSalvaEsiRileggeTest(unittest.TestCase):
                         "la configurazione scritta dal wizard non fa scattare niente")
         self.assertFalse(scatta(blocchi, CambioStato("smart:luce", "Luce", True)),
                          "scatta anche nel verso che non è stato scelto")
+
+
+class QuestoComputerSaAvvisareTest(unittest.TestCase):
+    """L'unica cosa che questo computer sa fare da sé, e che un'azione non poteva chiedergli.
+
+    Marco, 6/12: *«per ora lo uso solo io Mirto, quindi possiamo spostare le spunte»*. Le dieci
+    spunte dei suoni mandano un avviso per una strada loro, parallela alle azioni, e per portarle
+    nelle azioni serviva prima una cosa che non c'era: **un pezzo che avvisa**. Il motore pretende un
+    comando e un dispositivo che lo esegua, e il commento di `_client_di` diceva da ottobre come
+    sarebbe finita: *«questo computer sa ascoltare e avvisare, non ha morsetti»*.
+
+    Quindi `avvisa` è un comando come «sirena», e il dispositivo che lo esegue è `computer:questo`.
+    Stessa forma del pezzo su una lampadina di casa (15/11): non va a un nodo, lo esegue Mirto.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        os.environ["MIRTO_CONFIG_DIR"] = self.tmp.name
+        os.environ["MIRTO_DATA_DIR"] = self.tmp.name
+        self.cfg = Config(Path(self.tmp.name) / "config.yaml")
+        self.notifier = FakeNotifier()
+        self.avvisati: list[tuple[str, bool]] = []
+        self.in_pausa = False
+
+        def avvisa(ev, anche_in_pausa=False):
+            # Il core finto si comporta come quello vero: in pausa non avvisa, a meno che glielo si
+            # dica. Il motore non deve sapere niente della pausa — la sa `core.avvisa`.
+            if self.in_pausa and not anche_in_pausa:
+                return False
+            self.avvisati.append((getattr(ev, "label", ""), bool(anche_in_pausa)))
+            return True
+
+        self.core = types.SimpleNamespace(config=self.cfg, secrets=mem_secrets(),
+                                          notifier=self.notifier, avvisa=avvisa)
+        self.engine = ActionEngine(self.core)
+        self.ev = Event("mic1", "Microfono del Mac", 0.9, np.zeros((10, 10, 3), np.uint8),
+                        label="sound:glass")
+
+    def tearDown(self):
+        self.engine.stop(); self.tmp.cleanup()
+
+    def azione(self, **extra) -> dict:
+        a = {"name": "Avvisami", "action": "avvisa", "kind": "generic", "mode": "auto",
+             "enabled": True, "quando": "sempre", "notify": False, "cooldown": 0,
+             "max_per_day": 2000, "targets": ["sound:glass"],
+             "passi": [{"comando": "avvisa", "dispositivo": "computer:questo", "durata": 1}]}
+        a.update(extra)
+        return a
+
+    def accendi(self, *azioni) -> None:
+        self.cfg.set("actions.items", list(azioni))
+        self.engine.reload()
+
+    def test_an_action_with_no_node_is_not_thrown_away(self):
+        """La riga che credeva ancora che un'azione fosse di un nodo, e che l'avrebbe scartata.
+
+        `load_actions` teneva un'azione solo se il suo `node` era fra i nodi conosciuti. Per due anni
+        non si è visto, perché un'azione senza nodo non si poteva scrivere; da oggi si può, e senza
+        questa correzione sarebbe finita fra le «azioni scartate» — con la ragione sbagliata scritta
+        accanto, che è il modo più rapido di far cercare un difetto dove non c'è.
+        """
+        from mirto.actions.presets import load_actions
+
+        tenute, scartate = load_actions([self.azione()], {"ingresso"})
+        self.assertEqual(scartate, [], "un'azione che non nomina nessun nodo è stata scartata")
+        self.assertEqual(len(tenute), 1)
+
+    def test_an_action_that_names_a_removed_node_is_still_thrown_away(self):
+        """La regola vecchia deve continuare a valere: quello che è cambiato è *quali* nodi si
+        guardano, non il fatto che si guardino."""
+        from mirto.actions.presets import load_actions
+
+        orfana = self.azione(name="Sirena", action="sirena",
+                             passi=[{"comando": "sirena", "dispositivo": "nodo:sparito", "durata": 5}])
+        _tenute, scartate = load_actions([orfana], {"ingresso"})
+        self.assertEqual(scartate, ["Sirena"],
+                         "un'azione che nomina un nodo che non c'è più deve restare scartata")
+
+    def test_a_sound_makes_the_action_notify(self):
+        """La prova che conta: un suono riconosciuto, e l'avviso parte. Niente nodi di mezzo."""
+        self.accendi(self.azione())
+        self.assertEqual(self.engine.on_detection(self.ev), ["Avvisami"])
+        self.assertTrue(wait_until(lambda: self.avvisati, timeout=10),
+                        "il suono non ha fatto partire nessun avviso")
+        self.assertEqual(self.avvisati, [("sound:glass", False)])
+
+    def test_the_silence_holds_the_alert_without_breaking_the_chain(self):
+        """Gli avvisi in pausa: l'avviso non parte, **e la catena va avanti**.
+
+        Il silenzio è una scelta di chi ha premuto «Silenzia», non un guasto: trattarlo come un
+        errore fermerebbe la fila e manderebbe «azione non eseguita» — cioè un avviso per dire che
+        non si avvisa, proprio a chi ha chiesto silenzio.
+
+        Nota su come è scritta questa prova. La prima versione guardava solo che non arrivasse
+        «azione non eseguita», ed era **verde per il motivo sbagliato**: un'azione che avvisa ha
+        `notify: False`, quindi quel messaggio non sarebbe partito comunque. Qui si guarda la
+        conseguenza vera: un secondo pezzo dopo quello trattenuto, che deve partire.
+        """
+        self.in_pausa = True
+        due = self.azione(passi=[{"comando": "avvisa", "dispositivo": "computer:questo", "durata": 1},
+                                 {"comando": "avvisa", "dispositivo": "computer:questo",
+                                  "durata": 1, "anche_in_pausa": True}])
+        self.accendi(due)
+        self.engine.on_detection(self.ev)
+        self.assertTrue(wait_until(lambda: self.avvisati, timeout=10),
+                        "la catena si è fermata sul pezzo trattenuto dal silenzio")
+        self.assertEqual(self.avvisati, [("sound:glass", True)],
+                         "è partito il pezzo sbagliato: il primo doveva restare zitto")
+        self.assertEqual([t for t in self.notifier.texts if "non eseguita" in t], [])
+
+    def test_the_smoke_alarm_beats_the_silence(self):
+        """`anche_in_pausa`: era la lista `audio.always_notify`, che esisteva per l'allarme fumo.
+
+        Una pausa la si chiede dopo un falso allarme, non per smettere di sapere se la casa brucia.
+        Qui quella regola si vede dentro l'azione, invece di stare nascosta in una chiave.
+        """
+        self.in_pausa = True
+        fumo = self.azione(name="Fumo", targets=["sound:smoke_alarm"],
+                           passi=[{"comando": "avvisa", "dispositivo": "computer:questo",
+                                   "durata": 1, "anche_in_pausa": True}])
+        self.accendi(fumo)
+        ev = Event("mic1", "Microfono del Mac", 0.9, np.zeros((10, 10, 3), np.uint8),
+                   label="sound:smoke_alarm")
+        self.engine.on_detection(ev)
+        self.assertTrue(wait_until(lambda: self.avvisati, timeout=10),
+                        "l'allarme fumo non ha scavalcato il silenzio")
+        self.assertEqual(self.avvisati, [("sound:smoke_alarm", True)])
+
+    def test_stop_everything_silences_the_house_not_the_phone(self):
+        """«Ferma tutto» sospende i dissuasori per un'ora: un avviso non è un dissuasore.
+
+        Oggi gli avvisi dei suoni non li ferma nessun «Ferma tutto», perché passano da una strada
+        loro. Portandoli nelle azioni senza questa distinzione li avrei zittiti per un'ora — un
+        cambio di comportamento che nessuno ha chiesto, nascosto dentro un riordino.
+        """
+        self.accendi(self.azione())
+        self.engine.deterrents_paused_until = self.engine.clock() + 3600
+        self.engine.on_detection(self.ev)
+        self.assertTrue(wait_until(lambda: self.avvisati, timeout=10),
+                        "«Ferma tutto» ha zittito anche gli avvisi")
+
+    def test_stop_everything_still_silences_what_makes_noise(self):
+        """E la regola di prima resta: un'azione che fa qualcosa in casa, per un'ora, non parte."""
+        rumorosa = self.azione(name="Rumore", action="dissuasore",
+                               passi=[{"comando": "dissuasore", "dispositivo": "nodo:ingresso",
+                                       "durata": 5}])
+        self.accendi(rumorosa)
+        self.engine.deterrents_paused_until = self.engine.clock() + 3600
+        self.assertEqual(self.engine.on_detection(self.ev), [],
+                         "«Ferma tutto» non ha fermato un'azione che fa rumore in casa")
+
+    def test_this_computer_does_not_guess_a_command_it_does_not_know(self):
+        """Un comando che non conosciamo non si indovina: stessa regola di `_client_di`.
+
+        Meglio un pezzo che non parte che un pezzo che fa un'altra cosa — e qui «un'altra cosa»
+        vorrebbe dire mandare un avviso a qualcuno che aveva chiesto di accendere una luce.
+        """
+        strana = self.azione(action="accendi",
+                             passi=[{"comando": "accendi", "dispositivo": "computer:questo",
+                                     "durata": 1}])
+        self.accendi(strana)
+        self.engine.on_detection(self.ev)
+        time.sleep(0.6)
+        self.assertEqual(self.avvisati, [], "questo computer ha avvisato per un comando che non è «avvisa»")
+
+    def test_an_alert_action_makes_no_noise_in_the_house(self):
+        """La domanda, isolata: è quella che decide il caso di «Ferma tutto» qui sopra."""
+        from mirto.actions.engine import ActionSpec
+
+        self.assertFalse(ActionSpec.from_dict(self.azione()).fa_rumore_in_casa())
+        misto = self.azione(passi=[{"comando": "avvisa", "dispositivo": "computer:questo", "durata": 1},
+                                   {"comando": "sirena", "dispositivo": "nodo:ingresso", "durata": 5}])
+        self.assertTrue(ActionSpec.from_dict(misto).fa_rumore_in_casa(),
+                        "un'azione che avvisa **e** suona fa rumore in casa come qualunque altra")
+
+    def test_an_alert_action_reads_as_an_alert_not_as_a_doorbell(self):
+        """Come si legge in elenco. Il ramo generico diceva **tre** cose false su un avviso.
+
+        «Uscita o suono del nodo» (di nodi non ne ha), «60 s» (un messaggio non dura sessanta
+        secondi), e «anche per: Vetro rotto» — che non è un «anche»: è l'unica cosa per cui esiste.
+        E la tipologia diceva «campanello», che è un'altra cosa: un campanello suona **in casa**.
+        """
+        from mirto.actions.presets import describe_action, tipologia_di
+
+        a = self.azione(targets=["sound:glass", "sound:alarm"])
+        self.assertEqual(tipologia_di(a), "avviso")
+        riga = describe_action(a)
+        self.assertIn("Avviso", riga)
+        self.assertIn("per: Vetro rotto, Sirena o allarme", riga)
+        for falso in ("Uscita o suono del nodo", "60 s", "anche per"):
+            self.assertNotIn(falso, riga, f"la riga di un avviso dice «{falso}»")
+
+    def test_beating_the_silence_is_written_on_the_row(self):
+        """La sola regola di sicurezza che quest'azione porta, e che prima stava in una chiave."""
+        from mirto.actions.presets import describe_action
+
+        fumo = self.azione(targets=["sound:smoke_alarm"],
+                           passi=[{"comando": "avvisa", "dispositivo": "computer:questo",
+                                   "durata": 1, "anche_in_pausa": True}])
+        self.assertIn("anche se gli avvisi sono in pausa", describe_action(fumo))
+        self.assertNotIn("anche se gli avvisi sono in pausa", describe_action(self.azione()),
+                         "lo dice anche di un avviso che non scavalca niente")
+
+    def test_an_action_that_also_makes_noise_is_not_an_alert(self):
+        """Avvisare **e** suonare non è un avviso: è un'azione che fa qualcosa in casa.
+
+        Serve a non far scivolare nella tipologia sbagliata un'azione che suona la sirena *e* manda
+        la foto — che è il caso normale di un antifurto, e non deve diventare «📣 Avviso» perché il
+        primo pezzo della sua catena avvisa.
+        """
+        from mirto.actions.presets import tipologia_di
+
+        misto = self.azione(quando="protetta", targets=["person"],
+                            passi=[{"comando": "avvisa", "dispositivo": "computer:questo", "durata": 1},
+                                   {"comando": "sirena", "dispositivo": "nodo:ingresso", "durata": 30}])
+        self.assertEqual(tipologia_di(misto), "antifurto")

@@ -140,13 +140,17 @@ def _tinta(colore: str, quota: float = 0.22, sfondo: str = colori.PANEL) -> str:
                          for a, b in zip(pezzi(colore), pezzi(sfondo)))
 
 
-# Le quattro tipologie: nome, icona e colore in un posto solo. La fascia in cima, la riga in elenco e
+# Le tipologie: nome, icona e colore in un posto solo. La fascia in cima, la riga in elenco e
 # l'ultima schermata del wizard leggono di qui, così non possono chiamare la stessa cosa in tre modi —
 # e il colore è quello che il programma usa già altrove (rosso le persone, blu le informazioni, viola
 # gli animali, ambra il prank), così questa schermata non inventa un suo alfabeto.
 TIPOLOGIE = {
     "antifurto": (N_("🚨 Antifurto"), colori.ALARM),
-    "campanello": (N_("🔔 Campanello e avvisi"), colori.INFO),
+    # «🔔 Campanello e avvisi» fino al 6/12, e quel nome teneva insieme due cose diverse perché una
+    # delle due non si poteva ancora scrivere: un campanello **suona in casa**, un avviso arriva sul
+    # telefono. Da quando un'azione sa avvisare e basta, sono due tipologie.
+    "campanello": (N_("🔔 Campanello"), colori.INFO),
+    "avviso": (N_("📣 Avviso"), colori.INFO),
     "dissuasore": (N_("🦅 Dissuasore"), colori.OBJECT),
     "prank": (N_("🎭 Prank"), colori.PAUSED),
 }
@@ -179,9 +183,14 @@ def tipologie_azioni(soglia: float) -> list[tuple[str, str]]:
            '(soglia {soglia:.0%}), mai per gli animali. Nessun limite d\'uso: se c\'è qualcuno in '
            'casa, deve suonare.', box=riquadro_tipologia("antifurto"), soglia=soglia)),
         ("campanello",
-         _('{box} un suono, una luce, un avviso quando arriva qualcuno: scatta <b>anche a casa '
+         _('{box} un suono o una luce quando arriva qualcuno: scatta <b>anche a casa '
            'aperta</b>. In cambio ha i limiti che scegli tu — pausa, tetto giornaliero, fascia '
            'oraria.', box=riquadro_tipologia("campanello"))),
+        ("avviso",
+         _('{box} non tocca niente in casa: manda la foto e il messaggio, <b>anche a casa aperta</b>. '
+           'Rispetta il silenzio degli avvisi, e «Ferma tutto» non la riguarda — ferma quello che fa '
+           'rumore in casa, e un messaggio sul telefono non ne fa.',
+           box=riquadro_tipologia("avviso"))),
         ("dissuasore",
          _('{box} uccelli e animali, anche a casa aperta, e <b>mai per le persone</b>. I suoni '
            'cambiano a ogni scatto, perché gli animali si abituano; il nodo ne impone i limiti.',
@@ -207,11 +216,11 @@ def spiega_tipologia(chiave: str, soglia: float = 0.6, limiti: dict | None = Non
     numeri veri, non quelli di serie: un budget raccontato in generale è esattamente il problema da
     cui tutta questa storia è partita.
     """
-    quattro = dict(tipologie_azioni(soglia))
-    riga = quattro.get(chiave, "")
+    tutte = dict(tipologie_azioni(soglia))
+    riga = tutte.get(chiave, "")
     pezzi = [_('Questa azione sarà: {riga}', riga=riga)]
     l = dict(limiti or {})
-    if chiave == "campanello" and l:
+    if chiave in ("campanello", "avviso") and l:
         quanto = []
         pausa = float(l.get("cooldown") or 0)
         if pausa >= 120:

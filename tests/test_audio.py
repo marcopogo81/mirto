@@ -295,6 +295,39 @@ class CoreSoundTest(unittest.TestCase):
                 core.store.close()
 
 
+    def test_avvisare_is_one_road_with_two_callers(self):
+        """`core.avvisa` è l'unico posto che sa come si avvisa, e ci passano tutti e due.
+
+        Fino al 6/12 quel pezzo stava dentro `handle_sound_event`, e valeva per i suoni e basta:
+        un'azione non poteva avvisare. Ora il comando `avvisa` di «questo computer» chiama **questa**
+        funzione — non una copia che somiglia — e il silenzio lo guarda lei, perché è l'unica che sa
+        cosa vuol dire avvisare. Chi chiama decide solo *se la cosa interessa*.
+        """
+        from mirto.core import MirtoCore
+        from mirto.events import Event
+
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["MIRTO_DATA_DIR"] = d
+            cfg = Config(Path(d) / "c.yaml")
+            core = MirtoCore(cfg, mem_secrets(), detector=object(), discover=list)
+            core.notifier = FakeNotifier()
+            core.actions = None
+            img = np.zeros((4, 4, 3), np.uint8)
+            try:
+                ev = Event("c", "Mac", 0.9, img, label="sound:glass")
+                self.assertTrue(core.avvisa(ev), "un avviso senza niente contro non è partito")
+                self.assertEqual(core.notifier.events[-1][:2], ("sound:glass", False))
+                core.paused_until = time.time() + 60
+                self.assertFalse(core.avvisa(ev), "il silenzio non ha trattenuto l'avviso")
+                self.assertEqual(len(core.notifier.events), 1)
+                self.assertTrue(core.avvisa(ev, anche_in_pausa=True),
+                                "«anche in pausa» non ha scavalcato il silenzio")
+                self.assertEqual(core.notifier.events[-1][:2], ("sound:glass", True),
+                                 "scavalcare il silenzio vuol dire anche «force» al notificatore")
+            finally:
+                core.store.close()
+
+
 if __name__ == "__main__":
     unittest.main()
 
