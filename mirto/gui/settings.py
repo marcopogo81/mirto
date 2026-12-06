@@ -1761,7 +1761,13 @@ class SettingsDialog(QDialog):
         # titolo in alto e i pulsanti a meta' altezza. Marco, 27/10: *«c'e' solo un'azione ma occupa
         # tutta la schermata»*. Il modo compatto esiste dal 25/10, da *«fai piu' corti gli item della
         # lista»*: qui non era stato usato.
-        self.azioni_cards = CardList("", selectable=False, compatta=True)
+        # **Non** compatta: la descrizione di un'azione va a capo sotto il titolo invece di
+        # stargli accanto. Marco, 6/12: *«la pagina delle azioni è troppo larga, non si vedono i
+        # pulsanti se non si allarga la finestra, pensavo si fosse persa tutta quella parte»*. Una
+        # riga compatta è giusta per «generico · acceso»; qui la descrizione è «Dissuasore (uccelli
+        # e animali) · per: Cane · ogni 5 min al massimo, 40 volte al giorno · solo Porta · su
+        # Porta», e accanto a un titolo non ci sta a nessuna larghezza ragionevole.
+        self.azioni_cards = CardList("", selectable=False)
         # Il doppio clic dà la **posizione** nell'elenco, non l'azione: finché l'elenco mostra tutte le
         # azioni in ordine le due coincidono, ma è una coincidenza, e il giorno che si filtra qualcosa
         # si aprirebbe l'azione sbagliata senza dirlo. La corrispondenza si tiene scritta.

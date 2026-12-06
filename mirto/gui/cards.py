@@ -196,12 +196,29 @@ class CardList(QWidget):
                 pol = etichetta.sizePolicy()
                 pol.setHeightForWidth(False)
                 etichetta.setSizePolicy(pol)
+            # Ma non andare a capo non vuol dire **imporre** la propria larghezza a tutta la
+            # finestra. Un'etichetta che non va a capo chiede come minimo la larghezza del suo
+            # testo intero; dentro una riga che ha dei pulsanti in fondo, quel minimo diventa il
+            # minimo della scheda, poi della scheda delle impostazioni, e i pulsanti finiscono
+            # oltre il bordo della finestra — dove non si vede nemmeno che ci sono. Marco, 6/12:
+            # *«pensavo si fosse persa tutta quella parte»*, ed è il punto: un pulsante tagliato
+            # fuori non sembra tagliato fuori, sembra assente.
+            #
+            # Quindi il **sottotitolo** si può restringere fino a sparire e si prende lui lo spazio
+            # che avanza. Il titolo no: il nome di una cosa non si taglia. Quello che non ci sta
+            # resta nel suggerimento, così non si perde.
+            pol = sub.sizePolicy()
+            pol.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+            sub.setSizePolicy(pol)
+            sub.setMinimumWidth(0)
+            if row.get("sub"):
+                sub.setToolTip(row["sub"])
         sub.setTextFormat(Qt.TextFormat.RichText)
         sub.setVisible(bool(row.get("sub")) or "sub" in row)
         col.addWidget(title)
-        col.addWidget(sub)
-        if self.compatta:
-            col.addStretch(1)      # titolo e sottotitolo a sinistra, il resto della riga vuoto
+        col.addWidget(sub, 1 if self.compatta and row.get("sub") else 0)
+        if self.compatta and not row.get("sub"):
+            col.addStretch(1)      # senza sottotitolo, il titolo a sinistra e il resto vuoto
         lay.addLayout(col, 1)
         if self.accordion:
             ch = QPushButton()
