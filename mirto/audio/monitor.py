@@ -118,7 +118,7 @@ class AudioMonitor:
 
     # --- configurazione ---------------------------------------------------
     def watched(self) -> set[str]:
-        """Tipi di suono da riconoscere: quelli degli avvisi più quelli che le azioni aspettano.
+        """Tipi di suono da riconoscere: quelli che le azioni aspettano. **Una fonte sola.**
 
         **Gli obiettivi si leggono dai blocchi, non dal campo `targets`.** Un'azione scritta col
         modello del 23/10 mette quello che ascolta in un blocco «microfono», e fino al 6/12 qui
@@ -131,8 +131,11 @@ class AudioMonitor:
         """
         from ..actions.blocchi import PREFISSO_SUONO, blocchi_di  # noqa: PLC0415
 
-        kinds = {k for k in (self.config.get("audio.watch") or []) + (self.config.get("audio.always_notify") or [])
-                 if k in SOUNDS}
+        # Niente più `audio.watch` qui: dal 6/12 i suoni che avvisano sono **azioni**, e questo
+        # insieme si costruisce da una fonte sola. Finché erano due, un suono spuntato ma senza
+        # azione faceva calcolare un punteggio che nessuno guardava — e un suono chiesto da
+        # un'azione ma non spuntato non veniva calcolato affatto, cioè l'azione non scattava mai.
+        kinds: set[str] = set()
         for a in self.config.get("actions.items") or []:
             if not a.get("enabled", True):
                 continue       # spenta è spenta, e ascoltare un suono in più costa a ogni finestra

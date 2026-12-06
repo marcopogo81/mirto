@@ -7,6 +7,7 @@ Separato dalla finestra Impostazioni così si può provare senza interfaccia gra
 
 from __future__ import annotations
 from ..i18n import N_, _
+from .blocchi import AVVISA, PREFISSO_SUONO, QUESTO_COMPUTER
 
 ACTION_KINDS = {"siren": N_("Sirena"), "light": N_("Luci"), "audio": N_("Audio"),
                 # «Uscita generica (relè, presa, servizio HTTP)» fino al 26/10. Con la libreria per
@@ -122,6 +123,11 @@ SCOPI = (
 # il nodo non ha il suono la voce non compare — come non compare un antifurto su un nodo senza
 # sirena. Meglio una libreria più corta di una voce che, importata, dà «suono non presente sul nodo».
 SUONO_RICHIESTO = {"natale": "natale"}
+# Quante volte al giorno può avvisare un avviso. Non è un budget pensato per frenare: il freno vero è
+# a monte, nel riconoscitore (un suono per sorgente ogni due minuti). È il tetto oltre il quale
+# qualcosa non sta più funzionando — un microfono che sente un allarme ogni due minuti per un giorno
+# intero — e serve a non riempire il telefono di qualcuno mentre dorme.
+MAX_AVVISI_AL_GIORNO = 500
 
 
 def _comando_per(scopo: str, comandi: list[dict]) -> dict | None:
@@ -160,6 +166,110 @@ def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: se
         a = azione_per_scopo(chiave, node, str(c.get("nome")), nome)
         if a is not None:
             fuori.append(a)
+    return fuori
+
+
+def azione_di_avviso(suono: str, label: str, anche_in_pausa: bool = False) -> dict:
+    """L'azione che avvisa quando si sente un suono. Non ha nodo: la esegue questo computer.
+
+    È la stessa cosa che facevano le dieci spunte di *AI → Microfoni*, scritta come un'azione:
+    `avvisa` su `computer:questo`, con il suono fra gli obiettivi. Da qui si può accendere, spegnere,
+    modificare, limitare a una fascia oraria e leggere in elenco — cose che una spunta non sa fare.
+
+    ``quando="sempre"``: un vetro rotto avvisa **anche a casa aperta**, come ha sempre fatto. Non è
+    una scelta nuova, è quella di prima scritta dove si vede: `audio.watch` non guardava la
+    protezione, e cambiarla di nascosto dentro un riordino sarebbe stato il modo peggiore di
+    spostare le spunte.
+
+    ``cooldown=0``: il freno è **a monte**, nel riconoscitore — un suono per sorgente ogni due
+    minuti (`audio.cooldown_seconds`). Aggiungerne un secondo qui vorrebbe dire due freni per la
+    stessa cosa, e il giorno che uno dei due va cambiato se ne troverebbe soltanto uno.
+    """
+    return {"name": label, "action": AVVISA, "kind": "generic", "enabled": True,
+            "quando": "sempre", "mode": "auto", "notify": False,
+            "targets": [PREFISSO_SUONO + str(suono)],
+            "passi": [{"comando": AVVISA, "dispositivo": QUESTO_COMPUTER, "durata": 1,
+                       **({"anche_in_pausa": True} if anche_in_pausa else {})}],
+            "cooldown": 0, "max_per_day": MAX_AVVISI_AL_GIORNO}
+
+
+def porta_le_spunte_nelle_azioni(config) -> list[str]:
+    """Le spunte dei suoni diventano azioni, **una volta sola**. Restituisce i nomi creati.
+
+    Fino al 6/12 i suoni che mandano un avviso erano dieci caselle in *AI → Microfoni*, e l'avviso
+    partiva da una strada sua dentro `handle_sound_event`, parallela alle azioni. Due modi di far
+    succedere una cosa, e uno dei due non si poteva né leggere in elenco, né spegnere per un'ora, né
+    limitare a una fascia oraria.
+
+    Marco, 6/12: *«per ora lo uso solo io Mirto, quindi possiamo spostare le spunte»*, e **da sé al
+    primo avvio** invece che con un pulsante. Quindi questa è una conversione vera, non una lettura:
+    scrive due azioni e **cancella le chiavi vecchie**. Senza cancellarle resterebbero due posti che
+    dicono la stessa cosa, e quelli non si accordano mai (è la terza volta in due mesi).
+
+    **Due azioni e non dieci** — scelta di Marco: una con i suoni normali, una per l'allarme fumo,
+    che è l'unico a scavalcare il silenzio degli avvisi. Due righe che si leggono come si leggevano
+    le spunte, e che da qui si possono spegnere, modificare e limitare.
+
+    Vale anche per un'installazione nuova: le chiavi stanno ancora in `DEFAULTS`, e **servono solo a
+    questo** — sono il seme degli avvisi di serie. Una strada sola per tutti, invece di un caso a
+    parte per chi installa oggi; e chi cancella quelle azioni non se le ritrova il giorno dopo,
+    perché le chiavi a quel punto non ci sono più.
+    """
+    from ..audio.classes import SOUNDS  # noqa: PLC0415
+
+    spunte = config.get("audio.watch")
+    sempre = config.get("audio.always_notify")
+    if spunte is None and sempre is None:
+        return []        # già fatto: le chiavi non esistono più
+    sentiti = [k for k in (spunte or []) if k in SOUNDS]
+    scavalcano = [k for k in (sempre or []) if k in SOUNDS]
+    azioni = list(config.get("actions.items") or [])
+    presi = {str(a.get("name") or "") for a in azioni}
+    nati = []
+    # L'ordine conta per chi legge l'elenco: prima quella con dentro tutto, poi l'eccezione.
+    normali = [k for k in sentiti if k not in scavalcano]
+    if normali:
+        nome = unique_name(_("Avvisi dei suoni"), presi)
+        presi.add(nome)
+        a = azione_di_avviso(normali[0], nome)
+        a["targets"] = [PREFISSO_SUONO + k for k in normali]
+        azioni.append(a)
+        nati.append(nome)
+    for k in scavalcano:
+        nome_suono, emoji = SOUNDS[k][0], SOUNDS[k][1]
+        nome = unique_name(f"{emoji} {_(nome_suono)}", presi)
+        presi.add(nome)
+        azioni.append(azione_di_avviso(k, nome, anche_in_pausa=True))
+        nati.append(nome)
+    config.set("actions.items", azioni)
+    config.dimentica("audio.watch")
+    config.dimentica("audio.always_notify")
+    config.save()
+    return nati
+
+
+def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[dict]:
+    """Le azioni pronte che **non hanno bisogno di nessun nodo**: gli avvisi dei suoni.
+
+    Marco, 6/12: *«voglio vederle nella libreria azioni»*. La libreria sapeva proporre solo cose che
+    un nodo dichiara di saper fare, perché fino a oggi non c'era altro: un avviso lo manda questo
+    computer, e ascoltare lo sa fare anche lui.
+
+    ``gia_sentiti``: i suoni per cui un avviso esiste già, da non riproporre — come «già importata»
+    per le proposte dei nodi.
+    """
+    from ..audio.classes import SEMPRE, SOUNDS  # noqa: PLC0415
+
+    fuori, presi = [], set(taken)
+    for chiave, (nome, emoji, _classi, _thr, _frames) in SOUNDS.items():
+        if chiave in (gia_sentiti or set()):
+            continue
+        label = unique_name(f"{emoji} {_(nome)}", presi)
+        presi.add(label)
+        # L'allarme fumo nasce col permesso di scavalcare il silenzio, e nessun altro: era l'unico
+        # valore di `audio.always_notify`, e la ragione non è cambiata — una pausa la si chiede dopo
+        # un falso allarme, non per smettere di sapere se la casa brucia.
+        fuori.append(azione_di_avviso(chiave, label, anche_in_pausa=chiave in SEMPRE))
     return fuori
 
 

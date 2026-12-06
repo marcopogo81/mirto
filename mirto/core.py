@@ -46,6 +46,16 @@ class MirtoCore:
         moved = move_camera_credentials(self.config, self.secrets)
         if moved:
             log.info("Credenziali di %d camer%s spostate nel portachiavi", moved, "a" if moved == 1 else "e")
+        # Le spunte dei suoni diventano azioni, una volta sola (6/12). Sta qui, accanto all'altra
+        # conversione, e **prima** che qualcuno legga le azioni: il motore e la finestra le leggono
+        # da `actions.items`, e trovarle già convertite è l'unico modo perché nessuno dei due debba
+        # sapere che una volta erano caselle.
+        from .actions.presets import porta_le_spunte_nelle_azioni  # noqa: PLC0415
+
+        nate = porta_le_spunte_nelle_azioni(self.config)
+        if nate:
+            log.info("Suoni che avvisano: diventati azioni (%s). Si modificano in Impostazioni → Azioni.",
+                     ", ".join(nate))
         manager_kwargs.setdefault("secrets", self.secrets)
         self.cameras = CameraManager(self.config, **manager_kwargs)
         self.store = EventStore(data_dir(), retention_days=int(self.config.get("general.retention_days", 30)))
@@ -454,17 +464,25 @@ class MirtoCore:
         return True
 
     def handle_sound_event(self, ev: Event) -> None:
-        """Suono confermato: archivio e avviso (se è tra i suoni da segnalare), dissuasori, azioni."""
+        """Suono confermato: dissuasori e azioni. **L'avviso è un'azione** anche lui, dal 6/12.
+
+        Qui c'era la strada parallela: dieci caselle in configurazione, e un avviso che partiva da
+        questa funzione senza passare dalle azioni. Chi aveva quelle caselle non poteva spegnerle per
+        un'ora, limitarle a una fascia oraria, leggerle in elenco né capire perché un vetro rotto
+        avvisasse anche a casa aperta. Ora sono due azioni, convertite al primo avvio, e questa
+        funzione ha una cosa in meno da sapere.
+
+        Resta la regola che non è un'azione: **non sentire sé stesso**. Mentre un nodo suona, i suoni
+        riconosciuti sono probabilmente i suoi — tranne quelli che non si possono buttare via (vedi
+        `audio.classes.SEMPRE`).
+        """
+        from .audio.classes import SEMPRE  # noqa: PLC0415
+
         kind = ev.label[len("sound:"):]
-        always = kind in (self.config.get("audio.always_notify") or [])
-        if self.actions and self.actions.recently_active() and not always:
+        if self.actions and self.actions.recently_active() and kind not in SEMPRE:
             # sirena e dissuasori fanno rumore (spari, gracchi, allarmi): il sistema non deve "sentire sé stesso"
             log.info("Suono %s ignorato: un nodo sta suonando", kind)
             return
-        if kind in (self.config.get("audio.watch") or []) or always:
-            # Il silenzio lo guarda `avvisa`, che è l'unico posto che sa cosa vuol dire avvisare: qui
-            # si decide **se questo suono interessa**, e sono due domande diverse.
-            self.avvisa(ev, anche_in_pausa=always)
         if self.actions:
             try:
                 # Una chiamata sola: dal 23/10 il motore ha una strada sola, e dentro decide chi

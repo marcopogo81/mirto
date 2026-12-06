@@ -3761,3 +3761,34 @@ class QuestoComputerSaAvvisareTest(unittest.TestCase):
                             passi=[{"comando": "avvisa", "dispositivo": "computer:questo", "durata": 1},
                                    {"comando": "sirena", "dispositivo": "nodo:ingresso", "durata": 30}])
         self.assertEqual(tipologia_di(misto), "antifurto")
+
+    def test_an_alert_does_not_make_mirto_think_it_heard_itself(self):
+        """Un difetto vero, trovato da una prova che c'era già quando gli avvisi sono diventati azioni.
+
+        `recently_active()` risponde a «un nodo sta suonando?», e serve a non sentire sé stessi:
+        mentre una sirena urla, i suoni riconosciuti sono probabilmente suoi. Contava **tutte** le
+        azioni in corso, e un avviso è in corso anche lui — così un allarme fumo riconosciuto mandava
+        il suo avviso, e il vetro rotto subito dopo veniva scartato come rumore nostro. Un suono che
+        nessuno ha sentito, buttato via per colpa di un messaggio su un telefono.
+        """
+        self.accendi(self.azione())
+        self.engine.on_detection(self.ev)
+        # Si aspetta che l'azione risulti **in corso**, non solo che l'avviso sia partito: fra le due
+        # cose c'è il ritorno di `_esegui_passo`, e guardare troppo presto renderebbe questa prova
+        # verde anche sul difetto — che è esattamente come l'avevo scritta la prima volta.
+        self.assertTrue(wait_until(lambda: "Avvisami" in self.engine._active_until, timeout=10),  # noqa: SLF001
+                        "l'azione non è mai risultata in corso: la prova non direbbe niente")
+        self.assertFalse(self.engine.recently_active(),
+                         "un avviso fa credere a Mirto che una cassa stia suonando")
+
+    def test_but_something_that_sounds_in_the_house_still_counts(self):
+        """La regola di prima resta, e senza questa riga la correzione sopra la cancellerebbe."""
+        from mirto.actions.engine import SOUNDLESS_SECONDS
+
+        rumorosa = self.azione(name="Sirena", action="sirena",
+                               passi=[{"comando": "sirena", "dispositivo": "nodo:ingresso", "durata": 5}])
+        self.accendi(rumorosa)
+        self.engine._active_until["Sirena"] = self.engine.clock() + 1   # noqa: SLF001
+        self.assertTrue(self.engine.recently_active())
+        self.engine._active_until["Sirena"] = self.engine.clock() - SOUNDLESS_SECONDS - 1  # noqa: SLF001
+        self.assertFalse(self.engine.recently_active(), "ha smesso da un pezzo: non è più sua")

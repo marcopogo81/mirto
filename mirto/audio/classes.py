@@ -29,6 +29,21 @@ SOUNDS: dict[str, tuple[str, str, list[str], float, int]] = {
 }
 
 
+# **I suoni troppo importanti per buttarli via.** Due regole diverse leggono questa riga, e la
+# ragione è la stessa per tutt'e due: il costo di perderne uno vero non è paragonabile al costo di un
+# falso allarme.
+#
+# 1. *Non sentire sé stesso.* Mentre un nodo suona — sirena, dissuasore, spari registrati — i suoni
+#    che Mirto riconosce sono probabilmente i suoi, e si scartano. Un allarme antincendio no: se sta
+#    suonando davvero mentre la sirena è accesa, scartarlo vuol dire non dirlo a nessuno.
+# 2. *Scavalcare il silenzio.* Era `audio.always_notify` in configurazione, e aveva questo solo
+#    valore da sempre: una pausa la si chiede dopo un falso allarme, non per smettere di sapere se la
+#    casa brucia. Da qui diventa `anche_in_pausa` sull'azione di avviso.
+#
+# Sta qui, coi suoni, e non in due posti: una lista di suoni è una proprietà dei suoni.
+SEMPRE = ("smoke_alarm",)
+
+
 def sound_key(kind: str) -> str:
     return SOUND_PREFIX + kind
 

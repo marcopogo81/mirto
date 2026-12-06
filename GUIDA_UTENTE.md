@@ -403,26 +403,33 @@ Mirto riconosce i suoni con un modello locale (YAMNet, ~15 MB, scaricato al prim
 3. Il microfono di un **nodo** si accende in **Impostazioni → Nodi → Configurazione → Microfono** con
    **Usa questo microfono**; **Mirto ascolta questo microfono** lo usa per il riconoscimento (vedi
    [12.3](#123-configurare-un-nodo)).
-4. In **Suoni che mandano un avviso** scegli i suoni e premi **Salva**.
+4. **Quali suoni avvisano lo decidono le azioni.** In **Azioni → Libreria azioni** c'è una voce
+   pronta per ogni suono («🪟 Vetro rotto», «🔥 Allarme fumo o antincendio», …): la importi e resta
+   un'azione come tutte le altre — si accende, si spegne, si limita a una fascia oraria e si legge
+   in elenco. Fino alla 0.3.0 erano dieci caselle qui dentro: al primo avvio diventano **due
+   azioni**, «Avvisi dei suoni» e «🔥 Allarme fumo o antincendio», e le caselle non ci sono più.
+5. La **soglia** di un suono si imposta dentro l'azione che lo ascolta, accanto al suono.
 
-| Suono | Esempi | Di serie |
+| Suono | Esempi | Azione pronta in libreria |
 |---|---|---|
-| 🪟 Vetro rotto | Finestra o vetrina in frantumi | Avviso |
-| 🔥 Allarme fumo o antincendio | Rilevatore di fumo | Avviso, **anche a protezione disattivata** |
-| 🚨 Sirena o allarme | Antifurto, allarme dell'auto | Avviso |
-| 😱 Urla | Persone che gridano | Avviso |
-| 😢 Pianto | Pianto di un bambino | — |
-| 💥 Spari o esplosioni | Spari, petardi, scoppi | — |
-| 🐕 Cane che abbaia | Il cane in giardino | — |
-| 🚪 Colpi o porta sbattuta | Bussare, porta sbattuta, campanello | — |
-| 🗣 Voci | Persone che parlano | — |
-| 🐦 Versi di uccelli | Gracchi, tubare dei piccioni | — |
+| 🪟 Vetro rotto | Finestra o vetrina in frantumi | sì, e attiva al primo avvio |
+| 🔥 Allarme fumo o antincendio | Rilevatore di fumo | sì, attiva al primo avvio, **anche se gli avvisi sono in pausa** |
+| 🚨 Sirena o allarme | Antifurto, allarme dell'auto | sì, e attiva al primo avvio |
+| 😱 Urla | Persone che gridano | sì, e attiva al primo avvio |
+| 😢 Pianto | Pianto di un bambino | sì, da importare |
+| 💥 Spari o esplosioni | Spari, petardi, scoppi | sì, da importare |
+| 🐕 Cane che abbaia | Il cane in giardino | sì, da importare |
+| 🚪 Colpi o porta sbattuta | Bussare, porta sbattuta, campanello | sì, da importare |
+| 🗣 Voci | Persone che parlano | sì, da importare |
+| 🐦 Versi di uccelli | Gracchi, tubare dei piccioni | sì, da importare |
 
 L'avviso arriva come quelli delle camere (es. «🪟 Suono: Vetro rotto») con la foto della camera associata.
 Ogni suono ha una pausa di 2 minuti per microfono. Mentre un nodo suona (sirena, dissuasore) e nei 10 secondi
-successivi i suoni vengono ignorati, tranne l'allarme fumo. **Silenzia** e **In pausa** valgono anche per i
-suoni. Per far **reagire** un nodo a un suono (es. vetro rotto → sirena) aggiungi il suono tra gli obiettivi
-di un'azione (vedi [13](#14-azioni)).
+successivi i suoni vengono ignorati, tranne l'allarme fumo — un avviso, che non fa rumore in casa, non conta.
+**Silenzia** e **In pausa** valgono anche per i suoni, tranne che per l'allarme fumo, che li scavalca:
+sulla sua azione c'è scritto «anche se gli avvisi sono in pausa». **Ferma tutto** invece non riguarda gli
+avvisi: ferma quello che fa rumore in casa. Per far **reagire** un nodo a un suono (es. vetro rotto → sirena)
+aggiungi il suono tra gli obiettivi di un'azione (vedi [13](#14-azioni)).
 
 > L'ascolto non viene registrato né inviato: l'audio resta in memoria pochi secondi, il tempo di riconoscere
 > il suono. Fa eccezione la registrazione dell'audio di un nodo, che si attiva esplicitamente (vedi [9](#9-registrazione-e-rivedi)).

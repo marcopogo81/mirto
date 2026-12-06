@@ -960,10 +960,19 @@ class ActionEngine:
             self.core.notifier.notify_text(text)
 
     def recently_active(self, margin: float = SOUNDLESS_SECONDS) -> bool:
-        """Un nodo sta suonando (sirena, dissuasore…) o ha appena smesso: i suoni sentiti ora sono suoi."""
+        """Un nodo sta suonando (sirena, dissuasore…) o ha appena smesso: i suoni sentiti ora sono suoi.
+
+        **Contano solo le azioni che fanno rumore in casa.** Un avviso non ne fa, e contarlo sarebbe
+        un difetto vero: un allarme fumo riconosciuto mandava il suo avviso, l'azione risultava «in
+        corso», e il vetro rotto subito dopo veniva scartato come *rumore nostro* — un suono che
+        nessuno ha sentito, scartato per colpa di un messaggio su un telefono. Lo ha fatto vedere
+        una prova che c'era già, nel momento in cui gli avvisi sono diventati azioni (6/12).
+        """
         now = self.clock()
         with self._lock:
-            return any(until + margin > now for until in self._active_until.values())
+            attive = [n for n, until in self._active_until.items() if until + margin > now]
+            rumorose = {s.name for s in self.specs if s.fa_rumore_in_casa()}
+        return any(n in rumorose for n in attive)
 
     def _schedule(self, delay: float, fn, *args) -> None:
         t = threading.Timer(delay, fn, args=args)

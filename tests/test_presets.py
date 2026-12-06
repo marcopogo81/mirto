@@ -429,5 +429,296 @@ class QuelloCheArrivaDavveroAlNodoTest(unittest.TestCase):
                          "quanto dura un suono lo sa solo il nodo")
 
 
+class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
+    """Marco, 6/12: *«voglio vederle nella libreria azioni»* — le dieci spunte dei suoni.
+
+    La libreria sapeva proporre solo quello che un **nodo** dichiara di saper fare, perché fino a
+    oggi non c'era altro: ascoltare e avvisare lo sa fare anche questo computer, e un avviso non ha
+    bisogno di nessun nodo.
+    """
+
+    def proposte(self, gia=None):
+        from mirto.actions.presets import proposte_del_computer
+
+        return proposte_del_computer(set(), gia)
+
+    def test_one_entry_per_sound_mirto_can_recognise(self):
+        from mirto.audio.classes import SOUNDS
+
+        p = self.proposte()
+        self.assertEqual(len(p), len(SOUNDS), "le voci e i suoni riconoscibili devono coincidere")
+        self.assertEqual(sorted(t for a in p for t in a["targets"]),
+                         sorted("sound:" + k for k in SOUNDS))
+
+    def test_each_entry_is_an_alert_with_no_node(self):
+        from mirto.actions.blocchi import QUESTO_COMPUTER, avvisa_e_basta
+        from mirto.actions.engine import ActionSpec
+        from mirto.actions.presets import tipologia_di
+
+        for a in self.proposte():
+            self.assertEqual(a.get("node", ""), "", f"{a['name']} si è portata dietro un nodo")
+            self.assertTrue(avvisa_e_basta(a), f"{a['name']} non è un avviso")
+            self.assertEqual(tipologia_di(a), "avviso")
+            self.assertEqual(ActionSpec.from_dict(a).dispositivi(), [QUESTO_COMPUTER])
+
+    def test_only_the_smoke_alarm_beats_the_silence(self):
+        """Era l'unico valore di `audio.always_notify`, e la ragione non è cambiata."""
+        scavalcano = {a["name"] for a in self.proposte()
+                      if a["passi"][0].get("anche_in_pausa")}
+        self.assertEqual(len(scavalcano), 1, f"scavalcano il silenzio in {len(scavalcano)}: {scavalcano}")
+        fumo = next(a for a in self.proposte() if a["targets"] == ["sound:smoke_alarm"])
+        self.assertTrue(fumo["passi"][0].get("anche_in_pausa"))
+
+    def test_a_sound_already_watched_is_not_proposed_again(self):
+        """Come «già importata» per le proposte di un nodo: la libreria è una spesa, non un elenco."""
+        p = self.proposte(gia={"glass", "smoke_alarm"})
+        self.assertNotIn("sound:glass", [t for a in p for t in a["targets"]])
+        self.assertIn("sound:alarm", [t for a in p for t in a["targets"]])
+
+    def test_ten_alerts_are_ten_entries_not_one(self):
+        """La chiave dei doppioni non vedeva **cosa sentono**, e nove si sarebbero mangiate a vicenda.
+
+        Hanno comando, tipo, «quando» e suono identici (`avvisa|generic|sempre|`): l'unica cosa che
+        le distingue sono gli obiettivi. Senza, in libreria sarebbe comparsa una voce sola — e con
+        scritto accanto «presente su 10 nodi», che è il sintomo che il 6/12 mattina ha fatto trovare
+        lo stesso difetto sul Natale.
+        """
+        from mirto.actions.blocchi import QUESTO_COMPUTER
+        from mirto.actions.pannello_azioni import libreria_aggregata
+
+        voci = libreria_aggregata({QUESTO_COMPUTER: self.proposte()})
+        self.assertEqual(len(voci), len(self.proposte()))
+        for v in voci:
+            self.assertEqual(v["nodi"], [QUESTO_COMPUTER],
+                             f"«{v['titolo']}» risulta su più dispositivi di quelli che ha")
+
+    def test_the_library_says_where_in_words(self):
+        """«computer:questo» è un identificativo: in un elenco ci va il nome di chi legge."""
+        from mirto.actions.blocchi import QUESTO_COMPUTER
+        from mirto.actions.pannello_azioni import (dove_si_fa, libreria_aggregata,
+                                                   nomi_dispositivi, quante_volte_presente)
+
+        from mirto.i18n import questo_computer
+
+        nomi = nomi_dispositivi([{"id": "ingresso", "name": "Ingresso"}])
+        # Il nome **c'è**, e dentro c'è la parola con cui si chiama il computer di chi legge: senza
+        # questa riga la prova resterebbe verde anche togliendo la voce, perché il ripiego di
+        # `nome_dispositivo` restituisce «questo» — che non ha i due punti e non dice niente.
+        atteso = nomi[QUESTO_COMPUTER]
+        self.assertIn(questo_computer(), atteso)
+        voci = libreria_aggregata({QUESTO_COMPUTER: self.proposte()})
+        for v in voci:
+            self.assertEqual(quante_volte_presente(v, nomi), atteso)
+        self.assertEqual(dove_si_fa(self.proposte()[0], nomi), atteso)
+        # E quello che faceva prima deve continuare a farlo: un nodo si chiama col suo nome.
+        self.assertEqual(dove_si_fa({"name": "X", "action": "sirena", "node": "ingresso",
+                                     "targets": ["person"]}, nomi), "Ingresso")
+
+    def test_an_imported_entry_really_notifies(self):
+        """L'unica prova che conta: la voce della libreria, data al motore, **avvisa**.
+
+        Le altre dicono che il dizionario ha la forma giusta. Questa lo prende e lo fa scattare: senza
+        di lei potrebbero essere tutte d'accordo fra loro e sbagliate insieme — che in questa
+        giornata è già successo una volta, col Natale che in libreria non compariva.
+        """
+        import numpy as np
+
+        from mirto.actions.blocchi import blocchi_di, scatta
+        from mirto.actions.engine import ActionSpec
+        from mirto.events import Event
+
+        vetro = next(a for a in self.proposte() if a["targets"] == ["sound:glass"])
+        ev = Event("mic1", "Microfono", 0.9, np.zeros((4, 4, 3), np.uint8), label="sound:glass")
+        self.assertTrue(scatta(blocchi_di(vetro), ev), "il suono non fa scattare la voce importata")
+        spec = ActionSpec.from_dict(vetro)
+        self.assertEqual([c["comando"] for c in spec.catena()], ["avvisa"])
+        self.assertFalse(spec.fa_rumore_in_casa())
+        altro = Event("mic1", "Microfono", 0.9, np.zeros((4, 4, 3), np.uint8), label="sound:dog")
+        self.assertFalse(scatta(blocchi_di(vetro), altro), "scatta per un suono che non ha chiesto")
+
+    def test_saving_from_the_window_does_not_lose_the_steps(self):
+        """La scorciatoia «un passo solo si scrive come action + duration» perdeva quattro cose.
+
+        Era vera a ottobre, quando un passo portava comando, durata, ripetizioni, pausa e suono.
+        Nel frattempo un passo porta anche il **dispositivo** (23/10), «volte» (23/10), l'**uscita**
+        (24/10) e «anche in pausa» (6/12): salvare dalla finestra li buttava via.
+
+        Il caso peggiore non è l'avviso, è quello che nessuno ha mai provato perché servono due nodi:
+        un'azione dell'ingresso il cui unico pezzo suona in garage tornava indietro senza il garage,
+        e il comando sarebbe andato all'ingresso — la sirena nella stanza sbagliata.
+        """
+        from mirto.actions.pannello_catena import serve_la_catena
+        from mirto.actions.passi import Passo
+
+        self.assertFalse(serve_la_catena([Passo(comando="sirena", durata=30)]),
+                         "un pezzo nudo deve restare «action» + «duration»: niente da convertire")
+        for porta, passo in (("il dispositivo", Passo(comando="sirena", durata=30, dispositivo="nodo:garage")),
+                             ("«volte»", Passo(comando="audio", volte=1)),
+                             ("l'uscita", Passo(comando="audio", uscita="usb:Cassa")),
+                             ("«anche in pausa»", Passo(comando="avvisa", anche_in_pausa=True))):
+            self.assertTrue(serve_la_catena([passo]), f"salvando si perde {porta}")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class LeSpuntePortateNelleAzioniTest(unittest.TestCase):
+    """Le dieci spunte dei suoni diventano azioni, una volta sola, al primo avvio.
+
+    Marco, 6/12: *«per ora lo uso solo io Mirto, quindi possiamo spostare le spunte»*, e — scelte
+    sue, chieste prima di cominciare — **due azioni** invece di dieci, e la conversione **da sé al
+    primo avvio** invece che con un pulsante.
+
+    Quello che una spunta non sapeva fare, e un'azione sì: spegnersi per un'ora, limitarsi a una
+    fascia oraria, dire in elenco cosa fa, e — la cosa che nessuno poteva sapere — far capire perché
+    un vetro rotto avvisa anche a casa aperta.
+    """
+
+    # I valori **veri** di serie: l'allarme fumo sta in tutt'e due le liste, e quella sovrapposizione
+    # è il caso che conta. Con `watch` senza il fumo la prova resterebbe verde anche se le due azioni
+    # se lo spartissero male — e nel vero vorrebbe dire due avvisi per un incendio.
+    def config(self, watch=("glass", "smoke_alarm", "alarm", "scream"), always=("smoke_alarm",),
+               azioni=()):
+        import tempfile
+        from pathlib import Path
+
+        from mirto.config import Config
+
+        d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(d.cleanup)
+        c = Config(Path(d.name) / "config.yaml")
+        c.set("audio", {**(c.get("audio") or {}), "watch": list(watch), "always_notify": list(always)})
+        c.set("actions.items", list(azioni))
+        return c
+
+    def converti(self, c):
+        from mirto.actions.presets import porta_le_spunte_nelle_azioni
+
+        return porta_le_spunte_nelle_azioni(c)
+
+    def test_two_actions_one_for_the_sounds_and_one_for_the_smoke_alarm(self):
+        c = self.config()
+        nati = self.converti(c)
+        self.assertEqual(len(nati), 2, f"non sono due: {nati}")
+        azioni = c.get("actions.items")
+        self.assertEqual([a["targets"] for a in azioni],
+                         [["sound:glass", "sound:alarm", "sound:scream"], ["sound:smoke_alarm"]])
+        # **Nessun suono in due azioni.** L'allarme fumo sta in tutt'e due le liste di partenza, e
+        # spartirle male vorrebbe dire due avvisi per un incendio: quello che scavalca il silenzio
+        # esce da quella normale, non si aggiunge.
+        tutti = [t for a in azioni for t in a["targets"]]
+        self.assertEqual(len(tutti), len(set(tutti)), f"un suono avvisa due volte: {tutti}")
+        self.assertTrue(azioni[1]["passi"][0]["anche_in_pausa"],
+                        "l'allarme fumo deve continuare a scavalcare il silenzio")
+        self.assertNotIn("anche_in_pausa", azioni[0]["passi"][0],
+                         "gli altri suoni non scavalcano niente, come prima")
+
+    def test_the_old_keys_are_gone_for_good(self):
+        """La parte che rende questa una conversione e non una lettura.
+
+        Lasciarle scritte vorrebbe dire due posti che dicono la stessa cosa, e quelli non si
+        accordano mai: è la terza volta in due mesi (la memoria della domotica a novembre, il
+        microfono del Mac stamattina).
+        """
+        c = self.config()
+        self.converti(c)
+        self.assertIsNone(c.get("audio.watch"))
+        self.assertIsNone(c.get("audio.always_notify"))
+
+    def test_it_runs_once_and_then_never_again(self):
+        """Al secondo avvio non deve creare un secondo giro di azioni."""
+        c = self.config()
+        self.converti(c)
+        quante = len(c.get("actions.items"))
+        self.assertEqual(self.converti(c), [], "la conversione è ripartita")
+        self.assertEqual(len(c.get("actions.items")), quante)
+
+    def test_what_it_makes_really_fires(self):
+        """La prova che conta: l'azione convertita, data al motore, scatta sul suono giusto."""
+        import numpy as np
+
+        from mirto.actions.blocchi import blocchi_di, scatta
+        from mirto.actions.engine import ActionSpec
+        from mirto.events import Event
+
+        c = self.config()
+        self.converti(c)
+        suoni = ActionSpec.from_dict(c.get("actions.items")[0])
+        self.assertEqual(suoni.quando, "sempre",
+                         "un vetro rotto avvisava anche a casa aperta, e deve continuare a farlo")
+        for cosa, atteso in (("glass", True), ("alarm", True), ("scream", True), ("dog", False),
+                             ("smoke_alarm", False)):
+            ev = Event("mic1", "Mic", 0.9, np.zeros((4, 4, 3), np.uint8), label=f"sound:{cosa}")
+            self.assertEqual(scatta(blocchi_di(c.get("actions.items")[0]), ev), atteso,
+                             f"sound:{cosa}: scatta={not atteso} invece di {atteso}")
+
+    def test_the_recogniser_now_listens_because_of_the_actions(self):
+        """`watched()` leggeva **due** fonti, e ognuna poteva mentire da sola.
+
+        Un suono spuntato e senza azione faceva calcolare un punteggio che nessuno guardava; un
+        suono chiesto da un'azione e non spuntato non veniva calcolato affatto — cioè quell'azione
+        non scattava mai, senza un errore da nessuna parte. Da qui la fonte è una.
+        """
+        from mirto.audio.monitor import AudioMonitor
+
+        c = self.config()
+        self.converti(c)
+        mon = AudioMonitor.__new__(AudioMonitor)
+        mon.config = c
+        self.assertEqual(mon.watched(), {"glass", "alarm", "scream", "smoke_alarm"})
+        # Spenta è spenta: ascoltare un suono in più costa a ogni finestra di audio.
+        azioni = c.get("actions.items")
+        azioni[0]["enabled"] = False
+        c.set("actions.items", azioni)
+        self.assertEqual(mon.watched(), {"smoke_alarm"})
+
+    def test_nothing_is_lost_when_a_sound_disappears_from_the_model(self):
+        """Una chiave che il modello non riconosce più non diventa un'azione che non scatterà mai."""
+        c = self.config(watch=("glass", "suono_inventato"), always=())  # noqa: E501
+        self.converti(c)
+        self.assertEqual([a["targets"] for a in c.get("actions.items")], [["sound:glass"]])
+
+    def test_with_nothing_ticked_nothing_is_created(self):
+        c = self.config(watch=(), always=())
+        self.assertEqual(self.converti(c), [])
+        self.assertEqual(c.get("actions.items"), [])
+        self.assertIsNone(c.get("audio.watch"), "le chiavi vanno via comunque: erano vuote, non assenti")
+
+    def test_a_name_already_taken_does_not_overwrite_anything(self):
+        c = self.config(azioni=[{"name": "Avvisi dei suoni", "node": "n", "action": "sirena",
+                                 "kind": "siren"}])
+        nati = self.converti(c)
+        self.assertNotIn("Avvisi dei suoni", nati, "ha riusato un nome che c'era già")
+        self.assertEqual(len({a["name"] for a in c.get("actions.items")}), 3)
+
+    def test_only_the_conversion_reads_the_old_keys(self):
+        """Il guardiano: quelle due chiavi restano in `DEFAULTS` come **seme**, e nessun altro le legge.
+
+        È la forma del difetto di stamattina scritta al contrario: lì due posti scrivevano la stessa
+        chiave, qui il rischio è che qualcuno ricominci a leggerla — e una chiave letta da due parti,
+        di cui una la cancella, è un comportamento che cambia al riavvio.
+        """
+        import ast
+        from pathlib import Path
+
+        radice = Path(__file__).resolve().parents[1] / "mirto"
+        colpevoli, trovata = [], False
+        for f in sorted(radice.rglob("*.py")):
+            albero = ast.parse(f.read_text(encoding="utf-8"))
+            dentro = {n.name for n in ast.walk(albero) if isinstance(n, ast.FunctionDef)
+                      for s in ast.walk(n) if isinstance(s, ast.Constant)
+                      and s.value in ("audio.watch", "audio.always_notify")}
+            for nome in dentro:
+                if nome == "porta_le_spunte_nelle_azioni":
+                    trovata = True
+                else:
+                    colpevoli.append(f"{f.relative_to(radice).as_posix()}::{nome}")
+        # Prima di tutto: il guardiano **vede** qualcosa. Un `ast` che non trova niente passa
+        # sempre, ed è il modo più silenzioso di avere una prova che non prova niente.
+        self.assertTrue(trovata, "il guardiano è cieco: non trova nemmeno la conversione")
+        self.assertEqual(colpevoli, [], "qualcuno è tornato a leggere le spunte vecchie")
+
+
 if __name__ == "__main__":
     unittest.main()

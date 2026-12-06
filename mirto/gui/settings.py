@@ -706,23 +706,33 @@ class SettingsDialog(QDialog):
         return w
 
     def _ai_audio(self) -> QWidget:
-        """Microfoni da ascoltare e suoni che fanno partire un avviso, col modello che li giudica.
+        """L'orecchio del programma: cos'è, dove stanno le sue manopole, e cosa non fa.
 
         La libreria dei suoni del **nodo** non sta più qui (25/10): quelli non sono cose che Mirto
         riconosce, sono cose che un nodo suona, e appartengono al nodo. Stanno in Nodi → Suoni, una
         per nodo — e così sparisce da sé il titolo «I suoni del nodo» su una casa con cinque nodi.
-        """
-        from ..audio.classes import SOUNDS  # noqa: PLC0415
 
+        **Dal 6/12 questa pagina non ha più manopole**, e lo scrivo invece di nasconderlo: le dieci
+        spunte sono diventate azioni, l'interruttore del microfono sta nella home e quello di un nodo
+        nel suo box. Quello che resta è una pagina che spiega — e secondo il criterio di stamattina
+        (*una prova sta dove sta la manopola che fa girare*) una pagina senza manopole è un
+        candidato a sparire. Resta per una ragione sola, scritta nel piano: è qui che va il **banco**
+        della tappa 2 — la confidenza dal vivo di ogni suono con la sua soglia accanto. Se quel banco
+        non si farà, questa pagina va chiusa e le sue due frasi utili vanno accanto ai microfoni.
+        """
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(help_box([
             _("Il microfono di questo computer si accende <b>nella home</b>, in «Camere e microfoni», insieme alle camere: l'hardware di questo computer sta tutto in un posto solo."),
             _("Il microfono di un nodo si accende e si ascolta da <b>Nodi → Configurazione → "
               "Microfono</b>."),
-            _("Scegli quali suoni mandano un <b>avviso</b>: arriva la foto della camera vicina al microfono."),
+            _("Quali suoni mandano un <b>avviso</b> lo decidono le <b>azioni</b>: ognuna si accende, si "
+              "spegne e si limita per conto suo. In <b>Azioni → Libreria</b> ce n'è una pronta per ogni "
+              "suono."),
             _("Per far <b>reagire</b> un nodo a un suono (es. vetro rotto → sirena) aggiungilo tra gli obiettivi "
               "dell'azione in <b>Azioni</b>."),
+            _("La <b>soglia</b> di un suono — quanto il modello deve essere sicuro prima di dire «è "
+              "quello» — si imposta dentro l'azione che lo ascolta, accanto al suono."),
         ], _('8.2 Microfoni: i suoni'), self))
         # Qui c'era «Foto dalla camera», e non c'e' piu'. Era una tendina **globale** che elencava
         # tutte le camere, comprese quelle dei nodi — che stanno in un'altra stanza per definizione —
@@ -731,23 +741,14 @@ class SettingsDialog(QDialog):
         # microfono sta in una stanza, e la stanza non cambia da un'azione all'altra. Il microfono
         # di un nodo non la chiede nemmeno — fotografa la camera del suo nodo — ed e' la prova che
         # quella domanda non e' del programma ma del **dispositivo**.
-        title = QLabel(_("Suoni che mandano un avviso"))
-        title.setStyleSheet("font-weight:700; margin-top:8px;")
-        lay.addWidget(title)
-        watched = set(self.cfg.get("audio.watch") or [])
-        always = set(self.cfg.get("audio.always_notify") or [])
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        self.sound_boxes: dict[str, QCheckBox] = {}
-        for i, (kind, (name, emoji, _classes, _thr, _frames)) in enumerate(SOUNDS.items()):
-            cb = QCheckBox(f"{emoji} {_(name)}")
-            cb.setChecked(kind in watched)
-            self.sound_boxes[kind] = cb
-            grid.addWidget(cb, i // 2, i % 2)
-        lay.addLayout(grid)
-        self.smoke_always = QCheckBox(_("Allarme fumo: avvisa anche con la protezione disattivata"))
-        self.smoke_always.setChecked("smoke_alarm" in always)
-        lay.addWidget(self.smoke_always)
+        # **Qui c'erano le dieci spunte dei suoni, e la casella dell'allarme fumo.** Non sono state
+        # spostate: sono diventate **azioni**, convertite al primo avvio
+        # (`porta_le_spunte_nelle_azioni`). Una spunta non si poteva spegnere per un'ora, limitare a
+        # una fascia oraria, né leggere in elenco; e l'avviso che mandava partiva da una strada sua,
+        # parallela alle azioni, che nessuno vedeva. Marco, 6/12: *«per ora lo uso solo io Mirto,
+        # quindi possiamo spostare le spunte»*, e *«voglio vederle nella libreria azioni»*.
+        #
+        # Quello che resta in questa scheda è **AI**: il modello che ascolta e le sue soglie.
         # «non viene registrato» era vero per tutto il programma fino al 26/10. Oggi lo e' ancora
         # **qui**: questo e' l'ascolto per riconoscere i suoni, e quell'audio resta in memoria pochi
         # secondi. Dirlo al presente senza distinguere, adesso che un nodo puo' registrarlo, vorrebbe
@@ -1968,6 +1969,17 @@ class SettingsDialog(QDialog):
             taken = {a.get("name") for a in self._actions}
             per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken)
                              if (a.get("action"), str(a.get("quando") or "")) not in gia]
+        # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
+        # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
+        # sapeva proporre solo quello che un nodo dichiara di saper fare, perché non c'era altro.
+        from ..actions.blocchi import PREFISSO_SUONO, QUESTO_COMPUTER, avvisa_e_basta  # noqa: PLC0415
+        from ..actions.presets import proposte_del_computer  # noqa: PLC0415
+
+        gia_sentiti = {str(t)[len(PREFISSO_SUONO):] for a in self._actions if avvisa_e_basta(a)
+                       for t in (a.get("targets") or []) if str(t).startswith(PREFISSO_SUONO)}
+        del_computer = proposte_del_computer({a.get("name") for a in self._actions}, gia_sentiti)
+        if del_computer:
+            per_nodo[QUESTO_COMPUTER] = del_computer
         voci = libreria_aggregata(per_nodo)
         if not voci:
             self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.')
@@ -2906,17 +2918,19 @@ class SettingsDialog(QDialog):
         c.set("detection.watch", watch)
         c.set("detection.object_threshold", round(self.o_thr.value(), 2))
         c.set("detection.bird_species", self.bird_species.isChecked())
-        always = [k for k in (c.get("audio.always_notify") or []) if k != "smoke_alarm"]
-        if self.smoke_always.isChecked():
-            always.append("smoke_alarm")
-        # `audio.mac_mic` e `audio.mac_camera` **non si toccano qui**: li possiede la scheda
-        # «Camere e microfoni» della home, dove sta l'hardware di questo computer. Scriverli anche
-        # di qua vorrebbe dire riportarli al valore che il campo aveva all'apertura della finestra:
-        # acceso il microfono dalla home, un Salva qui lo spegneva senza dire niente. Due posti che
-        # scrivono la stessa chiave non si accordano mai.
-        c.set("audio", {**(c.get("audio") or {}),
-                        "watch": [k for k, cb in self.sound_boxes.items() if cb.isChecked()],
-                        "always_notify": always})
+        # **Questa finestra non scrive più niente dentro `audio`**, e le tre chiavi che toccava hanno
+        # tre storie diverse che finiscono allo stesso modo:
+        #
+        # * `mac_mic` e `mac_camera` le possiede la scheda «Camere e microfoni» della home, dove sta
+        #   l'hardware di questo computer. Scriverle anche di qua voleva dire riportarle al valore
+        #   che il campo aveva **all'apertura** della finestra: acceso il microfono dalla home, un
+        #   Salva qui lo spegneva senza dire niente (6/12, mattina).
+        # * `watch` e `always_notify` non esistono più: i suoni che avvisano sono azioni, e la
+        #   conversione al primo avvio le ha già cancellate dal file. Riscriverle qui vorrebbe dire
+        #   farle tornare, e la conversione — che si accorge di loro per decidere se c'è da fare —
+        #   ripartirebbe al riavvio dopo, creando le azioni una seconda volta.
+        #
+        # Due posti che scrivono la stessa cosa non si accordano mai. Lo guarda un guardiano `ast`.
         folder = self.rec_folder.text().strip()
         if folder:
             from pathlib import Path  # noqa: PLC0415
@@ -3853,7 +3867,14 @@ class ActionDialog(QDialog):
             # Una catena di un passo solo non si scrive: resta «action» + «duration», come e' sempre
             # stata. Cosi' una configurazione che non usa le catene non cambia di una riga, e un
             # giorno in cui si torna indietro non c'e' niente da convertire.
-            if len(passi) > 1 or any(p.ripeti > 1 or p.pausa or p.suono for p in passi):
+            #
+            # **Quando** basta quella scorciatoia lo dice `serve_la_catena`, non questa riga: la
+            # condizione scritta qui guardava tre cose (ripeti, pausa, suono) e nel frattempo un
+            # passo ne porta altre quattro — il dispositivo, «volte», l'uscita, «anche in pausa» —
+            # che quella scorciatoia **perde**. Vedi là per cosa si perdeva.
+            from ..actions.pannello_catena import serve_la_catena  # noqa: PLC0415
+
+            if serve_la_catena(passi):
                 a["passi"] = self.catena.passi_salvabili()
                 if self.catena.ripeti_tutto.value() > 1:
                     a["ripeti_tutto"] = self.catena.ripeti_tutto.value()
@@ -3918,8 +3939,12 @@ class LibreriaDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(10)
-        testa = QLabel(_('Azioni già pronte sui tuoi nodi. Scegli quelle che vuoi e importale: '
-                         'restano modificabili come tutte le altre.'))
+        # «sui tuoi nodi» fino al 6/12, e da stasera non è più vero: gli avvisi dei suoni non hanno
+        # nodo, li manda questo computer. Una riga di aiuto che nomina solo i nodi fa cercare sui
+        # nodi la ragione per cui una voce non si capisce.
+        testa = QLabel(_('Azioni già pronte: sui tuoi nodi, e su questo computer per gli avvisi. '
+                         'Scegli quelle che vuoi e importale: restano modificabili come tutte le '
+                         'altre.'))
         testa.setWordWrap(True)
         testa.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px;")
         lay.addWidget(testa)

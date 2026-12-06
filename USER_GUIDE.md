@@ -399,26 +399,33 @@ Mirto recognises sounds with a local model (YAMNet, ~15 MB, downloaded on first 
 3. A **node**'s microphone is turned on in **Settings → Nodes → Configuration → Microphone** with **Use
    this microphone**; **Mirto listens to this microphone** uses it for recognition (see
    [12.3](#123-configuring-a-node)).
-4. In **Sounds that send an alert** choose the sounds and press **Save**.
+4. **Which sounds send an alert is up to the actions.** In **Actions → Action library** there is a
+   ready-made entry for every sound ("🪟 Glass breaking", "🔥 Smoke or fire alarm", …): import it and
+   it becomes an action like any other — switched on, switched off, limited to a time window, and
+   readable in the list. Up to 0.3.0 these were ten checkboxes in this tab: on first start they
+   become **two actions**, "Sound alerts" and "🔥 Smoke or fire alarm", and the checkboxes are gone.
+5. A sound's **threshold** is set inside the action that listens for it, next to the sound.
 
-| Sound | Examples | Default |
+| Sound | Examples | Ready-made entry in the library |
 |---|---|---|
-| 🪟 Glass breaking | Window or shop window shattering | Alert |
-| 🔥 Smoke or fire alarm | Smoke detector | Alert, **even with protection off** |
-| 🚨 Siren or alarm | Burglar alarm, car alarm | Alert |
-| 😱 Screaming | People shouting | Alert |
-| 😢 Crying | A baby crying | — |
-| 💥 Gunshots or explosions | Shots, firecrackers, bangs | — |
-| 🐕 Dog barking | The dog in the garden | — |
-| 🚪 Knocking or door slam | Knocking, a slammed door, the doorbell | — |
-| 🗣 Voices | People talking | — |
-| 🐦 Bird calls | Cawing, pigeons cooing | — |
+| 🪟 Glass breaking | Window or shop window shattering | yes, and on from first start |
+| 🔥 Smoke or fire alarm | Smoke detector | yes, on from first start, **even while alerts are paused** |
+| 🚨 Siren or alarm | Burglar alarm, car alarm | yes, and on from first start |
+| 😱 Screaming | People shouting | yes, and on from first start |
+| 😢 Crying | A baby crying | yes, to import |
+| 💥 Gunshots or explosions | Shots, firecrackers, bangs | yes, to import |
+| 🐕 Dog barking | The dog in the garden | yes, to import |
+| 🚪 Knocking or door slam | Knocking, a slammed door, the doorbell | yes, to import |
+| 🗣 Voices | People talking | yes, to import |
+| 🐦 Bird calls | Cawing, pigeons cooing | yes, to import |
 
 The alert arrives like the camera alerts (e.g. "🪟 Sound: Glass breaking") with the photo of the associated
 camera. Each sound has a 2-minute pause per microphone. While a node is playing (siren, deterrent) and for the
-10 seconds after, sounds are ignored, except the smoke alarm. **Mute** and **Paused** also apply to sounds. To make
-a node **react** to a sound (e.g. glass breaking → siren) add the sound to the targets of an action (see
-[13](#14-actions)).
+10 seconds after, sounds are ignored, except the smoke alarm — an alert, which makes no noise in the house,
+does not count. **Mute** and **Paused** also apply to sounds, except the smoke alarm, which overrides them: its
+action says "even while alerts are paused". **Stop everything**, on the other hand, does not apply to alerts:
+it stops what makes noise in the house. To make a node **react** to a sound (e.g. glass breaking → siren) add
+the sound to the targets of an action (see [13](#14-actions)).
 
 > Listening is neither recorded nor sent: the audio stays in memory for a few seconds, just long enough to
 > recognise the sound. The exception is recording a node's audio, which must be turned on explicitly (see

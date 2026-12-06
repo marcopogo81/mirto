@@ -67,8 +67,14 @@ DEFAULTS: dict[str, Any] = {
         "mac_mic": False,              # microfono del computer: si accende nella home, «Camere e microfoni»
         "node_mics": True,             # ascolta i microfoni dei nodi che ne hanno uno
         "mac_camera": "",              # camera da fotografare quando il Mac sente qualcosa (vuoto = la prima)
-        "watch": ["glass", "smoke_alarm", "alarm", "scream"],  # suoni che mandano un avviso
-        "always_notify": ["smoke_alarm"],  # avvisa anche a protezione disattivata (sicurezza)
+        # **Queste due chiavi non le legge più niente**, tranne la conversione che le trasforma in
+        # azioni al primo avvio (`porta_le_spunte_nelle_azioni`): sono il **seme** degli avvisi di
+        # serie, non una configurazione viva. Finché stanno qui, un'installazione nuova prende la
+        # stessa strada di una vecchia invece di avere un caso a parte; dopo la conversione
+        # scompaiono dal file, e chi cancella quelle azioni non se le ritrova il giorno dopo.
+        # Un guardiano tiene che a leggerle sia quella funzione e nessun altro.
+        "watch": ["glass", "smoke_alarm", "alarm", "scream"],  # seme: suoni che mandano un avviso
+        "always_notify": ["smoke_alarm"],  # seme: avvisa anche se gli avvisi sono in pausa
         "thresholds": {},              # soglie per tipo di suono, es. {"dog": 0.5}
         "cooldown_seconds": 120,       # pausa tra due avvisi dello stesso suono dalla stessa sorgente
     },
@@ -354,3 +360,28 @@ class Config:
             for part in parts[:-1]:
                 node = node.setdefault(part, {})
             node[parts[-1]] = copy.deepcopy(value)
+
+    def dimentica(self, dotted: str) -> bool:
+        """Toglie una chiave, se c'è. ``True`` se c'era davvero.
+
+        Serve alle conversioni, ed è l'unico modo onesto di finirne una: una chiave che non si legge
+        più ma resta scritta nel file è una seconda verità che aspetta qualcuno che la rilegga —
+        e nel frattempo chi apre il file non sa quale delle due vale. Scriverci ``None`` o una lista
+        vuota non è la stessa cosa: quello è un valore, e un valore si può leggere.
+
+        Nota: le chiavi di ``DEFAULTS`` tornano al prossimo avvio, perché i valori di serie si
+        fondono col file a ogni lettura. Quindi una conversione che usa questa funzione deve anche
+        togliere la chiave da ``DEFAULTS`` **oppure** — come fa quella delle spunte dei suoni —
+        lasciarla là di proposito e trattarla come un seme.
+        """
+        with self._lock:
+            parts = dotted.split(".")
+            node: Any = self.data
+            for part in parts[:-1]:
+                if not isinstance(node, dict) or part not in node:
+                    return False
+                node = node[part]
+            if not isinstance(node, dict) or parts[-1] not in node:
+                return False
+            del node[parts[-1]]
+            return True

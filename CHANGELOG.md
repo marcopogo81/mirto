@@ -78,6 +78,73 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   there is only one page. Every sentence in the program that pointed at the old address was redirected, in
   both guides too: a line that sends you to a knob that is not there is worse than no line at all.
 
+### This computer can send an alert
+
+The groundwork for moving the ten sound checkboxes out of *AI → Microphones* and into the actions,
+where they belong. Nothing changes behaviour yet.
+
+- **An action could not simply send an alert.** The engine wants a command and a device that carries
+  it out, and the sound alerts travelled a road of their own, parallel to the actions. Now `alert` is
+  a command like «siren», and the device that carries it out is *this computer* — the same shape a
+  step on a smart bulb has had since 15 November, which goes to the broker rather than to a node. No
+  new kind of block, deliberately: the chain that runs is read from the *steps*, so a block would
+  have needed a step underneath it anyway, and two ways of saying the same thing never agree.
+- **One place knows how to alert.** That code moved out of the sound handler into a function both
+  callers use — not a copy that resembles it. The alert silence is checked there, because that is the
+  only place that knows what alerting means; the caller only decides whether the thing is of
+  interest.
+- **«Even while alerts are paused» is now written on the step.** It used to be a configuration key
+  with one value in it since forever — the smoke alarm — and the reason has not changed: you ask for
+  a pause after a false alarm, not to stop finding out whether the house is on fire. Now you can read
+  it in the action.
+- **An action with no node was being thrown away.** Actions were kept only if their `node` field was
+  among the known nodes — the last line that still believed an action belongs to a node. It never
+  showed, because an action without a node could not be written. The rule is now: every node an
+  action *names* must exist; one that names none is fine.
+- **«Stop everything» would have silenced the alerts too**, for an hour, which today it does not do.
+  That is a behaviour change nobody asked for, hidden inside a tidy-up. The distinction is now
+  written down and tested: *Stop everything* stops what makes noise **in the house**, and a message
+  on your phone makes none.
+- **An alert read like a doorbell.** The row in the list said three false things about it: «Output or
+  node sound» (it has no node), «60 s» (a message has no duration) and «also for: Broken glass» —
+  which is not an «also», it is the only thing it exists for. There are now five kinds of action, with
+  **📣 Alert** among them: «🔔 Doorbell and alerts» held two different things together because one of
+  them could not yet be written. A doorbell rings **in the house**.
+- The band above *Actions* built its labels with a hardcoded four, so the fifth kind would have been
+  dropped by a `zip` **in silence**. How many there are is now read from the list.
+- **The library proposes them.** It could only ever offer what a node declares it can do, because
+  there was nothing else; listening and alerting is something this computer can do too. One entry per
+  recognisable sound, belonging to no node, and a sound that already has an alert is not offered
+  again.
+- Saving an action from the window **lost four things** a step has gained since October: its device,
+  «times» (exact repeats of a sound), its output, and «even while paused». The worst case is not the
+  alert: an action of the entrance whose single step sounds in the garage came back without the
+  garage, and the command would have gone to the entrance — the siren in the wrong room. Nobody had
+  seen it because reproducing it takes two nodes.
+
+### The sound checkboxes are actions now
+
+Ten checkboxes in *AI → Microphones* used to decide which sounds send an alert, and the alert left by
+a road of its own, parallel to the actions. You could not switch one off for an hour, limit it to a
+time window, read it in the list, or find out why a broken glass alerts with the house unarmed. On
+first start they become **two actions** — one for the ordinary sounds, one for the smoke alarm, which
+is the only one that overrides the alert silence — and the old keys are deleted. Running it once and
+deleting them is the whole point: two places that say the same thing never agree, and that is the
+third time in two months.
+
+- **The recogniser now listens for one reason.** It used to read the checkboxes *and* the actions,
+  and each could lie on its own: a sound ticked with no action had its score computed for nobody,
+  and a sound an action was waiting for but nobody had ticked was not computed at all — so that
+  action never fired, with no error anywhere.
+- **An alert no longer makes Mirto think it heard itself.** While a node is playing, recognised
+  sounds are probably its own, so they are discarded; that check counted *every* running action, and
+  an alert is a running action too. A recognised smoke alarm sent its alert, and the broken glass
+  right after was thrown away as our own noise — a sound nobody heard, discarded because of a
+  message on a phone. A test that already existed turned red the moment alerts became actions.
+- *AI → Microphones* keeps no knob at all: the thresholds live on the action that listens for each
+  sound. What is left is a page that explains, and the comment in the code says so, along with the
+  one reason it is still there.
+
 ### Christmas is coming
 
 - A new node sound, **natale**: the first phrase of *Jingle Bells* on a glockenspiel in G major, with a

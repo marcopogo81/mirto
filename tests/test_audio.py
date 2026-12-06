@@ -78,8 +78,16 @@ class ClassifierTest(unittest.TestCase):
 
 class MonitorTest(unittest.TestCase):
     def setUp(self):
+        from mirto.actions.presets import porta_le_spunte_nelle_azioni
+
         self.tmp = tempfile.TemporaryDirectory()
         self.cfg = Config(Path(self.tmp.name) / "c.yaml")
+        # **La configurazione di un'installazione vera.** Fino al 6/12 il riconoscitore ascoltava i
+        # suoni di `audio.watch`, che stavano fra i valori di serie: queste prove li trovavano lì
+        # senza chiederli. Ora i suoni che avvisano sono **azioni**, e quelle di serie nascono dalla
+        # stessa conversione che gira al primo avvio — quindi si chiama lei, invece di scrivere a
+        # mano azioni che somigliano a quelle vere.
+        porta_le_spunte_nelle_azioni(self.cfg)
         self.sess = FakeSession()
         self.events = []
         self.now = [1000.0]
@@ -145,7 +153,7 @@ class MonitorTest(unittest.TestCase):
         self.sess.next[NAMES.index("Bark")] = 0.9
         for _ in range(3):
             self.mon.analyze(self.src, self.window(), self.hist)
-        self.assertEqual(self.events, [], "il cane non è tra i suoni sorvegliati")
+        self.assertEqual(self.events, [], "nessuna azione ascolta il cane: non si calcola nemmeno")
         self.cfg.set("actions.items", [{"name": "D", "node": "n", "action": "dissuasore", "kind": "deterrent",
                                         "targets": ["sound:dog"]}])
         self.assertIn("dog", self.mon.watched())
@@ -165,11 +173,10 @@ class MonitorTest(unittest.TestCase):
         lascia tracce. Si vede solo chiedendo al riconoscitore cosa sta ascoltando — cioe' quello che
         fa questa prova.
         """
-        # **Si spengono prima le spunte globali.** «glass» e' fra i suoni sorvegliati di serie,
-        # quindi senza questo la prova sarebbe verde anche sul codice rotto: la trovavo nell'elenco
-        # per un motivo che non c'entra niente con quello che sto provando.
-        self.cfg.set("audio.watch", [])
-        self.cfg.set("audio.always_notify", [])
+        # **Si isola.** «glass» ha un'azione di avviso di serie, quindi senza riscrivere l'elenco
+        # la prova sarebbe verde anche sul codice rotto: lo trovavo fra i suoni ascoltati per un
+        # motivo che non c'entra niente con quello che sto provando. Scrivere `actions.items`
+        # sostituisce tutto, e qui dentro resta solo l'azione coi blocchi.
         self.cfg.set("actions.items", [{
             "name": "Vetro", "node": "n", "action": "dissuasore", "kind": "generic",
             "blocchi": [{"tipo": "microfono", "soggetti": ["sound:glass"]},
@@ -179,8 +186,6 @@ class MonitorTest(unittest.TestCase):
 
     def test_a_switched_off_action_is_not_listened_to(self):
         """Vale per i blocchi come per gli obiettivi: spenta e' spenta, e ascoltare costa."""
-        self.cfg.set("audio.watch", [])
-        self.cfg.set("audio.always_notify", [])
         self.cfg.set("actions.items", [{
             "name": "Vetro", "node": "n", "action": "dissuasore", "kind": "generic", "enabled": False,
             "blocchi": [{"tipo": "microfono", "soggetti": ["sound:glass"]}]}])
@@ -260,6 +265,16 @@ class FakeNotifier:
 
 class CoreSoundTest(unittest.TestCase):
     def test_handle_sound_event(self):
+        """Dal 6/12 questa prova passa **dalle azioni**: l'avviso non ha più una strada sua.
+
+        Le due azioni scritte qui sotto sono quelle del nodo; quelle di avviso le aggiunge la
+        conversione, dentro `MirtoCore`, perché le chiavi di serie ci sono ancora. Quindi questa è
+        anche la prova che la conversione gira all'avvio e che quello che crea funziona davvero.
+
+        È lei che ha fatto vedere il difetto di `recently_active`: un allarme fumo mandava l'avviso,
+        l'azione risultava «in corso», e il vetro rotto subito dopo veniva scartato come rumore
+        nostro. Una prova che c'era già, diventata rossa nel momento giusto.
+        """
         from mirto.core import MirtoCore
         from mirto.events import Event
 
@@ -333,16 +348,31 @@ if __name__ == "__main__":
 
 
 class ReviewFixesAudioTest(unittest.TestCase):
-    def test_always_notify_is_listened_even_if_not_watched(self):
+    def test_the_smoke_alarm_is_listened_to_because_it_has_an_action(self):
+        """Prima era una riga a parte: `watched()` sommava `audio.watch` e `always_notify`, e
+        l'allarme fumo arrivava dalla seconda anche con la prima vuota.
+
+        Dal 6/12 non ci sono due liste da sommare: c'è un'azione, ed è lei che lo fa ascoltare. La
+        promessa che resta è la stessa — dopo la conversione l'allarme fumo si sente — ma adesso chi
+        la guarda vede **perché**, e può spegnerla.
+        """
+        from mirto.actions.presets import porta_le_spunte_nelle_azioni
+
         with tempfile.TemporaryDirectory() as d:
             cfg = Config(Path(d) / "c.yaml")
-            cfg.set("audio.watch", [])
             mon = AudioMonitor(cfg, lambda: None, lambda e: None)
+            self.assertEqual(mon.watched(), set(), "senza azioni non si ascolta niente")
+            porta_le_spunte_nelle_azioni(cfg)
             self.assertIn("smoke_alarm", mon.watched())
 
     def test_classifier_failure_backs_off(self):
+        from mirto.actions.presets import porta_le_spunte_nelle_azioni
+
         with tempfile.TemporaryDirectory() as d:
             cfg = Config(Path(d) / "c.yaml")
+            # Senza niente da ascoltare `analyze` esce prima di toccare il modello, e questa prova
+            # non proverebbe la rinuncia: proverebbe che non si lavora quando non c'è lavoro.
+            porta_le_spunte_nelle_azioni(cfg)
             calls, now = [], [0.0]
 
             def factory():
@@ -368,7 +398,19 @@ class ReviewFixesAudioTest(unittest.TestCase):
         self.assertTrue(done.wait(2), "il microfono non si blocca su una coda piena")
         self.assertIsInstance(lst, q.Queue)
 
-    def test_sound_ignored_while_node_sounds_and_when_muted(self):
+    def test_a_sound_heard_while_a_node_is_sounding_is_ours(self):
+        """La sola regola che **non** è un'azione, e che resta in `handle_sound_event`.
+
+        Mentre un nodo suona — sirena, dissuasore, spari registrati — i suoni che Mirto riconosce
+        sono probabilmente i suoi, e si scartano: il sistema non deve sentire sé stesso. L'eccezione
+        è l'allarme antincendio, perché se sta suonando davvero mentre la sirena è accesa, scartarlo
+        vuol dire non dirlo a nessuno (`audio.classes.SEMPRE`).
+
+        Prima questa prova guardava gli avvisi che partivano; dal 6/12 l'avviso è un'azione, quindi
+        si guarda **l'unica cosa che questa funzione decide ancora**: se l'evento arriva alle azioni
+        o muore qui. Il silenzio degli avvisi non si prova più da qui perché non è più di qui: lo
+        guarda `core.avvisa`, e ha la sua prova.
+        """
         from mirto.core import MirtoCore
         from mirto.events import Event
 
@@ -377,17 +419,18 @@ class ReviewFixesAudioTest(unittest.TestCase):
             cfg = Config(Path(d) / "c.yaml")
             core = MirtoCore(cfg, mem_secrets(), detector=object(), discover=list)
             core.notifier = FakeNotifier()
+            arrivati = []
             core.actions = types.SimpleNamespace(recently_active=lambda: True, specs=[],
-                                                 confirmation_buttons=lambda e: [], on_detection=lambda e: [])
+                                                 confirmation_buttons=lambda e: [],
+                                                 on_detection=lambda e: arrivati.append(e.label))
             img = np.zeros((4, 4, 3), np.uint8)
             try:
                 core.handle_sound_event(Event("c", "Mac", 0.9, img, label="sound:glass"))
-                self.assertEqual(core.notifier.events, [], "un nodo sta suonando: il suono è suo")
+                self.assertEqual(arrivati, [], "un nodo sta suonando: il suono è suo")
                 core.handle_sound_event(Event("c", "Mac", 0.9, img, label="sound:smoke_alarm"))
-                self.assertEqual(len(core.notifier.events), 1, "l'allarme fumo passa sempre")
+                self.assertEqual(arrivati, ["sound:smoke_alarm"], "l'allarme fumo passa sempre")
                 core.actions.recently_active = lambda: False
-                core.camera_paused["c"] = time.time() + 60
                 core.handle_sound_event(Event("c", "Mac", 0.9, img, label="sound:glass"))
-                self.assertEqual(len(core.notifier.events), 1, "camera silenziata: nessun avviso")
+                self.assertEqual(arrivati, ["sound:smoke_alarm", "sound:glass"])
             finally:
                 core.store.close()

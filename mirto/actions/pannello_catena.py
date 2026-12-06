@@ -649,6 +649,37 @@ def durata_azione_da(passi: list[Passo], scelta: float = 0.0) -> float:
     return max(1.0, float(scelta or 0), piu_lungo)
 
 
+def serve_la_catena(passi: list[Passo]) -> bool:
+    """Questa catena va scritta come ``passi``, o basta «action» + «duration»?
+
+    La scorciatoia esiste da ottobre e vale la pena tenerla: un'azione che fa **una** cosa resta una
+    riga di configurazione come è sempre stata, e il giorno che si torna indietro non c'è niente da
+    convertire. Ma vale solo quando quel passo non porta niente che `action` e `duration` non sappiano
+    dire — e la lista di quelle cose è cresciuta senza che questa domanda crescesse con lei.
+
+    Quello che si perdeva, salvando dalla finestra:
+
+    * **il dispositivo.** Un'azione il cui unico pezzo si fa su un altro nodo («l'azione è
+      dell'ingresso, il suono esce dal garage») tornava indietro senza il garage, e il comando
+      sarebbe andato all'ingresso — la sirena nella stanza sbagliata, che è il difetto che il
+      modello a blocchi esiste per impedire. Nessuno l'aveva visto perché per provarlo servono due
+      nodi.
+    * **`volte`**, le ripetizioni esatte di un suono (23/10): tornavano a essere secondi, cioè la
+      melodia strozzata del 6 dicembre.
+    * **`uscita`**, da quale cassa (API 1.10).
+    * **`anche_in_pausa`** (6/12): un avviso che scavalca il silenzio se lo perdeva, e quella è la
+      sola regola di sicurezza che un'azione di avviso porta.
+
+    Un avviso, poi, senza i suoi passi non esiste per niente: `action: "avvisa"` da solo non dice
+    **chi** lo esegue, e un'azione senza dispositivo non è valida — finirebbe fra le «scartate».
+    """
+    if len(passi) != 1:
+        return bool(passi)
+    p = passi[0]
+    return bool(p.ripeti > 1 or p.pausa or p.suono or p.dispositivo or p.volte or p.uscita
+                or p.anche_in_pausa)
+
+
 def limiti_ripetizione() -> tuple[int, int]:
     """Da quanto a quanto può ripetersi una catena: l'interfaccia non deve conoscere i numeri."""
     return 1, MAX_RIPETI
