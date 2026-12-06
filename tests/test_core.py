@@ -5076,3 +5076,59 @@ class IlWizardColDispositivoDiCasaTest(unittest.TestCase):
         self.assertFalse(box.warning.called, f"la finestra ha rifiutato: {box.warning.call_args}")
         tipi = [b.get("dispositivo") for b in (w.result_action.get("blocchi") or [])]
         self.assertIn("smart:lampada_sparita", tipi, "salvando ha perso il trigger")
+
+
+class IlMicrofonoDelMacNonFotografaACasaDAltriTest(unittest.TestCase):
+    """Il microfono del Mac sente la stanza dov'e' il Mac: la foto la scatta una camera **di qui**.
+
+    Marco, 5/12: *«e' strano che l'evento di vetro rotto abbia preso un video della camera
+    dell'ingresso»*. Non era strano, era scritto: `pick = local or srcs` diceva «se non c'e' nessuna
+    camera di questo computer accesa, allora va bene quella di chiunque». Sul suo Mac le due camere
+    locali erano **spente**, quindi `local` era vuota e l'unica rimasta era la camera del nodo
+    Porta — aperto il programma, nella tendina c'era scritto proprio «Porta».
+
+    Una camera di un nodo e' in un'altra stanza **per definizione**: fotografarla quando sente un
+    rumore qui non e' un ripiego, e' una risposta sbagliata data con sicurezza. Meglio nessuna foto:
+    l'evento parte lo stesso, col suono e senza immagine, e si vede subito che manca una camera.
+    """
+
+    def finto(self, config: dict, camere: list[tuple[str, str]]):
+        """Il pezzo di Core che serve qui: `mac_mic_camera` legge solo config e sorgenti."""
+        import types
+
+        from mirto.core import MirtoCore
+
+        sorgenti = {cid: types.SimpleNamespace(info=types.SimpleNamespace(id=cid, kind=kind))
+                    for cid, kind in camere}
+        finto = types.SimpleNamespace(config=types.SimpleNamespace(get=lambda k, d=None: config.get(k, d)),
+                                      cameras=types.SimpleNamespace(sources=sorgenti))
+        return MirtoCore.mac_mic_camera(finto)
+
+    def test_with_only_a_node_camera_on_it_takes_no_photo(self):
+        self.assertEqual(self.finto({}, [("net:porta", "network")]), "",
+                         "la camera di un nodo e' in un'altra stanza: meglio nessuna foto di una foto sbagliata")
+
+    def test_a_local_camera_wins_over_a_node_one(self):
+        self.assertEqual(self.finto({}, [("net:porta", "network"), ("0", "local")]), "0")
+
+    def test_a_network_camera_is_not_a_fallback_either(self):
+        """Anche una cam Wi-Fi senza nodo sta dove sta lei, non dove sta il microfono."""
+        self.assertEqual(self.finto({}, [("net:giardino", "network")]), "")
+
+    def test_a_chosen_camera_wins_even_if_it_is_far_away(self):
+        """Se una persona l'ha scelta, e' una scelta: la regola vale per chi non sceglie."""
+        self.assertEqual(self.finto({"audio.mac_camera": "net:porta"}, [("net:porta", "network")]),
+                         "net:porta")
+
+    def test_a_chosen_camera_that_is_off_does_not_drag_a_stranger_in(self):
+        self.assertEqual(self.finto({"audio.mac_camera": "net:spenta"}, [("net:porta", "network")]), "")
+
+    def test_among_several_local_cameras_the_answer_does_not_depend_on_the_order(self):
+        """Due camere locali accese: qualunque sia l'ordine del dizionario, la risposta e' la stessa.
+
+        Prima era `pick[0]`, cioe' l'ordine in cui sono state aperte: due avvii dello stesso Mac
+        potevano fotografare da due camere diverse senza che niente fosse cambiato.
+        """
+        avanti = self.finto({}, [("0", "local"), ("1", "local")])
+        indietro = self.finto({}, [("1", "local"), ("0", "local")])
+        self.assertEqual(avanti, indietro, "l'ordine di apertura non deve decidere chi fotografa")

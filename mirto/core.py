@@ -348,14 +348,25 @@ class MirtoCore:
         return None if frame is None else frame.copy()
 
     def mac_mic_camera(self) -> str:
-        """Camera da fotografare quando il microfono del Mac sente qualcosa."""
+        """Camera da fotografare quando il microfono del Mac sente qualcosa.
+
+        **Solo camere di questo computer.** Il microfono del Mac sente la stanza dov'è il Mac; la
+        camera di un nodo o una cam Wi-Fi stanno da un'altra parte *per definizione*. Fino al 5/12
+        qui c'era `local or srcs`, cioè «se non c'è nessuna camera di questo computer accesa, va
+        bene quella di chiunque»: sul Mac di Marco le due camere locali erano spente e un «vetro
+        rotto» sentito in soggiorno è arrivato col video dell'ingresso, muto. Senza camera di qui
+        **non si fotografa**: l'evento parte lo stesso, e si vede subito che ne manca una.
+
+        Una scelta esplicita vince sempre — la regola vale per chi non ha scelto — e fra più camere
+        locali si va per `id`, non per ordine di apertura: due avvii dello stesso Mac devono
+        rispondere uguale.
+        """
         chosen = self.config.get("audio.mac_camera", "")
         if chosen and chosen in self.cameras.sources:
             return chosen
-        srcs = list(self.cameras.sources.values())
-        local = [s for s in srcs if not str(s.info.id).startswith("net:")]
-        pick = local or srcs
-        return pick[0].info.id if pick else ""
+        locali = sorted((s.info.id for s in self.cameras.sources.values() if s.info.kind == "local"),
+                        key=str)
+        return locali[0] if locali else ""
 
     def ensure_audio(self):
         """Crea (una volta) il monitor dei suoni."""
