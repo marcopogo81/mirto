@@ -777,11 +777,48 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
                          "la memoria dei riavvii sta in un posto che il riavvio cancella")
 
     def test_la_guardia_parte_da_se_al_riavvio(self):
-        self.assertRegex(self.INSTALL, r"sc enable --now mirto-rete\.timer",
+        self.assertRegex(self.INSTALL, r"sc enable --now mirto-rete\.service",
                          "una guardia da accendere a mano non c'è la notte che serve")
+        self.assertIn("Restart=always", self.INSTALL.split("mirto-rete.service <<UNIT", 1)[1][:400],
+                      "se la guardia muore una volta, non torna fino al riavvio")
 
     def test_batte_almeno_una_volta_al_minuto(self):
-        trovato = re.search(r"OnUnitActiveSec=(\d+)(min|s)?\b", self.INSTALL)
-        self.assertTrue(trovato, "il timer della guardia non dice ogni quanto gira")
-        secondi = int(trovato.group(1)) * (60 if trovato.group(2) == "min" else 1)
-        self.assertLessEqual(secondi, 60, "più di un minuto fra due giri: un buco breve non si vede")
+        trovato = re.search(r"OGNI=\"\$\{MIRTO_RETE_OGNI:-(\d+)\}\"", self.copione())
+        self.assertTrue(trovato, "la guardia non dice ogni quanto batte")
+        self.assertLessEqual(int(trovato.group(1)), 60,
+                             "più di un minuto fra due battiti: un buco breve non si vede")
+
+    def test_batte_da_se_e_non_la_riaccende_un_timer(self):
+        """**Un registro illeggibile non serve la notte in cui serve.**
+
+        Il 7/12 la guardia è nata come timer al minuto, e systemd scriveva tre righe sue a ogni
+        accensione: «Starting…», «Deactivated successfully», «Finished…». Quattromilatrecento righe di
+        rumore al giorno contro millequattrocento utili, e il primo tentativo di leggere la giornata ha
+        restituito uno schermo di righe di systemd. Un servizio acceso che dorme un minuto scrive solo
+        le righe sue.
+        """
+        self.assertNotIn("cat > /etc/systemd/system/mirto-rete.timer", self.INSTALL,
+                         "la guardia è tornata a farsi riaccendere da un timer: il registro si riempie "
+                         "di righe di systemd e diventa illeggibile proprio quando serve")
+        self.assertIn("--sempre", self.INSTALL, "il servizio non accende la guardia in modo che batta da sé")
+
+    def test_il_timer_di_prima_viene_spento_e_tolto(self):
+        """Su un nodo che ha già preso il timer, lasciarlo acceso vorrebbe dire due guardie che battono."""
+        pezzo = self.INSTALL[self.INSTALL.index("mirto-rete.timer"):]
+        self.assertIn("sc disable --now mirto-rete.timer", pezzo, "il timer vecchio resta accesso")
+        self.assertIn("rm -f /etc/systemd/system/mirto-rete.timer", pezzo, "il file del timer vecchio resta")
+
+    def test_con_sempre_batte_piu_di_una_volta(self):
+        """La prova che il battito continua: senza il ciclo la guardia scriverebbe una riga e tacerebbe."""
+        import os
+        import subprocess
+        amb = dict(os.environ)
+        amb["PATH"] = f"{self.finti}:{amb['PATH']}"
+        amb["PING_ESITO"] = "0"
+        amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
+        amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
+        amb["MIRTO_RETE_OGNI"] = "1"
+        res = subprocess.run(["timeout", "4", self.bash, str(self.guardia), "--sempre"],
+                             capture_output=True, text=True, env=amb)
+        battiti = res.stdout.count("vivo da ")
+        self.assertGreaterEqual(battiti, 2, f"in quattro secondi ha battuto {battiti} volte:\n{res.stdout}")

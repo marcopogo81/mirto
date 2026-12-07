@@ -366,28 +366,30 @@ chmod 644 /etc/NetworkManager/conf.d/mirto-wifi.conf   # come gli annunci: una u
 # install.sh scrive dentro di sé non si rilegge e non si prova. Gira ogni minuto e fa due lavori con la
 # stessa misura: scrive una riga nel registro, e se il router non risponde riprova da sé, con una scala.
 install -d -m 755 /var/lib/mirto-node     # la memoria dell'ultimo riavvio, che sopravvive al riavvio
+# Il timer del 7/12 va spento e tolto: su un nodo che lo ha gia preso batterebbero in due, e ogni
+# accensione del timer costava tre righe di systemd nel registro - quattromilatrecento righe di rumore
+# al giorno contro millequattrocento utili. Il registro e nato illeggibile il giorno stesso.
+if [ -e /etc/systemd/system/mirto-rete.timer ]; then
+  sc disable --now mirto-rete.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mirto-rete.timer
+fi
 cat > /etc/systemd/system/mirto-rete.service <<UNIT
 [Unit]
 Description=Mirto Node: battito e guardia della rete (una riga al minuto; rientra in rete da sé)
+Wants=network-online.target
+After=network-online.target
 
 [Service]
-Type=oneshot
-ExecStart=$DEST/rete.sh
-UNIT
-cat > /etc/systemd/system/mirto-rete.timer <<UNIT
-[Unit]
-Description=Mirto Node: batte e controlla la rete ogni minuto
-
-[Timer]
-OnBootSec=30
-OnUnitActiveSec=60
-AccuracySec=5s
+# Acceso, e batte da sé ogni minuto: così nel registro ci sono solo le sue righe.
+ExecStart=$DEST/rete.sh --sempre
+Restart=always
+RestartSec=10
 
 [Install]
-WantedBy=timers.target
+WantedBy=multi-user.target
 UNIT
 sc daemon-reload
-sc enable --now mirto-rete.timer >/dev/null 2>&1
+sc enable --now mirto-rete.service >/dev/null 2>&1
 if [ "$FIRST" = 0 ]; then
   # Sulla connessione già in piedi la riga di NetworkManager vale dal prossimo collegamento: qui si
   # spegne subito, altrimenti la prima notte utile è quella dopo.

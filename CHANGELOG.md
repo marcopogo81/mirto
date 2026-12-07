@@ -46,6 +46,12 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
 - **And the same guard writes the line that would have answered all of this in one night**: alive for how
   long, which radio, what signal, whether the router answers, and the supply's throttling flag. A quiet
   node writes nothing for hours, and a silence does not say whose it is.
+- **The guard beats by itself rather than being woken by a timer**, because a log nobody can read is no
+  use on the night it is needed. As a per-minute timer, systemd wrote three lines of its own at every
+  firing — «Starting…», «Deactivated successfully», «Finished…» — which is 4,300 lines of noise a day
+  against 1,400 useful ones. The first attempt to read the day, hours after shipping it, returned a
+  screenful of systemd. A service that stays up and sleeps a minute writes only its own lines, and the
+  installer turns off and removes the timer on nodes that already took it.
 - **A sound event no longer photographs someone else's room.** A «broken glass» heard by the Mac's own
   microphone arrived with the video of the entrance camera, muted. The culprit was a fallback: *if no camera
   of this computer is on, any camera will do*. Both local cameras here were off, so the only one left was a
