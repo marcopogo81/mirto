@@ -264,21 +264,42 @@ def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[di
     un nodo dichiara di saper fare, perché fino a oggi non c'era altro: un avviso lo manda questo
     computer, e ascoltare lo sa fare anche lui.
 
+    **Due righe e non dieci.** Marco, 7/12: *«vorrei che gli avvisi legati all'audio comparissero
+    tutti in una riga, inutile avere 12 righe per 12 eventi simili … posso scegliere più di un suono
+    che la fa scattare? se sì crea solo una riga, è un'azione composta da più riconoscimenti ed ha
+    un'uscita uguale per tutti»*. Sì: gli obiettivi di un'azione sono una lista, e nell'editor i suoni
+    sono una griglia di spunte — ognuno con la sua soglia. Quindi una riga, e dentro i suoni che si
+    vogliono.
+
+    La seconda riga è **l'allarme fumo**, e non è un ripensamento: è l'unico che scavalca il silenzio
+    degli avvisi (`anche_in_pausa`), e quello è un campo del passo, non dell'obiettivo. Metterlo nella
+    riga insieme agli altri vorrebbe dire che anche un cane che abbaia scavalca la pausa — e la pausa
+    la si chiede proprio dopo un falso allarme. Due comportamenti, due azioni.
+
+    La riga normale nasce con i tre suoni per cui Mirto avvisava di serie fino al 7/12 — vetro,
+    sirena, urla — e non con tutti e nove: una proposta si prende per usarla, e una che arriva con le
+    voci e gli uccelli spuntati va prima svuotata. Gli altri sei sono una spunta ciascuno, lì accanto.
+
     ``gia_sentiti``: i suoni per cui un avviso esiste già, da non riproporre — come «già importata»
     per le proposte dei nodi.
     """
     from ..audio.classes import SEMPRE, SOUNDS  # noqa: PLC0415
 
-    fuori, presi = [], set(taken)
-    for chiave, (nome, emoji, _classi, _thr, _frames) in SOUNDS.items():
-        if chiave in (gia_sentiti or set()):
-            continue
+    gia = set(gia_sentiti or ())
+    presi, fuori = set(taken), []
+    # i tre di serie, meno quelli che un'azione ascolta già
+    normali = [k for k in ("glass", "alarm", "scream") if k in SOUNDS and k not in SEMPRE and k not in gia]
+    if normali:
+        label = unique_name("🔊 " + _("Avvisi dei suoni"), presi)
+        presi.add(label)
+        a = azione_di_avviso(normali[0], label)
+        a["targets"] = [PREFISSO_SUONO + k for k in normali]
+        fuori.append(a)
+    for chiave in (k for k in SEMPRE if k in SOUNDS and k not in gia):
+        nome, emoji = SOUNDS[chiave][0], SOUNDS[chiave][1]
         label = unique_name(f"{emoji} {_(nome)}", presi)
         presi.add(label)
-        # L'allarme fumo nasce col permesso di scavalcare il silenzio, e nessun altro: era l'unico
-        # valore di `audio.always_notify`, e la ragione non è cambiata — una pausa la si chiede dopo
-        # un falso allarme, non per smettere di sapere se la casa brucia.
-        fuori.append(azione_di_avviso(chiave, label, anche_in_pausa=chiave in SEMPRE))
+        fuori.append(azione_di_avviso(chiave, label, anche_in_pausa=True))
     return fuori
 
 

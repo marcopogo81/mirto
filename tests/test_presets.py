@@ -442,13 +442,40 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
 
         return proposte_del_computer(set(), gia)
 
-    def test_one_entry_per_sound_mirto_can_recognise(self):
-        from mirto.audio.classes import SOUNDS
+    def test_una_riga_per_gli_avvisi_e_una_per_il_fumo_non_dieci(self):
+        """Marco, 7/12: *«inutile avere 12 righe per 12 eventi simili … se posso scegliere più di un
+        suono crea solo una riga»*. Si può: gli obiettivi sono una lista e nell'editor sono spunte.
 
+        Due e non una perché l'allarme fumo scavalca il silenzio degli avvisi e gli altri no, e quello
+        è un campo del passo, non dell'obiettivo: in una riga sola anche un cane che abbaia
+        scavalcherebbe la pausa — che la si chiede proprio dopo un falso allarme.
+        """
         p = self.proposte()
-        self.assertEqual(len(p), len(SOUNDS), "le voci e i suoni riconoscibili devono coincidere")
-        self.assertEqual(sorted(t for a in p for t in a["targets"]),
-                         sorted("sound:" + k for k in SOUNDS))
+        self.assertEqual(len(p), 2, f"non sono due righe: {[a['name'] for a in p]}")
+        self.assertEqual(p[0]["targets"], ["sound:glass", "sound:alarm", "sound:scream"],
+                         "la riga degli avvisi non porta i tre suoni di cui Mirto avvisava di serie")
+        self.assertEqual(p[1]["targets"], ["sound:smoke_alarm"])
+        # e nessun suono in due righe: sarebbero due avvisi per lo stesso evento
+        tutti = [t for a in p for t in a["targets"]]
+        self.assertEqual(len(tutti), len(set(tutti)), f"un suono avvisa due volte: {tutti}")
+
+    def test_gli_altri_suoni_si_aggiungono_dalla_griglia_non_dalla_libreria(self):
+        """I sei che non arrivano spuntati devono restare raggiungibili: sono spunte nell'editor.
+
+        Se un giorno la griglia dei microfoni non li mostrasse più, sarebbero irraggiungibili — e
+        questa riduzione da dieci voci a due li avrebbe fatti sparire invece di riordinarli.
+        """
+        from mirto.actions.pannello_azione import AUDIO, obiettivi_per_sorgente
+        from mirto.audio.classes import SOUNDS, sound_key
+
+        proposti = {t for a in self.proposte() for t in a["targets"]}
+        # la griglia si costruisce dalle stesse voci che usa la finestra dell'azione
+        from mirto.detection.labels import display_name
+        voci = [(sound_key(k), display_name(sound_key(k))) for k in SOUNDS]
+        nella_griglia = {k for k, _t in obiettivi_per_sorgente(voci, AUDIO)}
+        mancanti = [k for k in (sound_key(x) for x in SOUNDS) if k not in nella_griglia]
+        self.assertEqual(mancanti, [], "suoni che non si possono più spuntare da nessuna parte")
+        self.assertTrue(nella_griglia - proposti, "la prova non prova niente: li propone tutti")
 
     def test_each_entry_is_an_alert_with_no_node(self):
         from mirto.actions.blocchi import QUESTO_COMPUTER, avvisa_e_basta
@@ -475,13 +502,14 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
         self.assertNotIn("sound:glass", [t for a in p for t in a["targets"]])
         self.assertIn("sound:alarm", [t for a in p for t in a["targets"]])
 
-    def test_ten_alerts_are_ten_entries_not_one(self):
-        """La chiave dei doppioni non vedeva **cosa sentono**, e nove si sarebbero mangiate a vicenda.
+    def test_due_avvisi_sono_due_voci_non_una(self):
+        """La chiave dei doppioni non vedeva **cosa sentono**, e si sarebbero mangiate a vicenda.
 
-        Hanno comando, tipo, «quando» e suono identici (`avvisa|generic|sempre|`): l'unica cosa che
-        le distingue sono gli obiettivi. Senza, in libreria sarebbe comparsa una voce sola — e con
-        scritto accanto «presente su 10 nodi», che è il sintomo che il 6/12 mattina ha fatto trovare
-        lo stesso difetto sul Natale.
+        Hanno comando, tipo e «quando» identici (`avvisa|generic|sempre|`): l'unica cosa che le
+        distingue sono gli obiettivi. Senza, in libreria sarebbe comparsa una voce sola — e con
+        scritto accanto «presente su 2 nodi», che è il sintomo che il 6/12 mattina ha fatto trovare
+        lo stesso difetto sul Natale. Erano dieci voci fino al 7/12; adesso sono due, e il difetto
+        che la prova protegge è lo stesso.
         """
         from mirto.actions.blocchi import QUESTO_COMPUTER
         from mirto.actions.pannello_azioni import libreria_aggregata
@@ -527,7 +555,7 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
         from mirto.actions.engine import ActionSpec
         from mirto.events import Event
 
-        vetro = next(a for a in self.proposte() if a["targets"] == ["sound:glass"])
+        vetro = next(a for a in self.proposte() if "sound:glass" in a["targets"])
         ev = Event("mic1", "Microfono", 0.9, np.zeros((4, 4, 3), np.uint8), label="sound:glass")
         self.assertTrue(scatta(blocchi_di(vetro), ev), "il suono non fa scattare la voce importata")
         spec = ActionSpec.from_dict(vetro)
@@ -662,8 +690,10 @@ class LeSpuntePortateNelleAzioniTest(unittest.TestCase):
         # ma nella libreria ci sono tutti
         from mirto.actions.presets import proposte_del_computer
         from mirto.audio.classes import SOUNDS
-        self.assertEqual(len(proposte_del_computer(set())), len(SOUNDS),
-                         "la libreria non propone tutti i suoni: togliendoli di serie sono irraggiungibili")
+        proposte = proposte_del_computer(set())
+        self.assertEqual(len(proposte), 2, "la libreria non propone più gli avvisi dei suoni")
+        self.assertTrue({"sound:glass", "sound:smoke_alarm"} <= {t for a in proposte for t in a["targets"]},
+                        "togliendoli dai valori di serie sono diventati irraggiungibili")
 
     def test_two_actions_one_for_the_sounds_and_one_for_the_smoke_alarm(self):
         c = self.config()

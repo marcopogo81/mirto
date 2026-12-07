@@ -9,6 +9,13 @@ This product includes or uses software developed by third parties:
 - YOLOX (object detection models, downloaded at first run, not bundled in the
   source repository) - Copyright (c) 2021-2022 Megvii Inc. - Apache License 2.0
   https://github.com/Megvii-BaseDetection/YOLOX
+- YAMNet (sound recognition model and AudioSet class names, downloaded at first
+  run, not bundled in the source repository) - Copyright (c) Google LLC -
+  Apache License 2.0 - the AudioSet ontology is CC-BY-4.0
+  https://github.com/tensorflow/models/tree/master/research/audioset/yamnet
+- iNaturalist bird species model (MobileNet v2, downloaded at first run, not
+  bundled in the source repository) - Copyright (c) Google LLC - Apache
+  License 2.0 - https://github.com/google-coral/test_data
 - OpenCV - Apache License 2.0 - https://opencv.org
 - Lucide icons (mirto/gui/icons) - Copyright (c) Lucide Icons and
   Contributors - ISC License (see mirto/gui/icons/LICENSE-lucide.txt)

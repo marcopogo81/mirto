@@ -5374,6 +5374,24 @@ class IlMicrofonoDelNodoHaUnBoxSuoTest(unittest.TestCase):
                 return n
         raise AssertionError(f"in settings.py non c'è più `{nome}`")
 
+    def test_il_tab_ai_dice_chi_riconosce_i_suoni(self):
+        """**Un modello che Mirto scarica e usa va citato**, e la licenza di chi l'ha fatto lo chiede.
+
+        Marco, 7/12: *«vorrei che YAMNet fosse citato, forse c'è nel tab AI?»*. Non c'era: la scheda
+        si chiama «AI» e nominava solo il modello delle immagini, perché quello ha una tendina e
+        l'altro no. I crediti stanno in `NOTICE` e `THIRD_PARTY_NOTICES.md` (lì li tiene un'altra
+        prova, che li chiede a `ASSETS`), ma chi usa il programma non legge quei file: guarda qui.
+
+        Il nome sta in una stringa, e una stringa si cancella riordinando una pagina senza che niente
+        protesti — soprattutto una scheda che non si può provare aprendola, perché Qt in CI non c'è.
+        """
+        fn = self._funzione("_tab_ai")
+        testi = " ".join(n.value for n in ast.walk(fn) if isinstance(n, ast.Constant) and isinstance(n.value, str))
+        for chi in ("YAMNet", "YOLOX"):
+            self.assertIn(chi, testi, f"la scheda AI non nomina più {chi}")
+        self.assertIn("locale", testi,
+                      "la scheda AI non dice più che il riconoscimento è tutto in locale")
+
     def test_the_microphone_box_opens_the_microphone_face(self):
         fn = self._funzione("_open_microfono_dialog")
         chiamate = [n for n in ast.walk(fn)

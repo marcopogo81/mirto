@@ -960,3 +960,34 @@ class IlReadmeNonDiceIlContrarioDelCodiceTest(unittest.TestCase):
                 self.assertIn("MQTT", testo, "non dice che Mirto può collegarsi a un broker")
                 self.assertRegex(testo, r"(?i)(keychain|portachiavi)",
                                  "non dice dove finisce la password del broker")
+
+
+class OgniModelloScaricatoECitatoTest(unittest.TestCase):
+    """**Un modello che Mirto scarica e usa va citato, e la sua licenza chiede proprio questo.**
+
+    Trovato da Marco il 7/12, chiedendo una cosa che sembrava grafica: *«vorrei che YAMNet fosse
+    citato, forse c'è nel tab AI?»*. Non c'era da nessuna parte: non in `NOTICE`, non in
+    `THIRD_PARTY_NOTICES.md`, non nell'interfaccia. E con lui mancavano il modello delle specie degli
+    uccelli e i due elenchi di nomi che li accompagnano: in `THIRD_PARTY_NOTICES.md` c'era solo YOLOX,
+    cioè il primo modello che Mirto ha avuto, e gli altri tre sono arrivati dopo senza passare da qui.
+
+    È il difetto tipico di un elenco scritto a mano: non è sbagliato, è **vecchio**. Per questo la
+    prova non controlla tre nomi che ho in mente adesso, ma li chiede a `ASSETS`: il giorno che si
+    aggiunge un modello, è questa prova a dire che va citato, e non ci si accorge del buco due anni
+    dopo per caso.
+    """
+
+    def test_ogni_asset_e_citato_nei_crediti(self):
+        from mirto.detection.models import ASSETS
+
+        self.assertGreaterEqual(len(ASSETS), 4, "l'elenco dei modelli si è svuotato: la prova non prova più niente")
+        crediti = leggi("THIRD_PARTY_NOTICES.md")
+        mancanti = [a.name for a in ASSETS.values() if a.name not in crediti]
+        self.assertEqual(mancanti, [], "modelli scaricati e usati, ma non citati nei crediti")
+
+    def test_i_modelli_di_chi_li_ha_fatti_sono_nominati(self):
+        """Il nome del file non basta: chi legge i crediti vuole sapere **di chi è** e con che licenza."""
+        crediti = leggi("THIRD_PARTY_NOTICES.md")
+        for chi in ("YAMNet", "AudioSet", "iNaturalist"):
+            self.assertIn(chi, crediti, f"{chi} non è nominato nei crediti")
+        self.assertIn("YAMNet", leggi("NOTICE"), "il NOTICE breve non nomina il modello dei suoni")

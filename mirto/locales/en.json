@@ -1134,6 +1134,7 @@
  "Richiede di nuovo lo stato al nodo": "Asks the node for its state again",
  "Riconosci chi è in casa dai telefoni collegati al Wi-Fi": "Detect who is home from phones connected to Wi-Fi",
  "Riconosci il telefono dal suo <b>indirizzo MAC</b> (lo stesso che vedi sul telefono), premi <b>Aggiungi</b> e scrivi di chi è.": "Identify the phone by its <b>MAC address</b> (the same one shown on the phone), press <b>Add</b> and enter whose it is.",
+ "Riconoscimento <b>tutto in locale</b>, con due modelli: le immagini con <b>YOLOX</b> (Megvii, Apache 2.0), i suoni con <b>YAMNet</b> (Google, Apache 2.0 — 521 tipi di suono di AudioSet). Né le immagini né l'audio escono da questo computer.": "Recognition <b>entirely on this computer</b>, with two models: images with <b>YOLOX</b> (Megvii, Apache 2.0), sounds with <b>YAMNet</b> (Google, Apache 2.0 — 521 sound types from AudioSet). Neither the images nor the audio leave this computer.",
  "Riconoscimento dei suoni non disponibile ({exc}).": "Sound recognition unavailable ({exc}).",
  "Riconoscimento dei suoni pronto.": "Sound recognition ready.",
  "Riconoscimento delle persone, tutto in locale": "Person recognition, fully local",

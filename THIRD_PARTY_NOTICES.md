@@ -15,6 +15,9 @@ icons; they are installed with `pip` or downloaded at first run. A packaged app 
 | [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) | BSD-2-Clause | Ships a ready-made `ffmpeg` executable, used for video recording |
 | [FFmpeg](https://ffmpeg.org) (the `ffmpeg` executable from imageio-ffmpeg) | GPL (the shipped builds include GPL components such as x264) | Runs as a **separate program**, never linked into Mirto. A packaged app that includes it must ship its license and offer its source code (https://ffmpeg.org/download.html, or the build referenced by imageio-ffmpeg). It can be replaced by any other `ffmpeg` (setting `recording.ffmpeg`) |
 | [YOLOX models](https://github.com/Megvii-BaseDetection/YOLOX) | Apache-2.0 | `yolox_nano.onnx` / `yolox_s.onnx`, downloaded from the official release and verified with SHA-256 |
+| [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) (sound recognition model, Google) | Apache-2.0 | `yamnet.onnx`, an ONNX conversion downloaded at first run and verified with SHA-256. It is the model behind every sound Mirto recognises |
+| [AudioSet class names](https://research.google.com/audioset/) | Apache-2.0 (the file, from the YAMNet repository); the AudioSet ontology itself is CC-BY-4.0 | `yamnet_class_map.csv`, the 521 class names. Mirto's ten sound types are groups of these classes (see `mirto/audio/classes.py`) |
+| [iNaturalist bird model](https://github.com/google-coral/test_data) (MobileNet v2 trained on iNaturalist data, Google Coral) | Apache-2.0 | `inat_bird_mobilenet_v2_quant.tflite` and `inat_bird_labels.txt`, 965 species, downloaded at first run and verified with SHA-256 |
 | [NumPy](https://numpy.org) | BSD-3-Clause (and bundled permissive licenses) | |
 | [PyYAML](https://pyyaml.org) | MIT | |
 | [platformdirs](https://github.com/tox-dev/platformdirs) | MIT | |

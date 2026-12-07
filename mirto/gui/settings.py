@@ -623,6 +623,18 @@ class SettingsDialog(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        # **Chi è che riconosce.** Marco, 7/12: *«vorrei che YAMNet fosse citato, forse c'è nel tab
+        # AI?»*. Non era citato da nessuna parte — né qui, né nel `NOTICE`, né in
+        # `THIRD_PARTY_NOTICES.md` — e la licenza Apache 2.0 di chi l'ha fatto chiede proprio questo.
+        # Sta in cima al **contenitore** e non dentro la scheda «Camere» perché parla di tutt'e due i
+        # modelli, come il nome della scheda: i suoni non hanno più una pagina loro dove dirlo.
+        chi = QLabel(_("Riconoscimento <b>tutto in locale</b>, con due modelli: le immagini con "
+                       "<b>YOLOX</b> (Megvii, Apache 2.0), i suoni con <b>YAMNet</b> "
+                       "(Google, Apache 2.0 — 521 tipi di suono di AudioSet). "
+                       "Né le immagini né l'audio escono da questo computer."))
+        chi.setWordWrap(True)
+        chi.setObjectName("faint")
+        lay.addWidget(chi)
         self.ai_tabs = QTabWidget()
         self.ai_tabs.addTab(aiuto_in_fondo(self._ai_cam()), T.icon("video", T.TEXT, 16), _("Camere"))
         self.ai_tabs.tabBar().setVisible(self.ai_tabs.count() > 1)

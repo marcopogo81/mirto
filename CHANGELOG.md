@@ -49,6 +49,27 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   value cannot be the seed of a migration: there is no way to finish one.** The keys are out of the
   defaults, the migration is a migration again — once, for whoever has something to migrate — and the
   test now saves and reopens the file, because reopening is what brought the defaults back.
+- **Two rows in the action library instead of ten.** Marco, 7 December: *«I'd like the audio alerts to
+  all appear in one row, twelve rows for twelve similar events is pointless … can I pick more than one
+  sound that fires the action? if so make only one row, it's one action made of several recognitions
+  with the same output for all»*. He can: an action's targets are a list, and in the editor the sounds
+  are a grid of checkboxes, each with its own threshold. So one row — glass, siren, screams, the three
+  Mirto used to warn about — and the other six are a checkbox each, right there. The smoke alarm keeps
+  a row of its own, and not out of pedantry: it is the only one that overrides the alert pause, and
+  that is a field of the step, not of the target. In one row with the others, a barking dog would
+  override the pause too — and a pause is what you ask for after a false alarm.
+- **YAMNet was not credited anywhere**, and that is not cosmetics: its Apache 2.0 license asks for
+  exactly that. Marco, 7 December: *«I'd like YAMNet to be credited, maybe in the AI tab?»*. It was in
+  neither `NOTICE` nor `THIRD_PARTY_NOTICES.md` nor the interface — and with it the bird-species model
+  and the two name lists that come with them were missing too: the credits listed YOLOX alone, the
+  first model Mirto ever had, and the other three arrived later without passing through there. It is
+  the typical defect of a hand-written list: not wrong, **old**. So the new guardian does not check
+  three names someone thought of today — it asks `ASSETS`, the list of models Mirto downloads, and
+  demands that each one be credited. Add a model and the test says it needs a credit.
+- **The AI tab now says who recognises what**: images with YOLOX, sounds with YAMNet, 521 AudioSet
+  sound types, and that neither the images nor the audio leave the computer. It sits above the
+  sub-tabs rather than inside «Cameras», because it speaks for both models, as the tab's own name
+  does — the sounds no longer have a page of their own to say it in.
 - **A fresh install no longer has alerts nobody asked for.** Marco, 7 December, looking at the eight:
   *«I don't understand why they are all enabled … I'd like you to remove them and leave them in the
   library»*. The sound alerts used to come from two keys in the defaults, which is to say from nobody's
