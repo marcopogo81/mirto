@@ -67,14 +67,17 @@ DEFAULTS: dict[str, Any] = {
         "mac_mic": False,              # microfono del computer: si accende nella home, «Camere e microfoni»
         "node_mics": True,             # ascolta i microfoni dei nodi che ne hanno uno
         "mac_camera": "",              # camera da fotografare quando il Mac sente qualcosa (vuoto = la prima)
-        # **Queste due chiavi non le legge più niente**, tranne la conversione che le trasforma in
-        # azioni al primo avvio (`porta_le_spunte_nelle_azioni`): sono il **seme** degli avvisi di
-        # serie, non una configurazione viva. Finché stanno qui, un'installazione nuova prende la
-        # stessa strada di una vecchia invece di avere un caso a parte; dopo la conversione
-        # scompaiono dal file, e chi cancella quelle azioni non se le ritrova il giorno dopo.
-        # Un guardiano tiene che a leggerle sia quella funzione e nessun altro.
-        "watch": ["glass", "smoke_alarm", "alarm", "scream"],  # seme: suoni che mandano un avviso
-        "always_notify": ["smoke_alarm"],  # seme: avvisa anche se gli avvisi sono in pausa
+        # **Qui non ci sono più `watch` e `always_notify`,** e il motivo va scritto perché la
+        # tentazione di rimetterle è forte. Erano le dieci spunte dei suoni, e il 6/12 sono diventate
+        # azioni; le chiavi erano rimaste qui come «seme» degli avvisi di serie, da convertire al
+        # primo avvio e poi cancellare. Ma `get` non distingue «non c'è» da «c'è il valore di serie»:
+        # i predefiniti si rifondono col file a ogni lettura, quindi `dimentica` le toglieva dal file
+        # e la lettura dopo le ritrovava. La conversione ripartiva a **ogni** avvio: il 7/12 la
+        # configurazione di casa aveva otto avvisi dei suoni invece di due, «(2)», «(3)», «(4)».
+        # Un valore di serie non può essere il seme di una conversione: non c'è modo di finirla.
+        # Chi ha ancora quelle chiavi nel proprio file le converte una volta e non le rivede;
+        # un'installazione nuova non ha avvisi dei suoni accesi, e li trova tutti e dieci nella
+        # libreria delle azioni, a un clic.
         "thresholds": {},              # soglie per tipo di suono, es. {"dog": 0.5}
         "cooldown_seconds": 120,       # pausa tra due avvisi dello stesso suono dalla stessa sorgente
     },
@@ -369,10 +372,12 @@ class Config:
         e nel frattempo chi apre il file non sa quale delle due vale. Scriverci ``None`` o una lista
         vuota non è la stessa cosa: quello è un valore, e un valore si può leggere.
 
-        Nota: le chiavi di ``DEFAULTS`` tornano al prossimo avvio, perché i valori di serie si
-        fondono col file a ogni lettura. Quindi una conversione che usa questa funzione deve anche
-        togliere la chiave da ``DEFAULTS`` **oppure** — come fa quella delle spunte dei suoni —
-        lasciarla là di proposito e trattarla come un seme.
+        **Attenzione alle chiavi che stanno anche in ``DEFAULTS``: tornano al prossimo avvio**, perché
+        i valori di serie si fondono col file a ogni lettura. Quindi una conversione che usa questa
+        funzione deve **anche togliere la chiave da ``DEFAULTS``**, e non c'è una seconda strada: fino
+        al 7/12 qui c'era scritto che si poteva lasciarla là «di proposito, come un seme», ed è
+        esattamente così che la conversione delle spunte dei suoni è ripartita a ogni avvio per
+        quattro avvii di fila, lasciando otto azioni dove dovevano essere due.
         """
         with self._lock:
             parts = dotted.split(".")

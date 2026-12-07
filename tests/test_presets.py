@@ -597,6 +597,74 @@ class LeSpuntePortateNelleAzioniTest(unittest.TestCase):
 
         return porta_le_spunte_nelle_azioni(c)
 
+    def test_la_conversione_avviene_una_volta_sola_anche_riaprendo_il_programma(self):
+        """**Il 7/12 la configurazione di casa aveva otto avvisi dei suoni invece di due.**
+
+        «Avvisi dei suoni», «(2)», «(3)», «(4)» e quattro allarmi fumo: la conversione ripartiva a
+        ogni avvio. Il guardiano c'era — se le due chiavi non ci sono più, non si converte — ma non
+        poteva funzionare, perché `Config.get` non distingue «non c'è» da «c'è il valore di serie»: i
+        predefiniti si rifondono col file a ogni lettura, quindi `dimentica` le toglieva dal file e la
+        lettura dopo le ritrovava. Il commento in `DEFAULTS` prometteva il contrario e nessuno aveva
+        provato un secondo avvio. **Un valore di serie non può essere il seme di una conversione: non
+        c'è modo di finirla.**
+
+        La prova non chiama la conversione due volte di seguito: **salva e riapre**, perché è il
+        riaprire che rimetteva i predefiniti. Chiamata due volte sullo stesso oggetto il difetto non
+        si vede, ed è esattamente il motivo per cui era passato.
+        """
+        import tempfile
+        from pathlib import Path as P
+
+        import yaml
+
+        from mirto.config import Config
+
+        d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(d.cleanup)
+        f = P(d.name) / "config.yaml"
+        # Il file di chi usava le spunte: le due chiavi ci sono **scritte**, non arrivano dai valori
+        # di serie. È l'unico caso in cui la conversione deve fare qualcosa.
+        f.write_text(yaml.safe_dump({"audio": {"watch": ["glass", "smoke_alarm", "alarm"],
+                                               "always_notify": ["smoke_alarm"]}}), encoding="utf-8")
+
+        primo = Config(f)
+        nati = self.converti(primo)
+        self.assertEqual(len(nati), 2, f"le spunte di chi le aveva non sono diventate azioni: {nati}")
+        primo.save()
+        self.assertNotIn("watch", yaml.safe_load(f.read_text(encoding="utf-8"))["audio"],
+                         "le chiavi vecchie restano nel file: una seconda verità che aspetta qualcuno")
+
+        secondo = Config(f)            # e il giorno dopo si riapre il programma
+        ancora = self.converti(secondo)
+        self.assertEqual(ancora, [], f"la conversione è ripartita e ha creato di nuovo: {ancora}")
+        nomi = [a["name"] for a in secondo.get("actions.items")]
+        self.assertEqual(len(nomi), 2, f"gli avvisi sono raddoppiati riaprendo il programma: {nomi}")
+
+    def test_un_installazione_nuova_non_ha_avvisi_accesi_che_nessuno_ha_chiesto(self):
+        """Marco, 7/12: *«non capisco perché siano tutte abilitate … vorrei che le togliessi e le
+        lasciassi in libreria»*.
+
+        Prima gli avvisi di serie nascevano da due chiavi nei predefiniti, cioè da nessuna scelta di
+        nessuno: dieci suoni ascoltati e quattro avvisi accesi su un programma appena installato. Ora
+        chi installa non ha niente acceso e trova tutti e dieci i suoni nella libreria delle azioni, a
+        un clic — e il microfono non classifica niente finché qualcuno non glielo chiede.
+        """
+        import tempfile
+        from pathlib import Path as P
+
+        from mirto.config import Config
+
+        d = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(d.cleanup)
+        c = Config(P(d.name) / "config.yaml")
+        self.assertEqual(self.converti(c), [], "un'installazione nuova si ritrova avvisi non chiesti")
+        self.assertEqual(c.get("actions.items"), [], "e perfino scritti in configurazione")
+        # ma nella libreria ci sono tutti
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.audio.classes import SOUNDS
+        self.assertEqual(len(proposte_del_computer(set())), len(SOUNDS),
+                         "la libreria non propone tutti i suoni: togliendoli di serie sono irraggiungibili")
+
     def test_two_actions_one_for_the_sounds_and_one_for_the_smoke_alarm(self):
         c = self.config()
         nati = self.converti(c)

@@ -210,10 +210,19 @@ def porta_le_spunte_nelle_azioni(config) -> list[str]:
     che è l'unico a scavalcare il silenzio degli avvisi. Due righe che si leggono come si leggevano
     le spunte, e che da qui si possono spegnere, modificare e limitare.
 
-    Vale anche per un'installazione nuova: le chiavi stanno ancora in `DEFAULTS`, e **servono solo a
-    questo** — sono il seme degli avvisi di serie. Una strada sola per tutti, invece di un caso a
-    parte per chi installa oggi; e chi cancella quelle azioni non se le ritrova il giorno dopo,
-    perché le chiavi a quel punto non ci sono più.
+    **Solo per chi ha quelle chiavi scritte nel proprio file.** Fino al 7/12 stavano anche in
+    `DEFAULTS`, come «seme» degli avvisi di serie: una strada sola per tutti invece di un caso a parte
+    per chi installa oggi. Non poteva funzionare, e il 7/12 la configurazione di casa aveva **otto**
+    avvisi dei suoni invece di due — «(2)», «(3)», «(4)». `Config.get` non distingue «non c'è» da
+    «c'è il valore di serie»: i predefiniti si rifondono col file a ogni lettura, quindi `dimentica`
+    le toglieva dal file e la lettura dopo le ritrovava, e il guardiano qui sotto — *se le due chiavi
+    non ci sono più, non si converte* — non poteva scattare mai.
+
+    Un valore di serie non può essere il seme di una conversione: non c'è modo di finirla. Le chiavi
+    sono uscite dai predefiniti, questa è tornata a essere quello che è — una migrazione, che gira una
+    volta per chi ha qualcosa da migrare — e **un'installazione nuova non ha avvisi accesi**: trova
+    tutti e dieci i suoni nella libreria, a un clic. Marco, 7/12, vedendo gli otto: *«non capisco
+    perché siano tutte abilitate … vorrei che le togliessi e le lasciassi in libreria»*.
     """
     from ..audio.classes import SOUNDS  # noqa: PLC0415
 

@@ -39,6 +39,22 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   network manager after 6, reboot the node after 10 — and never more than one reboot an hour, because if
   it is the house router that is off, rebooting every ten minutes does not switch it back on and only
   wears the card while the house has no camera.
+- **Eight sound-alert actions where there should have been two.** Moving the ten sound checkboxes into
+  actions (6 December) was meant to convert once and then stop: the migration deleted the two old keys
+  and bailed out if they were missing. But they also sat in the defaults, and defaults are merged into
+  the file at every read — so `forget` removed them from the file and the next read found them again.
+  The migration ran at every start: by the next morning the house's config held «Sound alerts», «(2)»,
+  «(3)», «(4)» and four smoke alarms. The comment in the defaults promised the opposite («delete those
+  actions and they will not come back tomorrow»), and nobody had tried a second start. **A default
+  value cannot be the seed of a migration: there is no way to finish one.** The keys are out of the
+  defaults, the migration is a migration again — once, for whoever has something to migrate — and the
+  test now saves and reopens the file, because reopening is what brought the defaults back.
+- **A fresh install no longer has alerts nobody asked for.** Marco, 7 December, looking at the eight:
+  *«I don't understand why they are all enabled … I'd like you to remove them and leave them in the
+  library»*. The sound alerts used to come from two keys in the defaults, which is to say from nobody's
+  decision: four alerts enabled and ten sounds listened for on a program just installed. Now a new
+  install starts with none, and all ten sounds are in the action library a click away — and the
+  microphone classifies nothing until an action asks for it.
 - **The radio no longer goes to sleep**, which is the likeliest cause of all this: with power saving on,
   the Pi's Wi-Fi chip leaves the access point and sometimes does not come back. Right on a battery device,
   pointless on a node that lives on a wall socket. Turned off for every connection, including the ones the

@@ -76,18 +76,35 @@ class ClassifierTest(unittest.TestCase):
         self.assertAlmostEqual(float(x.mean()), 0.5, places=3)
 
 
+def avvisi_dei_suoni(cfg, suoni=("glass", "alarm", "scream"), fumo=True):
+    """Mette in configurazione le azioni di avviso, come le creerebbe chi le prende dalla libreria.
+
+    Fino al 7/12 queste prove chiamavano la conversione delle spunte (`porta_le_spunte_nelle_azioni`)
+    perché gli avvisi di serie nascevano da due chiavi nei valori predefiniti. Quelle chiavi non ci
+    sono più — erano il seme di una conversione che non poteva finire, e ripartiva a ogni avvio — e
+    un'installazione nuova non ha avvisi accesi: li si prende dalla libreria. Una prova sul
+    riconoscitore non deve passare per una migrazione: si scrive l'azione e si prova quella.
+    """
+    from mirto.actions.presets import azione_di_avviso
+
+    az = []
+    if suoni:
+        a = azione_di_avviso(suoni[0], "Avvisi dei suoni")
+        a["targets"] = [f"sound:{x}" for x in suoni]
+        az.append(a)
+    if fumo:
+        az.append(azione_di_avviso("smoke_alarm", "🔥 Allarme fumo", anche_in_pausa=True))
+    cfg.set("actions.items", list(cfg.get("actions.items") or []) + az)
+    return az
+
+
 class MonitorTest(unittest.TestCase):
     def setUp(self):
-        from mirto.actions.presets import porta_le_spunte_nelle_azioni
-
         self.tmp = tempfile.TemporaryDirectory()
         self.cfg = Config(Path(self.tmp.name) / "c.yaml")
-        # **La configurazione di un'installazione vera.** Fino al 6/12 il riconoscitore ascoltava i
-        # suoni di `audio.watch`, che stavano fra i valori di serie: queste prove li trovavano lì
-        # senza chiederli. Ora i suoni che avvisano sono **azioni**, e quelle di serie nascono dalla
-        # stessa conversione che gira al primo avvio — quindi si chiama lei, invece di scrivere a
-        # mano azioni che somigliano a quelle vere.
-        porta_le_spunte_nelle_azioni(self.cfg)
+        # I suoni che avvisano sono **azioni**: il riconoscitore ascolta quello che un'azione gli
+        # chiede, e niente altro. Qui le si scrive, invece di farle nascere da una migrazione.
+        avvisi_dei_suoni(self.cfg)
         self.sess = FakeSession()
         self.events = []
         self.now = [1000.0]
@@ -267,9 +284,9 @@ class CoreSoundTest(unittest.TestCase):
     def test_handle_sound_event(self):
         """Dal 6/12 questa prova passa **dalle azioni**: l'avviso non ha più una strada sua.
 
-        Le due azioni scritte qui sotto sono quelle del nodo; quelle di avviso le aggiunge la
-        conversione, dentro `MirtoCore`, perché le chiavi di serie ci sono ancora. Quindi questa è
-        anche la prova che la conversione gira all'avvio e che quello che crea funziona davvero.
+        Le prime due azioni sono quelle del nodo, le altre due gli avvisi dei suoni: dal 7/12 non li
+        crea più nessuna conversione al primo avvio, si prendono dalla libreria — quindi qui si
+        scrivono, come farebbe chi li prende.
 
         È lei che ha fatto vedere il difetto di `recently_active`: un allarme fumo mandava l'avviso,
         l'azione risultava «in corso», e il vetro rotto subito dopo veniva scartato come rumore
@@ -286,6 +303,7 @@ class CoreSoundTest(unittest.TestCase):
                  "targets": ["person", "sound:glass"]},
                 {"name": "Corvi", "node": "n", "action": "dissuasore", "kind": "deterrent", "targets": ["sound:bird"]},
             ])
+            avvisi_dei_suoni(cfg)   # gli avvisi: dal 7/12 non li crea nessuna conversione
             core = MirtoCore(cfg, mem_secrets(), detector=object(), discover=list)
             core.notifier = FakeNotifier()
             calls = []
@@ -356,23 +374,19 @@ class ReviewFixesAudioTest(unittest.TestCase):
         promessa che resta è la stessa — dopo la conversione l'allarme fumo si sente — ma adesso chi
         la guarda vede **perché**, e può spegnerla.
         """
-        from mirto.actions.presets import porta_le_spunte_nelle_azioni
-
         with tempfile.TemporaryDirectory() as d:
             cfg = Config(Path(d) / "c.yaml")
             mon = AudioMonitor(cfg, lambda: None, lambda e: None)
             self.assertEqual(mon.watched(), set(), "senza azioni non si ascolta niente")
-            porta_le_spunte_nelle_azioni(cfg)
+            avvisi_dei_suoni(cfg, suoni=(), fumo=True)
             self.assertIn("smoke_alarm", mon.watched())
 
     def test_classifier_failure_backs_off(self):
-        from mirto.actions.presets import porta_le_spunte_nelle_azioni
-
         with tempfile.TemporaryDirectory() as d:
             cfg = Config(Path(d) / "c.yaml")
             # Senza niente da ascoltare `analyze` esce prima di toccare il modello, e questa prova
             # non proverebbe la rinuncia: proverebbe che non si lavora quando non c'è lavoro.
-            porta_le_spunte_nelle_azioni(cfg)
+            avvisi_dei_suoni(cfg)
             calls, now = [], [0.0]
 
             def factory():
