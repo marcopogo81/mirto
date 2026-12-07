@@ -36,12 +36,12 @@ MTX_SHA256="180a235374a548d9133cdd5e20f5dbd8b01317be1c86e0d7e66df585dc42ed6f"   
 MTX_DIR=/opt/mediamtx
 PY="python3 -m mirto_node.install_tools"
 
-echo "1/9  Pacchetti (audio, Bluetooth, annuncio in rete)…"
+echo "1/10  Pacchetti (audio, Bluetooth, annuncio in rete)…"
 if [ "$FIRST" = 0 ]; then
 if apt-get update -qq 2>/dev/null; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq alsa-utils bluez bluez-alsa-utils avahi-daemon openssl \
-    python3 curl rpicam-apps-lite >/dev/null 2>&1 || \
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq alsa-utils bluez bluez-alsa-utils avahi-daemon openssl python3 curl >/dev/null
+    python3 curl iw rpicam-apps-lite >/dev/null 2>&1 || \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq alsa-utils bluez bluez-alsa-utils avahi-daemon openssl python3 curl iw >/dev/null
   # ffmpeg serve **solo** all'audio nelle registrazioni (`flusso_audio.py`), che e' spento di serie:
   # si prova a installarlo e se non si riesce si va avanti. Metterlo fra i necessari vorrebbe dire
   # un'installazione che fallisce su un nodo che funziona benissimo — e questo copione lo rilancia
@@ -69,13 +69,13 @@ fi
 sc enable --now bluetooth >/dev/null 2>&1 || true
 sc enable --now bluealsa >/dev/null 2>&1 || true
 
-echo "2/9  Programma in $DEST…"
+echo "2/10  Programma in $DEST…"
 install -d "$DEST"
 if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST/mirto_node"
   cp -r "$HERE/mirto_node" "$DEST/"
   # servono anche sul nodo: primo avvio dell'immagine e reinstallazione senza la cartella del Mac
-  install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" "$HERE/boot-segnali.sh" "$DEST/"
+  install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" "$HERE/boot-segnali.sh" "$HERE/rete.sh" "$DEST/"
   install -m 644 "$HERE/node.toml.example" "$HERE/99-mirto-leds.rules" "$DEST/"
 fi
 find "$DEST" -name "__pycache__" -prune -exec rm -rf {} +
@@ -85,7 +85,7 @@ find "$DEST" -name "__pycache__" -prune -exec rm -rf {} +
 # il servizio muore in partenza con «PermissionError: … server.py» e il nodo sparisce da Mirto,
 # mentre la camera continua a funzionare perché è un altro servizio. Successo il 21/10.
 chmod -R u=rwX,go=rX "$DEST"
-chmod 755 "$DEST/install.sh" "$DEST/firstboot.sh" "$DEST/prepare_image.sh" "$DEST/boot-segnali.sh" 2>/dev/null || true
+chmod 755 "$DEST/install.sh" "$DEST/firstboot.sh" "$DEST/prepare_image.sh" "$DEST/boot-segnali.sh" "$DEST/rete.sh" 2>/dev/null || true
 cat > /usr/local/bin/mirto-nodo <<'SH'
 #!/bin/sh
 # Configurazione guidata del nodo Mirto (installata da node/install.sh)
@@ -95,7 +95,7 @@ SH
 chmod 755 /usr/local/bin/mirto-nodo
 cd "$DEST"
 
-echo "3/9  Utente del servizio e configurazione in $CONF…"
+echo "3/10  Utente del servizio e configurazione in $CONF…"
 # Il servizio non gira più da root: un bug nel server HTTPS resta confinato a un utente che non
 # possiede niente. I gruppi servono per la cassa (audio), la sirena Bluetooth e la camera.
 id "$NODE_USER" >/dev/null 2>&1 || \
@@ -135,7 +135,7 @@ fi
 PORT="$(sed -n 's/^porta *= *\([0-9]*\).*/\1/p' "$CONF/node.toml" | head -1)"; PORT="${PORT:-8443}"
 FP="$(openssl x509 -in "$CONF/node.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
 
-echo "4/9  Camera (MediaMTX $MTX_VERSION)…"
+echo "4/10  Camera (MediaMTX $MTX_VERSION)…"
 if $PY camera-attiva "$CONF/node.toml"; then
   if [ "$(cat "$MTX_DIR/VERSION" 2>/dev/null)" != "$MTX_VERSION" ]; then
     TMP="$(mktemp -d)"
@@ -224,7 +224,7 @@ else
   rm -f /etc/avahi/services/mirto-cam.service
 fi
 
-echo "5/9  Annuncio del nodo in rete…"
+echo "5/10  Annuncio del nodo in rete…"
 cat > /etc/avahi/services/mirto-node.service <<XML
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
@@ -240,7 +240,7 @@ XML
 chmod 644 /etc/avahi/services/mirto-node.service    # idem: con una umask stretta nascerebbe 0600
 sc reload avahi-daemon 2>/dev/null || sc restart avahi-daemon
 
-echo "6/9  Servizio del nodo…"
+echo "6/10  Servizio del nodo…"
 cat > /etc/systemd/system/mirto-node.service <<UNIT
 [Unit]
 Description=Mirto Node (camera, sirena, luci… per Mirto)
@@ -339,11 +339,69 @@ sc enable mirto-node >/dev/null 2>&1
 sc enable --now mirto-boot-segnali.path >/dev/null 2>&1
 sc restart mirto-node
 
+echo "7/10  Rete che non si addormenta, e una guardia che la rimette in piedi…"
+# **Un nodo che esce di rete e non rientra è un nodo rotto, chiunque sia la causa.**
+#
+# Il 5 e il 6/12/2026 questo nodo è sparito: prima per quasi diciotto ore, poi per sette, e la seconda
+# volta è tornato solo perché qualcuno ha staccato la spina. I registri di Mirto dicono che se ne andava
+# e rientrava da solo una decina di volte in una sera — quindi vivo, con la radio che lasciava
+# l'access point. In casa propria è una seccatura; su un nodo che sta in casa d'altri è il prodotto che
+# non funziona: nessuno sale su una scala per riavviare una telecamera, e il computer che lo guarda può
+# essere spento senza che questo cambi niente. Rientrare in rete è un lavoro del nodo.
+#
+# Due cose, nell'ordine in cui servono: togliere la causa più probabile, e mettere una guardia per tutte
+# le altre.
+mkdir -p /etc/NetworkManager/conf.d
+cat > /etc/NetworkManager/conf.d/mirto-wifi.conf <<CONF
+[connection]
+# Di serie la radio del Raspberry dorme fra un pacchetto e l'altro: consuma meno, e su un dispositivo a
+# batteria è giusto. Su un nodo attaccato alla presa non serve a niente, e il chip del Pi con il
+# risparmio acceso lascia l'access point e a volte non rientra. 2 vuol dire spento (3 acceso): vale per
+# ogni connessione, anche per quelle create dopo con «mirto-nodo wifi».
+wifi.powersave = 2
+CONF
+chmod 644 /etc/NetworkManager/conf.d/mirto-wifi.conf   # come gli annunci: una umask stretta lo farebbe 0600
+
+# La guardia sta in un file suo (`node/rete.sh`, copiato in $DEST come boot-segnali.sh): quello che
+# install.sh scrive dentro di sé non si rilegge e non si prova. Gira ogni minuto e fa due lavori con la
+# stessa misura: scrive una riga nel registro, e se il router non risponde riprova da sé, con una scala.
+install -d -m 755 /var/lib/mirto-node     # la memoria dell'ultimo riavvio, che sopravvive al riavvio
+cat > /etc/systemd/system/mirto-rete.service <<UNIT
+[Unit]
+Description=Mirto Node: battito e guardia della rete (una riga al minuto; rientra in rete da sé)
+
+[Service]
+Type=oneshot
+ExecStart=$DEST/rete.sh
+UNIT
+cat > /etc/systemd/system/mirto-rete.timer <<UNIT
+[Unit]
+Description=Mirto Node: batte e controlla la rete ogni minuto
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+UNIT
+sc daemon-reload
+sc enable --now mirto-rete.timer >/dev/null 2>&1
+if [ "$FIRST" = 0 ]; then
+  # Sulla connessione già in piedi la riga di NetworkManager vale dal prossimo collegamento: qui si
+  # spegne subito, altrimenti la prima notte utile è quella dopo.
+  [ -n "${RADIO_ORA:=$(iw dev 2>/dev/null | awk '/Interface/ {print $2; exit}')}" ] \
+    && iw dev "$RADIO_ORA" set power_save off >/dev/null 2>&1 || true
+  nmcli connection reload >/dev/null 2>&1 || true
+fi
+
+
 if [ "$FIRST" = 1 ]; then
   echo "Primo avvio: configurazione rigenerata, impronta $FP"
   exit 0
 fi
-echo "7/9  Registri che sopravvivono al riavvio…"
+echo "8/10  Registri che sopravvivono al riavvio…"
 # Di serie Raspberry Pi OS tiene il journal **in memoria**: a ogni accensione sparisce tutto. Finché il
 # nodo funziona non importa a nessuno; conta la notte in cui muore. Il 6/12/2026 questo nodo è sparito
 # dalla rete all'01:45 ed è tornato solo alle 08:44, riacceso a mano: sette ore di silenzio, e quando
@@ -368,8 +426,15 @@ MaxRetentionSec=1month
 CONF
 chmod 644 /etc/systemd/journald.conf.d/mirto.conf    # come gli annunci: una umask stretta lo farebbe 0600
 sc restart systemd-journald 2>/dev/null || true
+# **Il riavvio di journald non basta.** Successo qui il 6/12: la configurazione era installata alle 13:14,
+# e la notte dopo era perduta uguale. Finché journald non travasa, l'avvio in corso resta in
+# `/run/log/journal` (memoria) e `/var/log/journal` nasce vuota: i registri su disco cominciano dal
+# riavvio successivo — cioè dopo la notte che si voleva leggere. Con il travaso il nodo aggiornato alle
+# 13 può raccontare la notte stessa, e su un nodo di un tester l'aggiornamento e il guasto da capire
+# sono spesso lo stesso giorno.
+journalctl --flush >/dev/null 2>&1 || true
 
-echo "8/9  Controllo…"
+echo "9/10  Controllo…"
 sleep 3
 for s in mirto-node mediamtx; do
   if systemctl is-enabled "$s" >/dev/null 2>&1; then
@@ -377,7 +442,7 @@ for s in mirto-node mediamtx; do
   fi
 done
 
-echo "9/9  Fatto."
+echo "10/10  Fatto."
 echo
 echo "  Configurazione guidata:  mirto-nodo   (stato · wifi · audio · camera · abbina)"
 echo "  Indirizzo per Mirto:   https://$HOST.local:$PORT"

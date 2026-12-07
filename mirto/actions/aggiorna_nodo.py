@@ -36,7 +36,7 @@ from pathlib import Path
 # installato davvero: la 0.12.0 era stata messa a mano con rsync, che manda la cartella intera. Il
 # primo aggiornamento vero è fallito con «l'installazione non è andata a buon fine» e nient'altro.
 # Adesso l'elenco lo controlla una prova, che lo rilegge da `install.sh`.
-DA_MANDARE = ("mirto_node", "install.sh", "boot-segnali.sh", "firstboot.sh", "prepare_image.sh",
+DA_MANDARE = ("mirto_node", "install.sh", "boot-segnali.sh", "rete.sh", "firstboot.sh", "prepare_image.sh",
               "node.toml.example", "99-mirto-leds.rules", "README.md", "mirto-nodo")
 SALTA = ("__pycache__", ".pyc", ".pyo", ".DS_Store")
 MAX_PACCHETTO = 12 * 1024 * 1024      # lo stesso tetto che ha il nodo: meglio scoprirlo prima

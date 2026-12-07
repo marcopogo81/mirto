@@ -23,6 +23,29 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   Capped at 200 MB, rotated in 20 MB files, kept a month: weeks of a quiet node, and a bounded cost.
 - It goes in `install.sh` rather than in the first-boot script, so nodes already in the field get it at their
   next update instead of only new cards. Node 0.12.2.
+- **…and the log has to be on disk before the night it is wanted.** `Storage=persistent` went in on
+  6 December at 13:14, and the night after was lost just the same: restarting journald does not move the
+  running boot's log out of `/run/log/journal`, so on-disk logs begin at the *next* boot. Two nights
+  investigated, two nights without a record. The installer now asks for the flush, so a node updated at
+  one in the afternoon can account for that same night — which matters most on a tester's node, where the
+  update and the fault to explain are usually the same day.
+- **A node that drops off the network now puts itself back.** Mirto's own log tells what the node's could
+  not: on the evening of 5 December the node left and rejoined the network about ten times, coming back on
+  its own seven times out of ten, and the drop at 01:45 is simply the one it never recovered from. So it
+  was alive and off the air, not crashed. The cause outside the node is worth chasing — the computer
+  watching it may be asleep, the house router may stutter — but it does not change whose job this is:
+  **getting back on the network is the node's**. Nobody climbs a ladder to reboot a camera. A guard now
+  runs every minute and climbs: re-associate the radio after 3 minutes without the router, restart the
+  network manager after 6, reboot the node after 10 — and never more than one reboot an hour, because if
+  it is the house router that is off, rebooting every ten minutes does not switch it back on and only
+  wears the card while the house has no camera.
+- **The radio no longer goes to sleep**, which is the likeliest cause of all this: with power saving on,
+  the Pi's Wi-Fi chip leaves the access point and sometimes does not come back. Right on a battery device,
+  pointless on a node that lives on a wall socket. Turned off for every connection, including the ones the
+  user creates later.
+- **And the same guard writes the line that would have answered all of this in one night**: alive for how
+  long, which radio, what signal, whether the router answers, and the supply's throttling flag. A quiet
+  node writes nothing for hours, and a silence does not say whose it is.
 - **A sound event no longer photographs someone else's room.** A «broken glass» heard by the Mac's own
   microphone arrived with the video of the entrance camera, muted. The culprit was a fallback: *if no camera
   of this computer is on, any camera will do*. Both local cameras here were off, so the only one left was a

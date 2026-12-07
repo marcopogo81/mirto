@@ -581,3 +581,207 @@ class IRegistriSopravvivonoAlRiavvioTest(unittest.TestCase):
         self.assertEqual(len(totali), 1, f"i passi dichiarano totali diversi: {sorted(totali)}")
         self.assertEqual([n for n, _t in numeri], [str(i) for i in range(1, int(numeri[0][1]) + 1)],
                          "i passi non vanno da 1 al totale senza salti")
+
+
+class LaNotteSiLeggeSoloSeIRegistriSonoGiaSuDiscoTest(unittest.TestCase):
+    """Il 6/12 alle 13:14 abbiamo installato `Storage=persistent`. La notte dopo è andata perduta uguale.
+
+    Il motivo: `systemctl restart systemd-journald` **non sposta** il registro dell'avvio in corso. Fino
+    al travaso journald scrive in `/run/log/journal` (memoria), e `/var/log/journal` nasce vuota: i
+    registri su disco cominciano dal riavvio successivo. Così il 7/12 `journalctl --list-boots` mostrava
+    di nuovo **un avvio solo**, quello di dopo lo stacco della spina: due notti indagate, due notti
+    senza registro.
+
+    Si chiede con `journalctl --flush`. Su un nodo di un tester vale doppio: l'aggiornamento e il guasto
+    da capire sono spesso lo stesso giorno.
+    """
+
+    INSTALL = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+
+    def test_il_registro_dell_avvio_in_corso_finisce_su_disco(self):
+        self.assertIn("journalctl --flush", self.INSTALL,
+                      "senza il travaso la configurazione vale dal riavvio dopo, e la notte da leggere "
+                      "è proprio quella appena passata")
+
+    def test_il_travaso_viene_chiesto_dopo_il_riavvio_di_journald(self):
+        """Prima del riavvio il demone legge ancora la configurazione vecchia: il travaso non avviene."""
+        self.assertGreater(self.INSTALL.index("journalctl --flush"),
+                           self.INSTALL.index("sc restart systemd-journald"),
+                           "il travaso è chiesto prima che journald sappia di dover scrivere su disco")
+
+
+class LaRadioDelNodoNonVaInRisparmioTest(unittest.TestCase):
+    """La causa più probabile dei nodi che escono di rete, togliendola una volta per tutte.
+
+    Il chip Wi-Fi del Raspberry con il risparmio energetico acceso lascia l'access point e a volte non
+    rientra. Su un dispositivo a batteria il risparmio è giusto; su un nodo attaccato alla presa non
+    serve a niente e costa la casa.
+    """
+
+    INSTALL = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+
+    def test_il_risparmio_e_spento_per_ogni_connessione_presente_e_futura(self):
+        self.assertRegex(self.INSTALL, r"/etc/NetworkManager/conf\.d/\S*\.conf",
+                         "il risparmio energetico del Wi-Fi non è configurato")
+        self.assertRegex(self.INSTALL, r"wifi\.powersave\s*=\s*2",
+                         "wifi.powersave diverso da 2: 2 è l'unico valore che lo spegne")
+
+    def test_vale_anche_sulla_connessione_gia_in_piedi(self):
+        """Altrimenti la riga serve dal prossimo collegamento, e la notte da salvare è stanotte."""
+        self.assertRegex(self.INSTALL, r"set power_save off",
+                         "il risparmio resta acceso sulla radio già collegata")
+
+
+class LaGuardiaDellaReteTest(unittest.TestCase):
+    """**Un nodo che esce di rete e non rientra è rotto, chiunque sia la causa.**
+
+    Il 5 e il 6/12/2026 questo nodo è sparito per quasi diciotto ore e poi per sette, e la seconda volta
+    è tornato solo perché qualcuno ha staccato la spina. Si era chiamata in causa la rete di casa, e in
+    parte era vero — ma non cambia niente: il computer che guarda il nodo può essere spento, il router
+    può singhiozzare, e il nodo deve tornare raggiungibile da sé. Nessuno sale su una scala per
+    riavviare una telecamera.
+
+    La guardia gira ogni minuto e sale una scala: riassociare la radio, riavviare chi gestisce la rete,
+    riavviare il nodo. In quest'ordine, perché un buco di uno o due minuti rientra da sé — il 5/12 è
+    rientrato sette volte su dieci — e un rimedio dato troppo presto spegne la casa invece di curarla.
+
+    Queste prove non leggono il copione: lo **eseguono**, con un router finto che non risponde. È la
+    differenza fra credere che la scala sia giusta e vederla salire.
+    """
+
+    INSTALL = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+
+    @classmethod
+    def copione(cls) -> str:
+        """La guardia come viene consegnata al nodo: `node/rete.sh`, copiata in /opt da install.sh."""
+        return (ROOT / "node" / "rete.sh").read_text(encoding="utf-8")
+
+    def test_la_guardia_arriva_davvero_sul_nodo(self):
+        """Un copione che install.sh non copia è un copione che sul nodo non esiste."""
+        self.assertIn('"$HERE/rete.sh"', self.INSTALL, "install.sh non copia rete.sh in /opt")
+        self.assertIn("ExecStart=$DEST/rete.sh", self.INSTALL, "il servizio non punta alla guardia copiata")
+        self.assertRegex(self.INSTALL, r'chmod 755 .*\$DEST/rete\.sh',
+                         "arrivata con una umask stretta non sarebbe eseguibile")
+
+    def setUp(self):
+        solo_sul_pinguino(self)
+        self.bash = bash_che_funziona()
+        if not self.bash:
+            self.skipTest("senza una shell vera non si può eseguire la guardia")
+        self.casa = Path(tempfile.mkdtemp())
+        self.guardia = self.casa / "mirto-rete"
+        self.guardia.write_text(self.copione(), encoding="utf-8")
+        self.registro = self.casa / "comandi"
+        self.registro.touch()
+        self.finti = self.casa / "bin"
+        self.finti.mkdir()
+        self._finto("iw", f'''
+            if [ "$1" = dev ] && [ -z "$2" ]; then echo "	Interface wlan0"; exit 0; fi
+            if [ "$3" = link ]; then printf 'Connected to aa:bb\\n\\tSSID: Casa\\n\\tsignal: -67 dBm\\n'; exit 0; fi
+            echo "iw $*" >> "{self.registro}"
+        ''')
+        self._finto("ip", f'''
+            if [ "$1" = route ]; then echo "default via 192.168.1.1 dev wlan0"; exit 0; fi
+            echo "ip $*" >> "{self.registro}"
+        ''')
+        self._finto("ping", f'echo "ping $*" >> "{self.registro}"; exit "${{PING_ESITO:-0}}"')
+        self._finto("vcgencmd", "echo 'throttled=0x0'")
+        for c in ("nmcli", "systemctl"):
+            self._finto(c, f'echo "{c} $*" >> "{self.registro}"')
+
+    def _finto(self, nome: str, corpo: str) -> None:
+        f = self.finti / nome
+        f.write_text("#!/bin/sh\n" + corpo + "\nexit 0\n", encoding="utf-8")
+        f.chmod(0o755)
+
+    def _gira(self, *, router_risponde: bool, volte: int = 1) -> str:
+        import os
+        import subprocess
+        amb = dict(os.environ)
+        amb["PATH"] = f"{self.finti}:{amb['PATH']}"
+        amb["PING_ESITO"] = "0" if router_risponde else "1"
+        amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
+        amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
+        detto = []
+        for _ in range(volte):
+            res = subprocess.run([self.bash, str(self.guardia)], capture_output=True, text=True, env=amb)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            detto.append(res.stdout)
+        return "\n".join(detto)
+
+    def comandi(self) -> str:
+        return self.registro.read_text(encoding="utf-8")
+
+    def test_col_router_che_risponde_non_tocca_niente(self):
+        """La prova che la guardia non è una guardia cieca: quando tutto va, non fa nulla."""
+        detto = self._gira(router_risponde=True, volte=12)
+        self.assertIn("risponde=si", detto)
+        self.assertIn("buco=0min", detto)
+        for rimedio in ("nmcli", "systemctl"):
+            self.assertNotIn(rimedio, self.comandi(),
+                             f"la guardia tocca la rete ({rimedio}) con il router che risponde")
+
+    def test_un_minuto_o_due_di_buco_non_scatenano_niente(self):
+        """Il 5/12 il nodo è rientrato da sé sette volte su dieci, in uno o due minuti."""
+        self._gira(router_risponde=False, volte=2)
+        self.assertNotIn("nmcli", self.comandi(), "basta un buco di due minuti per muovere la rete")
+        self.assertNotIn("systemctl", self.comandi(), "basta un buco di due minuti per riavviare")
+
+    def test_la_scala_sale_nell_ordine_giusto(self):
+        self._gira(router_risponde=False, volte=10)
+        c = self.comandi()
+        self.assertIn("nmcli device disconnect wlan0", c, "non riassocia mai la radio")
+        self.assertIn("systemctl restart NetworkManager", c, "non riavvia mai chi gestisce la rete")
+        self.assertIn("systemctl reboot", c, "non riavvia il nodo nemmeno dopo dieci minuti")
+        self.assertLess(c.index("nmcli device disconnect"), c.index("systemctl restart NetworkManager"),
+                        "riavvia NetworkManager prima di provare a riassociare")
+        self.assertLess(c.index("systemctl restart NetworkManager"), c.index("systemctl reboot"),
+                        "riavvia il nodo prima di aver provato i rimedi leggeri")
+
+    def test_il_nodo_non_si_riavvia_a_raffica(self):
+        """Se è il router di casa a essere spento, riavviarsi ogni dieci minuti non lo riaccende.
+
+        Consumerebbe la microSD e terrebbe la casa senza camera proprio mentre non c'è nessuno.
+        """
+        detto = self._gira(router_risponde=False, volte=25)
+        self.assertEqual(self.comandi().count("systemctl reboot"), 1,
+                         "più di un riavvio in venticinque minuti: è un nodo che si distrugge da sé")
+        self.assertIn("ho già riavviato meno di un'ora fa", detto,
+                      "il nodo non dice perché non riavvia: nel registro sembrerebbe un guasto")
+
+    def test_il_conto_riparte_da_zero_dopo_che_la_rete_e_tornata(self):
+        """Senza azzerare, un buco di quattro minuti fa scattare i rimedi al **primo** minuto del buco dopo.
+
+        È la differenza fra una guardia e un nodo nervoso: la sera del 5/12 ci sono stati dieci buchi, e
+        sommandoli il nodo si sarebbe riavviato tre volte senza che servisse.
+        """
+        self._gira(router_risponde=False, volte=2)     # sotto il primo rimedio: non deve toccare niente
+        self._gira(router_risponde=True, volte=2)      # la rete torna
+        detto = self._gira(router_risponde=False, volte=2)
+        self.assertIn("buco=1min", detto, "il conto non è ripartito da zero")
+        self.assertNotIn("nmcli", self.comandi(),
+                         "i minuti del buco vecchio si sommano a quelli del nuovo")
+
+    def test_la_riga_dice_le_tre_cose_che_servono_il_giorno_dopo(self):
+        """Vivo o no, radio e segnale, alimentazione: le tre risposte che due notti non hanno avuto."""
+        detto = self._gira(router_risponde=True)
+        self.assertRegex(detto, r"vivo da \d+s", "non si saprà se il nodo era vivo durante il buco")
+        self.assertIn("segnale=-67 dBm", detto, "non si saprà quanto era forte il segnale")
+        self.assertIn("alimentazione=0x0", detto, "non si saprà se è stato un calo di tensione")
+
+    def test_il_conto_dei_minuti_si_azzera_al_riavvio_e_la_memoria_no(self):
+        """Due file con due vite diverse: se si scambiassero, la guardia dimenticherebbe i riavvii."""
+        c = self.copione()
+        self.assertRegex(c, r'CONTO="\$\{MIRTO_RETE_CONTO:-/run/', "il conto del buco in corso non sta in /run")
+        self.assertRegex(c, r'MEMORIA="\$\{MIRTO_RETE_MEMORIA:-/var/lib/',
+                         "la memoria dei riavvii sta in un posto che il riavvio cancella")
+
+    def test_la_guardia_parte_da_se_al_riavvio(self):
+        self.assertRegex(self.INSTALL, r"sc enable --now mirto-rete\.timer",
+                         "una guardia da accendere a mano non c'è la notte che serve")
+
+    def test_batte_almeno_una_volta_al_minuto(self):
+        trovato = re.search(r"OnUnitActiveSec=(\d+)(min|s)?\b", self.INSTALL)
+        self.assertTrue(trovato, "il timer della guardia non dice ogni quanto gira")
+        secondi = int(trovato.group(1)) * (60 if trovato.group(2) == "min" else 1)
+        self.assertLessEqual(secondi, 60, "più di un minuto fra due giri: un buco breve non si vede")

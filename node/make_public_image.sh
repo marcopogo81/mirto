@@ -149,9 +149,9 @@ chmod -R u=rwX,go=rX "$MNT/opt/mirto-node"
 # avuto l'unita' che sorveglia «disco-da-fare» e un copione che non sa cosa farne - le finestre del
 # Wi-Fi, dell'audio e del disco avrebbero detto «sto cercando» senza che partisse niente.
 install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" \
-  "$HERE/boot-segnali.sh" "$MNT/opt/mirto-node/"
+  "$HERE/boot-segnali.sh" "$HERE/rete.sh" "$MNT/opt/mirto-node/"
 install -m 644 "$HERE/node.toml.example" "$HERE/99-mirto-leds.rules" "$MNT/opt/mirto-node/"
-for f in install.sh firstboot.sh prepare_image.sh boot-segnali.sh node.toml.example 99-mirto-leds.rules; do
+for f in install.sh firstboot.sh prepare_image.sh boot-segnali.sh rete.sh node.toml.example 99-mirto-leds.rules; do
   cmp -s "$HERE/$f" "$MNT/opt/mirto-node/$f" \
     || { echo "     ✗ $f dentro l'immagine non e' quello di questa cartella"; exit 1; }
 done
