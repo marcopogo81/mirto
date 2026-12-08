@@ -65,9 +65,20 @@ un_giro() {
 
   if [ "$BUCO" -eq "$RIASSOCIA" ]; then
     echo "Niente router da $BUCO minuti: riassocio la radio."
+    # **Mai `nmcli device disconnect`.** Mette la scheda in «scollegata a mano», e in quello stato
+    # NetworkManager non si riconnette piu da solo: se il `connect` che segue fallisce - per esempio
+    # perche proprio in quel momento il router non ce - la radio resta giu per decisione, non per
+    # guasto, e ci resta finche qualcuno non la rialza. **Un rimedio non deve poter diventare il
+    # guasto.** `connection up` riattiva il profilo - riassocia se e gia su, collega se e giu - e non
+    # mette mai la scheda in quello stato. Scritto l8/12, dopo averlo raccontato a Marco come rischio
+    # che mi ero preso senza dirglielo.
     if [ -n "$RADIO" ] && command -v nmcli >/dev/null 2>&1; then
-      nmcli device disconnect "$RADIO" >/dev/null 2>&1 || true
-      nmcli device connect "$RADIO" >/dev/null 2>&1 || true
+      PROFILO="$(nmcli -t -g GENERAL.CONNECTION device show "$RADIO" 2>/dev/null)"
+      if [ -n "$PROFILO" ] && [ "$PROFILO" != "--" ]; then
+        nmcli connection up "$PROFILO" >/dev/null 2>&1 || true
+      else
+        nmcli device connect "$RADIO" >/dev/null 2>&1 || true
+      fi
     elif [ -n "$RADIO" ]; then
       # nodo senza NetworkManager (Pi OS vecchio, o rete configurata a mano): si spegne e riaccende
       ip link set "$RADIO" down >/dev/null 2>&1 || true

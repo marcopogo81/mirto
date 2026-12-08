@@ -686,8 +686,11 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         ''')
         self._finto("ping", f'echo "ping $*" >> "{self.registro}"; exit "${{PING_ESITO:-0}}"')
         self._finto("vcgencmd", "echo 'throttled=0x0'")
-        for c in ("nmcli", "systemctl"):
-            self._finto(c, f'echo "{c} $*" >> "{self.registro}"')
+        # Il finto nmcli deve saper rispondere **una** domanda: come si chiama il profilo attivo.
+        # Senza, la guardia prende il ramo di riserva e la prova non guarda quello che gira davvero.
+        self._finto("nmcli", f'echo "nmcli $*" >> "{self.registro}"\n'
+                             'if [ "$1" = -t ] && [ "$3" = GENERAL.CONNECTION ]; then echo Casa; fi')
+        self._finto("systemctl", f'echo "systemctl $*" >> "{self.registro}"')
 
     def _finto(self, nome: str, corpo: str) -> None:
         f = self.finti / nome
@@ -730,10 +733,12 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
     def test_la_scala_sale_nell_ordine_giusto(self):
         self._gira(router_risponde=False, volte=10)
         c = self.comandi()
-        self.assertIn("nmcli device disconnect wlan0", c, "non riassocia mai la radio")
+        self.assertIn("nmcli connection up Casa", c, "non riassocia mai la radio")
+        self.assertNotIn("device disconnect", c,
+                         "scollega la radio a mano: se il collegamento dopo fallisce resta giù")
         self.assertIn("systemctl restart NetworkManager", c, "non riavvia mai chi gestisce la rete")
         self.assertIn("systemctl reboot", c, "non riavvia il nodo nemmeno dopo dieci minuti")
-        self.assertLess(c.index("nmcli device disconnect"), c.index("systemctl restart NetworkManager"),
+        self.assertLess(c.index("nmcli connection up"), c.index("systemctl restart NetworkManager"),
                         "riavvia NetworkManager prima di provare a riassociare")
         self.assertLess(c.index("systemctl restart NetworkManager"), c.index("systemctl reboot"),
                         "riavvia il nodo prima di aver provato i rimedi leggeri")
@@ -903,3 +908,52 @@ class LaLibreriaDiSuoniCheArrivaColProgrammaTest(unittest.TestCase):
                         "l'immagine pubblica non li porta dentro")
         self.assertIn('"suoni"', (ROOT / "mirto" / "actions" / "aggiorna_nodo.py").read_text(encoding="utf-8"),
                       "l'aggiornamento da Mirto non li manda")
+
+
+class SenzaSudoESenzaRimediCheDiventanoGuastiTest(unittest.TestCase):
+    """Due correzioni dell'8/12, nate dalla stessa giornata storta.
+
+    La prima la chiede Marco dopo la quarta password: *«voglio darti accesso a lanciare te questi
+    comandi»*. La via breve non è dare poteri, è **togliere il `sudo` da dove non serve**: i registri
+    si leggono con l'appartenenza al gruppo `systemd-journal`, che esiste apposta. Ogni diagnosi di
+    questi tre giorni è passata da un `sudo journalctl`, cioè da una password scritta a mano.
+
+    La seconda è un rischio che mi ero preso senza dirlo, e che gli ho raccontato quando ha chiesto se
+    l'aggiornamento avesse combinato guai: la guardia riassociava la radio con `nmcli device
+    disconnect` seguito da `connect`. **`disconnect` mette la scheda in «scollegata a mano», e in
+    quello stato NetworkManager non si riconnette più da solo**: se il `connect` falliva — per esempio
+    perché proprio in quel momento il router si stava spostando — la radio restava giù per decisione.
+    Un rimedio che può diventare il guasto che doveva curare non è un rimedio.
+    """
+
+    INSTALL = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+    GUARDIA = (ROOT / "node" / "rete.sh").read_text(encoding="utf-8")
+
+    def test_chi_ha_installato_puo_leggere_i_registri_senza_sudo(self):
+        self.assertIn("systemd-journal", self.INSTALL, "i registri restano dietro a un sudo")
+        self.assertIn('usermod -aG systemd-journal "$SUDO_USER"', self.INSTALL,
+                      "il gruppo non viene dato a chi ha installato il nodo")
+
+    def test_e_il_nome_dell_utente_non_e_scritto_a_mano(self):
+        """`$SUDO_USER` lo dice chi ha lanciato il comando: «mirto» scritto qui sarebbe sbagliato sul
+        primo nodo installato da un utente che si chiama in un altro modo."""
+        riga = next((r for r in self.INSTALL.splitlines() if "usermod -aG systemd-journal" in r), "")
+        self.assertIn("SUDO_USER", riga, f"nome di utente scritto a mano: {riga.strip()}")
+
+    def comandi(self) -> str:
+        """Quello che la guardia **fa**, senza i commenti.
+
+        Il commento che spiega perché `device disconnect` non c'è contiene quelle due parole: una
+        prova che cerca nel testo intero vieta di spiegare la regola che fa rispettare.
+        """
+        return "\n".join(r for r in self.GUARDIA.splitlines() if not r.lstrip().startswith("#"))
+
+    def test_la_guardia_non_scollega_mai_la_radio_a_mano(self):
+        self.assertNotIn("device disconnect", self.comandi(),
+                         "è tornato `nmcli device disconnect`: se il `connect` dopo fallisce, la "
+                         "radio resta giù per decisione e nessuno la rialza più")
+
+    def test_ma_la_riassocia_lo_stesso(self):
+        """Togliere il rimedio sbagliato senza metterne uno giusto sarebbe peggio di prima."""
+        self.assertRegex(self.comandi(), r"nmcli connection up",
+                         "la guardia non riassocia più niente a tre minuti")

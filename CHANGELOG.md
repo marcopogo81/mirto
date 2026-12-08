@@ -66,6 +66,20 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **A remedy must not be able to become the fault.** The guard re-associated the radio with `nmcli
+  device disconnect` followed by `connect`. But `disconnect` puts the card into «manually
+  disconnected», and in that state NetworkManager stops reconnecting on its own: if the `connect` that
+  follows fails — because at that exact moment the router is being moved, say — the radio stays down by
+  decision, not by fault, and stays there until someone lifts it. `nmcli connection up` on the active
+  profile re-associates when it is up and connects when it is down, and can never leave the card in
+  that state. Owned up to it on 8 December when Marco asked whether the update had broken something:
+  it had not, but this was a risk taken and not mentioned.
+- **The logs no longer need `sudo` to be read.** Marco, 8 December, after the fourth password of the
+  day: *«I want to give you access to run these commands yourself»*. The short road is not more power,
+  it is removing the `sudo` from where it was never needed: the journal is readable through membership
+  of the `systemd-journal` group, which exists for exactly this. Every diagnosis of those three days
+  went through a hand-typed password. The installer adds whoever installed the node — `$SUDO_USER`,
+  not a name written here, which would be wrong on the first node installed by someone else.
 - **The node's sound library can now hold files, not just mathematics.** Marco, 8 December, with his
   son at the piano: *«I want this to be the sound for Mirto, so we put it in the repo, I'm not
   uploading anything by hand, it's part of the library»*. Until then the «ours» sounds were only the

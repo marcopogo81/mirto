@@ -443,6 +443,15 @@ sc restart systemd-journald 2>/dev/null || true
 # 13 può raccontare la notte stessa, e su un nodo di un tester l'aggiornamento e il guasto da capire
 # sono spesso lo stesso giorno.
 journalctl --flush >/dev/null 2>&1 || true
+# **E si devono poter leggere senza `sudo`.** Marco, 8/12, dopo la quarta password della giornata:
+# *«voglio darti accesso a lanciare te questi comandi»*. La via breve è togliere il `sudo` da dove non
+# serve: i registri si leggono con l'appartenenza al gruppo `systemd-journal`, che è fatto apposta.
+# Chi ha installato il nodo è `$SUDO_USER` — non lo scriviamo noi, lo dice chi ha lanciato il comando:
+# un nome di utente messo a mano qui sarebbe sbagliato sul primo nodo con un utente diverso.
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  usermod -aG systemd-journal "$SUDO_USER" 2>/dev/null \
+    && echo "     «$SUDO_USER» puo' leggere i registri senza sudo (dal prossimo accesso)"
+fi
 
 echo "9/10  Controllo…"
 sleep 3
