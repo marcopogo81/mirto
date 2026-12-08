@@ -82,6 +82,7 @@ from pathlib import Path
 
 from . import API_VERSION, __version__
 from .audio import (BUILTIN_SOUNDS, OUTPUTS, RATE, AudioError, AudioPlayer, alsa_cards,
+                    suoni_di_libreria,
                     audio_choices, casse_abbinate, chime_pcm, mic_choices, quale_cassa,
                     schermo_attaccato, siren_pcm, wav_to_pcm)
 from . import mixer
@@ -1423,7 +1424,10 @@ class Node:
         quanto può durare e quanto può pesare, invece di aspettare un minuto per sentirsi dire di no.
         """
         d = self._suoni_device()
-        nostri = set(BUILTIN_SOUNDS)
+        # «Nostri» sono quelli che arrivano col programma: generati dal nodo **e** i file della
+        # libreria (`node/suoni/`). Per chi guarda l'elenco la differenza non esiste — non li ha messi
+        # lui e non li può togliere — ed è l'unica cosa che quella parola dice.
+        nostri = set(BUILTIN_SOUNDS) | set(suoni_di_libreria())
         suoni = [{"nome": n, "secondi": round(d.length(n), 2), "nostro": n in nostri}
                  for n in (d.names() if d else [])]
         return {"suoni": suoni, "massimo_s": MAX_SUONO_SECONDI, "massimo_byte": MAX_SUONO_BYTE,
@@ -1514,7 +1518,7 @@ class Node:
                        str(dati.get("nome") or "").strip().rsplit(".", 1)[0].lower())[:40].strip("_-")
         if not nome:
             raise ActionError("serve un nome per il suono", 400)
-        if nome in BUILTIN_SOUNDS:
+        if nome in BUILTIN_SOUNDS or nome in suoni_di_libreria():
             raise ActionError(f"«{nome}» è un suono nostro: scegline un altro nome", 409)
         try:
             crudo = base64.b64decode(str(dati.get("wav") or ""), validate=True)
@@ -1545,6 +1549,11 @@ class Node:
         nome = str(dati.get("nome") or "").strip().lower()
         if nome in BUILTIN_SOUNDS:
             raise ActionError(f"«{nome}» è un suono nostro: non è un file, è generato dal nodo", 409)
+        if nome in suoni_di_libreria():
+            # Un file c'è, ma non è suo: arriva con il programma e torna al primo aggiornamento.
+            # Dirgli «non si può» e basta lo manderebbe a cercarlo sul disco del nodo.
+            raise ActionError(f"«{nome}» arriva con Mirto: per toglierlo si toglie dalla libreria "
+                              "del programma, non da questo nodo", 409)
         if d is None or nome not in d.sounds:
             raise ActionError(f"suono «{nome}» non presente sul nodo", 404)
         if self.cartella_suoni:

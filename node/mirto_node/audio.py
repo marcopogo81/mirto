@@ -427,13 +427,51 @@ def wav_to_pcm(data: bytes, rate: int = RATE, max_seconds: float = 30.0) -> byte
     return vals.tobytes()
 
 
-def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE) -> dict[str, bytes]:
-    """Suoni dei dissuasori: quelli generati dal nodo più i WAV della cartella (stesso nome = sostituisce)."""
+# **La libreria che arriva col programma.** Fino all'8/12 i suoni «nostri» erano solo quelli che il
+# nodo si compone da sé (`BUILTIN_SOUNDS`): non esistevano come file, e un suono registrato in casa si
+# poteva solo caricare a mano su ogni nodo. Marco, 8/12, con il pianoforte di suo figlio: *«voglio che
+# sia questo il suono per Mirto, quindi lo mettiamo nel repo, non carico a mano nulla, fa parte della
+# libreria»*. Giusto: un suono che vogliamo su ogni nodo è parte del programma, non una cosa che chi
+# installa deve rifare.
+#
+# La cartella sta **accanto al pacchetto**: nel repository è `node/suoni/`, installata è
+# `/opt/mirto-node/suoni/`, e in tutt'e due i casi è `../suoni` rispetto a questo file. Così non c'è un
+# percorso scritto in due posti che un giorno litiga con l'altro.
+CARTELLA_LIBRERIA = Path(__file__).resolve().parent.parent / "suoni"
+
+
+def nome_di_suono(gambo: str) -> str:
+    """Il nome con cui un file compare nella libreria. Stessa regola per i nostri e per i tuoi."""
+    return re.sub(r"[^\w-]", "_", str(gambo).lower())[:40]
+
+
+def suoni_di_libreria(cartella: Path | None = None) -> list[str]:
+    """I nomi dei suoni che arrivano col programma: file, non matematica.
+
+    Serve al nodo per due risposte: dire a Mirto che sono **nostri** (quindi non si tolgono), e
+    rifiutare un caricamento che ne prenderebbe il nome.
+    """
+    c = Path(cartella) if cartella is not None else CARTELLA_LIBRERIA
+    if not c.is_dir():
+        return []
+    return sorted(nome_di_suono(p.stem) for p in c.glob("*.wav"))
+
+
+def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE,
+                libreria: Path | None = None) -> dict[str, bytes]:
+    """Suoni dei dissuasori: quelli generati dal nodo, quelli della libreria, poi i WAV di chi usa.
+
+    L'ordine è quello: un file della libreria **non** può essere coperto da un caricamento, perché il
+    nodo rifiuta già quel nome — ma se un giorno ci finisse dentro lo stesso, quello di casa resta
+    l'ultimo a parlare, e un suono che l'utente sente suo è meglio di uno nostro che non ha chiesto.
+    """
     sounds = {name: fn(volume=volume, rate=rate) for name, fn in BUILTIN_SOUNDS.items()}
-    if folder and Path(folder).is_dir():
-        for p in sorted(Path(folder).glob("*.wav")):
+    for cartella in (Path(libreria) if libreria is not None else CARTELLA_LIBRERIA, folder):
+        if not cartella or not Path(cartella).is_dir():
+            continue
+        for p in sorted(Path(cartella).glob("*.wav")):
             try:
-                sounds[re.sub(r"[^\w-]", "_", p.stem.lower())[:40]] = wav_to_pcm(p.read_bytes(), rate)
+                sounds[nome_di_suono(p.stem)] = wav_to_pcm(p.read_bytes(), rate)
             except Exception as exc:  # noqa: BLE001
                 log.warning("Suono %s ignorato: %s", p.name, exc)
     return sounds

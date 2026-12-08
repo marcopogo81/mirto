@@ -822,3 +822,84 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
                              capture_output=True, text=True, env=amb)
         battiti = res.stdout.count("vivo da ")
         self.assertGreaterEqual(battiti, 2, f"in quattro secondi ha battuto {battiti} volte:\n{res.stdout}")
+
+
+class LaLibreriaDiSuoniCheArrivaColProgrammaTest(unittest.TestCase):
+    """**Un suono che distribuiamo noi va dichiarato e deve stare nei limiti del nodo.**
+
+    Marco, 8/12, col pianoforte di suo figlio: *«voglio che sia questo il suono per Mirto, quindi lo
+    mettiamo nel repo, non carico a mano nulla, fa parte della libreria»*. Fino a quel giorno i suoni
+    «nostri» erano solo quelli che il nodo si compone da sé — nessun file, nessuna licenza da
+    verificare, come dice il commento di `load_generated`. Un file cambia le cose: arriva su ogni
+    nodo, e di ognuno si deve sapere chi l'ha fatto e con che diritto.
+
+    Due prove, e nessuna delle due conosce i nomi dei file: li chiede alla cartella. Un suono aggiunto
+    domani è coperto da sé, che è l'unico modo perché un elenco scritto a mano non invecchi — la
+    stessa lezione dei modelli mancanti nei crediti, il 7/12.
+    """
+
+    CARTELLA = ROOT / "node" / "suoni"
+
+    def wav(self) -> list:
+        return sorted(self.CARTELLA.glob("*.wav"))
+
+    def test_ogni_suono_sta_nei_limiti_che_il_nodo_accetta(self):
+        """Trenta secondi e 2 MB: sono i limiti del nodo, e un file nostro non può essere l'eccezione.
+
+        Il nodo li fa rispettare a chi carica a mano; questi file non passano da lì, quindi se nessuno
+        guardasse potremmo spedire un suono che il nodo stesso rifiuterebbe.
+        """
+        import struct
+        import wave
+
+        from mirto_node.server import MAX_SUONO_BYTE, MAX_SUONO_SECONDI  # noqa: PLC0415
+
+        self.assertTrue(self.wav(), "la cartella dei suoni è vuota: la prova non prova niente")
+        for p in self.wav():
+            with self.subTest(p.name):
+                self.assertLessEqual(p.stat().st_size, MAX_SUONO_BYTE,
+                                     f"{p.name} pesa più di quanto il nodo accetti")
+                with wave.open(str(p), "rb") as w:
+                    secondi = w.getnframes() / float(w.getframerate() or 1)
+                    self.assertEqual(w.getnchannels(), 1, f"{p.name} non è mono")
+                    self.assertEqual(w.getsampwidth(), 2, f"{p.name} non è a 16 bit")
+                    self.assertEqual(w.getframerate(), 22050, f"{p.name} non è a 22050 Hz")
+                self.assertLessEqual(secondi, MAX_SUONO_SECONDI,
+                                     f"{p.name} dura {secondi:.1f} s: il nodo lo taglierebbe")
+                del struct
+
+    def test_ogni_suono_e_scritto_nel_registro_della_cartella(self):
+        """Di chi è, e con che diritto lo distribuiamo. Vale per un suono come per un modello."""
+        registro = (self.CARTELLA / "README.md").read_text(encoding="utf-8")
+        for p in self.wav():
+            with self.subTest(p.name):
+                self.assertIn(p.name, registro, f"{p.name} arriva coi nodi e non è dichiarato")
+
+    def test_il_nodo_li_chiama_nostri_e_non_si_tolgono(self):
+        """Chi guarda l'elenco non deve distinguere un suono calcolato da uno che è un file: per lui
+        la parola «nostro» dice una cosa sola, «non l'ho messo io e non lo posso togliere»."""
+        from mirto_node.audio import BUILTIN_SOUNDS, load_sounds, suoni_di_libreria  # noqa: PLC0415
+
+        nomi = suoni_di_libreria()
+        self.assertEqual(nomi, sorted(p.stem.lower() for p in self.wav()),
+                         "i nomi della libreria non corrispondono ai file")
+        self.assertFalse(set(nomi) & set(BUILTIN_SOUNDS),
+                         "un file ha lo stesso nome di un suono calcolato: uno dei due sparisce")
+        suoni = load_sounds(None)
+        for n in nomi:
+            self.assertIn(n, suoni, f"{n} non viene caricato dal nodo")
+            self.assertTrue(suoni[n], f"{n} è caricato vuoto")
+
+    def test_arrivano_sul_nodo_in_tutt_e_tre_i_modi(self):
+        """Installazione, immagine pubblica e aggiornamento da Mirto: se ne manca uno, un nodo ha la
+        libreria e un altro no, e nessuno sa più cosa c'è sopra ciascuno."""
+        def copia(copione: str, dove: str) -> bool:
+            righe = (ROOT / "node" / copione).read_text(encoding="utf-8").splitlines()
+            return any("$HERE/suoni" in r and dove in r for r in righe)
+
+        self.assertTrue(copia("install.sh", "$DEST/suoni/"),
+                        "l'installazione non copia i suoni dalla cartella del programma")
+        self.assertTrue(copia("make_public_image.sh", "/opt/mirto-node/suoni/"),
+                        "l'immagine pubblica non li porta dentro")
+        self.assertIn('"suoni"', (ROOT / "mirto" / "actions" / "aggiorna_nodo.py").read_text(encoding="utf-8"),
+                      "l'aggiornamento da Mirto non li manda")

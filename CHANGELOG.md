@@ -39,6 +39,21 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   network manager after 6, reboot the node after 10 — and never more than one reboot an hour, because if
   it is the house router that is off, rebooting every ten minutes does not switch it back on and only
   wears the card while the house has no camera.
+- **The node's sound library can now hold files, not just mathematics.** Marco, 8 December, with his
+  son at the piano: *«I want this to be the sound for Mirto, so we put it in the repo, I'm not
+  uploading anything by hand, it's part of the library»*. Until then the «ours» sounds were only the
+  ones the node composes for itself — no files, no licence to check, as `load_generated` says — and a
+  sound recorded at home could only be uploaded by hand, node by node. A sound we want on every node
+  is part of the program. So `node/suoni/` ships with the node, through all three roads at once (the
+  installer, the public image, and the update Mirto sends), and its sounds read as «ours»: not yours
+  to remove, because they come back with the next update — and the node says so in those words rather
+  than a bare refusal.
+- **And a shipped sound is a thing we distribute**, so two guardians that ask the folder rather than a
+  list someone wrote: each file must fit what the node itself accepts from anyone else (30 seconds,
+  2 MB, mono 22 kHz 16-bit — we do not get to be the exception), and each must be written down in
+  `node/suoni/README.md` with who made it and under what right. The first sound in there is a 7.5 s
+  piano «Jingle Bells»; its melody (Pierpont, 1857) is public domain and the recording is the
+  family's, under the project's licence.
 - **Eight sound-alert actions where there should have been two.** Moving the ten sound checkboxes into
   actions (6 December) was meant to convert once and then stop: the migration deleted the two old keys
   and bailed out if they were missing. But they also sat in the defaults, and defaults are merged into

@@ -150,6 +150,11 @@ chmod -R u=rwX,go=rX "$MNT/opt/mirto-node"
 # Wi-Fi, dell'audio e del disco avrebbero detto «sto cercando» senza che partisse niente.
 install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" \
   "$HERE/boot-segnali.sh" "$HERE/rete.sh" "$MNT/opt/mirto-node/"
+# i suoni che arrivano col programma
+if [ -d "$HERE/suoni" ]; then
+  install -d "$MNT/opt/mirto-node/suoni"
+  find "$HERE/suoni" -maxdepth 1 -name "*.wav" -exec install -m 644 {} "$MNT/opt/mirto-node/suoni/" \;
+fi
 install -m 644 "$HERE/node.toml.example" "$HERE/99-mirto-leds.rules" "$MNT/opt/mirto-node/"
 for f in install.sh firstboot.sh prepare_image.sh boot-segnali.sh rete.sh node.toml.example 99-mirto-leds.rules; do
   cmp -s "$HERE/$f" "$MNT/opt/mirto-node/$f" \

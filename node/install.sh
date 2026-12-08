@@ -74,6 +74,14 @@ install -d "$DEST"
 if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST/mirto_node"
   cp -r "$HERE/mirto_node" "$DEST/"
+  # I suoni che arrivano col programma (node/suoni/). Si rifa' da zero come il pacchetto: un file
+  # tolto dalla libreria deve sparire anche dai nodi gia' installati, altrimenti resta li' per sempre
+  # su un nodo e non su un altro, e nessuno sa piu' cosa c'e' sopra ciascuno.
+  rm -rf "$DEST/suoni"
+  if [ -d "$HERE/suoni" ]; then
+    install -d "$DEST/suoni"
+    find "$HERE/suoni" -maxdepth 1 -name '*.wav' -exec install -m 644 {} "$DEST/suoni/" \;
+  fi
   # servono anche sul nodo: primo avvio dell'immagine e reinstallazione senza la cartella del Mac
   install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" "$HERE/boot-segnali.sh" "$HERE/rete.sh" "$DEST/"
   install -m 644 "$HERE/node.toml.example" "$HERE/99-mirto-leds.rules" "$DEST/"

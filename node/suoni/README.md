@@ -1,0 +1,22 @@
+# I suoni che arrivano col programma
+
+Qui stanno i suoni della **libreria del nodo** che sono file. Gli altri — rapace, falco, sparo,
+cannoncino, allarme corvi — non sono file: il nodo se li compone con qualche riga di matematica
+(`audio.BUILTIN_SOUNDS`), e per quelli non c'è niente da scrivere qui.
+
+Un file in questa cartella arriva su ogni nodo con l'installazione, compare nella libreria dei suoni
+come **nostro**, e non si può togliere né sovrascrivere con un suono caricato a mano: per toglierlo si
+toglie da qui e si aggiorna il nodo.
+
+Ogni file va scritto in questa tabella **prima** di essere aggiunto, e una prova lo pretende: un suono
+che arriva con il programma lo distribuiamo noi, quindi di ognuno si deve sapere chi l'ha fatto e con
+che diritto — è la stessa regola dei modelli in `THIRD_PARTY_NOTICES.md`.
+
+I limiti sono quelli del nodo, e anche quelli li tiene una prova: **al massimo 30 secondi e 2 MB**,
+mono, 22050 Hz, 16 bit. Si prepara così:
+
+    ffmpeg -i partenza.m4a -vn -ac 1 -ar 22050 -c:a pcm_s16le -af "volume=-1.8dB" -t 30 nome.wav
+
+| file | cos'è | di chi è | note |
+|---|---|---|---|
+| `jingle_bells.wav` | il ritornello di *Jingle Bells* al pianoforte, 7,5 s | registrato dal figlio di Marco Dalicco l'8/12/2026, e distribuito con Mirto sotto la licenza del progetto (Apache-2.0) | la melodia di J. L. Pierpont (1857) è di pubblico dominio. Dal file originale: 1,8 dB di margine sotto il fondo scala, perché i picchi erano incollati al soffitto e una cassa piccola su un picco schiacciato fa un crepitio invece di una nota |
