@@ -63,7 +63,7 @@ from ..credentials import (
 from ..notify.email import PRESETS
 from . import theme as T
 from .cards import settings_style
-from .guide import aiuto_in_fondo, guide_link, help_box
+from .guide import aiuto_in_fondo, guide_link, help_box, scorre, spiega, spiega_le_etichette
 from .testi import nodi_trovati, prova_si_sente
 from .widgets import ElencoDiSpunte, GrigliaDiBox, GrigliaDiSpunte
 from ..i18n import N_, _, questo_computer
@@ -134,17 +134,17 @@ class SettingsDialog(QDialog):
         # Tenuta da parte: serve a chi deve sapere **quali schede ci sono** senza frugare fra i figli
         # del layout — le prove che controllano dove e' finita una cosa dopo un riordino (25/10).
         self.tabs = tabs = QTabWidget()
-        tabs.addTab(aiuto_in_fondo(self._tab_general()), _("Generale"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_general())), _("Generale"))
         # Una scheda sola per tutto quello che il programma **riconosce**, con dentro due
         # sottoschede. L'aiuto sta dentro ognuna delle due, non qui: sono due argomenti diversi.
-        tabs.addTab(self._tab_ai(), _("AI"))
-        tabs.addTab(aiuto_in_fondo(self._tab_recording()), _("Registrazione"))
-        tabs.addTab(aiuto_in_fondo(self._tab_schedule()), _("Programmazione"))
-        tabs.addTab(aiuto_in_fondo(self._tab_presence()), _("Presenza"))
-        tabs.addTab(aiuto_in_fondo(self._tab_notifications()), _("Notifiche"))
-        tabs.addTab(aiuto_in_fondo(self._tab_nodes_actions()), _("Nodi"))
-        tabs.addTab(aiuto_in_fondo(self._tab_smarthome()), _("SmartHome"))
-        tabs.addTab(aiuto_in_fondo(self._tab_actions()), _("Azioni"))
+        tabs.addTab(scorre(self._tab_ai()), _("AI"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_recording())), _("Registrazione"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_schedule())), _("Programmazione"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_presence())), _("Presenza"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_notifications())), _("Notifiche"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_nodes_actions())), _("Nodi"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_smarthome())), _("SmartHome"))
+        tabs.addTab(scorre(aiuto_in_fondo(self._tab_actions())), _("Azioni"))
         # Qui c'era «Prove», e non c'e' piu'. Marco, 6/12: *«se le configurazioni della mail e di
         # Telegram stanno in altri posti vorrei fossero li' i tasti per testare, perche' li hai
         # separati?»*. Non c'era un motivo: quella scheda esisteva gia' e non si era mai chiesto se
@@ -388,14 +388,20 @@ class SettingsDialog(QDialog):
         prova = self._pulsante_prova("automatici")
         if prova is not None:
             f.addRow(prova)
-        f.addRow(help_box([
-            _("<b>Avvia Mirto all'accesso</b>: riparte da solo quando accendi il {computer} o se si chiude.",
-              computer=questo_computer()),
-            _('Lascia attivo <b>Impedisci la sospensione</b> e tieni il coperchio aperto: un computer sospeso non sorveglia.'),
-            _("<b>Statistiche d'uso</b>: aiutano a sapere quante installazioni sono attive; «Cosa viene inviato…» mostra il messaggio esatto. Non partono finché non le spunti."),
-            _('Il <b>modello di riconoscimento</b> e le <b>soglie</b> stanno in <b>AI</b>; <b>per quanto tenere foto ed eventi</b> in <b>Registrazione</b>.'),
-            _('<b>Test automatici</b>: dopo un aggiornamento, per controllare che tutto funzioni. Le altre prove stanno dove si configura quello che provano.'),
-        ], _('15. Impostazioni generali e funzionamento continuo'), self))
+        # **La spiegazione sta sul campo che riguarda, non in un riquadro che li spiega tutti.**
+        # Marco, 6/12: *«la guida forse occupa troppe righe e andrebbe gestita con tooltip sulle
+        # label, e al fondo pagina solo un rimando»*. In fondo resta una riga sola: il rimando.
+        # Le caselle i suggerimenti ce li hanno gia': qui si fa in modo che li dicano anche le
+        # **etichette**, che su una riga fatta da una spunta nuda sono la cosa che si sfiora.
+        spiega_le_etichette(f)
+        # Le due cose che il riquadro diceva e che nessun campo diceva: ora stanno sul campo.
+        spiega(f, self.tm_stats, _("Una volta al giorno, senza foto, nomi né indirizzi. Non parte "
+                                   "niente finché non la spunti: «Cosa viene inviato…» mostra il "
+                                   "messaggio esatto."))
+        if prova is not None:
+            prova.setToolTip(_('Da premere dopo un aggiornamento. Le altre prove stanno dove si '
+                               'configura quello che provano.'))
+        f.addRow(guide_link(_('15. Impostazioni generali e funzionamento continuo'), self))
         return w
 
     def _tab_telegram(self) -> QWidget:
@@ -536,8 +542,6 @@ class SettingsDialog(QDialog):
 
     def _tab_notifications(self) -> QWidget:
         """Un'unica scheda per i canali di avviso: elenco a sinistra, impostazioni del canale a destra."""
-        from PySide6.QtWidgets import QScrollArea  # noqa: PLC0415
-
         w = QWidget()
         lay = QHBoxLayout(w)
         self.channel_list = QListWidget()
@@ -545,10 +549,10 @@ class SettingsDialog(QDialog):
         stack = QStackedWidget()
         pages = (("Telegram", self._tab_telegram), ("Email", self._tab_email), ("SMS", self._tab_sms))
         for _name, build in pages:
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setWidget(build())
-            stack.addWidget(scroll)
+            # Niente area di scorrimento per pagina: scorre la scheda intera, una barra sola. Averne
+            # una qui dentro significava due barre, e la pagina del canale che si muoveva da sola
+            # mentre l'elenco dei canali restava fermo.
+            stack.addWidget(build())
             self.channel_list.addItem("")
         self._channel_checks = [self.tg_enabled, self.em_enabled, self.sms_enabled]
         self._channel_names = [n for n, _b in pages]
@@ -648,13 +652,6 @@ class SettingsDialog(QDialog):
 
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(help_box([
-            _('<b>Persona</b> è spuntata di serie: fa lampeggiare la fascia rossa e può avviare azioni ed SMS.'),
-            _('Spunta <b>animali, veicoli od oggetti</b> per ricevere anche per loro foto su Telegram ed email.'),
-            _('Se arrivano falsi avvisi per animali e oggetti, alza la loro <b>soglia</b> qui sotto.'),
-            _('Le soglie qui sono quelle <b>di serie</b>: una singola azione può chiederne una sua, '
-              'e in quel caso scrive accanto qual è lo standard che sta scavalcando.'),
-        ], _('8.1 Camere: cosa riconoscere'), self))
         # Il modello e le sue soglie **in cima**: è la cosa che decide tutto quello che c'è sotto, e
         # chi apre questa scheda per alzare una soglia deve vedere subito chi è che giudica.
         testa = QFormLayout()
@@ -667,6 +664,8 @@ class SettingsDialog(QDialog):
         self.cooldown = QSpinBox(); self.cooldown.setRange(10, 3600)
         self.cooldown.setValue(int(self.cfg.get("notifications.cooldown_seconds", 120)))
         self.cooldown.setToolTip(_('Evita raffiche di messaggi quando qualcuno resta davanti alla camera'))
+        self.n_thr.setToolTip(_('Più alta: meno falsi avvisi, e qualche persona vera in meno. '
+                                'Questa è la soglia di serie: una singola azione può chiederne una sua.'))
         testa.addRow(_('Modello che guarda le immagini'), self.model)
         testa.addRow(_('Soglia persona per gli avvisi'), self.n_thr)
         # La pausa fra due avvisi stava in Generale. Riguarda una camera che riconosce qualcosa, e
@@ -682,19 +681,33 @@ class SettingsDialog(QDialog):
         # prende tutto quello che avanza, cosi' le altre restano larghe quanto il loro testo (25/10).
         # Quante colonne e quale griglia restano a portata di mano: e' quello che una prova guarda
         # per sapere se le spunte sono ancora incolonnate strette, senza frugare nei figli del layout.
-        self.watch_colonne = colonne = 6
+        # **Un gruppo, una riga.** Marco, 8/12: *«in AI i vari oggetti mettili su una riga, esempio
+        # Orso»*. Con sei colonne fisse gli Animali sono sette e «Orso» restava da solo su una riga
+        # sua, e gli Oggetti si spezzavano in due: righe a metà che sembrano un errore di
+        # impaginazione, perché lo sono. Le colonne le decide **il gruppo più lungo**, così nessuno
+        # va a capo — e il giorno che il modello impara una categoria in più si allarga da sé.
+        self.watch_colonne = colonne = max(len(keys) for _g, _n, keys in GROUPS)
         self.watch_grid = grid = QGridLayout()
-        grid.setHorizontalSpacing(22)
+        # Lo spazio fra una spunta e l'altra scende da 22 a 10: con dieci colonne i 22 di prima
+        # mangiavano un sesto della larghezza della finestra.
+        grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(4)
         row = 0
         for _gid, gname, keys in GROUPS:
             title = QLabel(_(gname))
             title.setStyleSheet("font-weight:700; margin-top:6px;")
+            if "person" not in keys:
+                # Quello che il riquadro diceva di questi gruppi, detto dal gruppo stesso.
+                title.setToolTip(_('Spunta queste voci per ricevere anche per loro foto su Telegram '
+                                   'ed email. Se arrivano falsi avvisi, alza la loro soglia qui sotto.'))
             grid.addWidget(title, row, 0, 1, colonne)
             row += 1
             for i, key in enumerate(keys):
                 cb = QCheckBox(display_name(key))
                 cb.setChecked(key in watched)
+                if key == "person":
+                    cb.setToolTip(_('Spuntata di serie: fa lampeggiare la fascia rossa e può avviare '
+                                    'azioni ed SMS.'))
                 self.watch_boxes[key] = cb
                 grid.addWidget(cb, row + i // colonne, i % colonne)
             row += (len(keys) + colonne - 1) // colonne
@@ -728,14 +741,21 @@ class SettingsDialog(QDialog):
         f = QFormLayout()
         self.o_thr = QDoubleSpinBox(); self.o_thr.setRange(0.2, 0.95); self.o_thr.setSingleStep(0.05)
         self.o_thr.setValue(float(self.cfg.get("detection.object_threshold", 0.5)))
+        self.o_thr.setToolTip(_('Se arrivano falsi avvisi per animali e oggetti, alzala. Questa è la '
+                                'soglia di serie: una singola azione può chiederne una sua.'))
         f.addRow(_('Soglia per animali, veicoli e oggetti'), self.o_thr)
         self.bird_species = QCheckBox(_("Per gli uccelli riconosci anche il gruppo (piccioni, corvi, gabbiani…)"))
         self.bird_species.setChecked(bool(self.cfg.get("detection.bird_species", True)))
         self.bird_species.setToolTip(_("Usa un secondo modello (~3,5 MB, scaricato al primo uso) solo quando "
                                        "compare un uccello"))
         f.addRow(self.bird_species)
+        # **La spiegazione sta sul campo che riguarda**, e in fondo resta una riga sola: il rimando.
+        # Come in Generale, chiesto da Marco il 6/12 e approvato il 7/12.
+        spiega_le_etichette(testa)
+        spiega_le_etichette(f)
         lay.addLayout(f)
         lay.addStretch(1)
+        lay.addWidget(guide_link(_('8.1 Camere: cosa riconoscere'), self))
         return w
 
     # --- la libreria dei suoni (24/10) ----------------------------------------
@@ -945,16 +965,6 @@ class SettingsDialog(QDialog):
 
         w = QWidget()
         lay = QVBoxLayout(w)
-        lay.addWidget(help_box([
-            _("<b>Solo eventi</b> (consigliato): per ogni avviso Mirto salva un video da 10 secondi prima a 20 "
-              "secondi dopo, accanto alla foto."),
-            _("<b>Continua</b>: registra tutto, giorno e notte (circa 10 GB al giorno per camera); scegline una "
-              "camera alla volta."),
-            _("Le registrazioni più vecchie si cancellano da sole: il disco non si riempie mai."),
-            _("La clip dell'evento arriva anche su <b>Telegram</b>, subito dopo la foto."),
-            _("<b>Conserva foto ed eventi</b> dice per quanti giorni restano la foto e la riga "
-              "dell'evento; i video invece se ne vanno quando serve spazio."),
-        ], _('9. Registrazione e Rivedi'), self))
         rec = getattr(self.core, "recording", None)
         f = QFormLayout()
         self.rec_enabled = QCheckBox()
@@ -965,7 +975,8 @@ class SettingsDialog(QDialog):
         # due posti la stessa domanda. Vale per le foto e per gli eventi, non solo per i video.
         self.retention = QSpinBox(); self.retention.setRange(1, 365)
         self.retention.setValue(int(self.cfg.get("general.retention_days", 30)))
-        self.retention.setToolTip(_('Vale per le foto e per gli eventi; i video seguono lo spazio del disco'))
+        self.retention.setToolTip(_('Per quanti giorni restano la foto e la riga dell\'evento. I video '
+                                    'invece se ne vanno quando serve spazio: il disco non si riempie mai.'))
         f.addRow(_('Conserva foto ed eventi (giorni)'), self.retention)
         folder_row = QHBoxLayout()
         self.rec_folder = QLineEdit(self.cfg.get("recording.folder", "") or "")
@@ -990,7 +1001,14 @@ class SettingsDialog(QDialog):
             self.rec_mode.addItem(_(MODE_NAMES[key]), key)
         self.rec_mode.setCurrentIndex(max(0, self.rec_mode.findData(self.cfg.get("recording.mode", "events"))))
         self.rec_mode.setMaximumWidth(260)
+        # Le quattro righe che il riquadro spendeva per spiegare questa tendina, dette dalla tendina.
+        self.rec_mode.setToolTip(_("Solo eventi (consigliato): per ogni avviso un video da 10 secondi "
+                                   "prima a 20 secondi dopo, accanto alla foto, e la clip arriva anche "
+                                   "su Telegram.\nContinua: registra tutto, giorno e notte, circa 10 GB "
+                                   "al giorno per camera: scegline una camera alla volta.\nI video più "
+                                   "vecchi si cancellano da soli."))
         f.addRow(_("Di serie"), self.rec_mode)
+        spiega_le_etichette(f)
         lay.addLayout(f)
         title = QLabel(_("Per camera"))
         title.setStyleSheet("font-weight:700; margin-top:8px;")
@@ -1103,13 +1121,12 @@ class SettingsDialog(QDialog):
         note.setStyleSheet("color:#9AA8BA; font-size:12px; margin-top:6px;")
         lay.addWidget(note)
         lay.addStretch(1)
-        from PySide6.QtWidgets import QFrame, QScrollArea  # noqa: PLC0415
-
-        scroll = QScrollArea()  # molte camere: la scheda scorre invece di allungare la finestra
-        scroll.setWidget(w)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        return scroll
+        lay.addWidget(guide_link(_('9. Registrazione e Rivedi'), self))
+        # **Una barra di scorrimento sola.** Qui ce n'era una propria, da quando questa scheda era
+        # l'unica abbastanza alta da servirsene; dal 7/12 scorrono tutte e nove (`scorre`), e due aree
+        # una dentro l'altra danno due barre e una pagina che si muove a scatti. Lo scorrimento sta in
+        # un posto solo, come il nome del nodo o la chiave dell'avviso: dove si decide per tutti.
+        return w
 
     def _rec_default_texts(self) -> None:
         """Prima voce di ogni camera: "di serie: <modalità>", così si vede cosa vale davvero."""
@@ -1180,15 +1197,14 @@ class SettingsDialog(QDialog):
         dlg = QDialog(self)
         dlg.setWindowTitle(_('Tutte le categorie'))
         lay = QVBoxLayout(dlg)
-        lay.addWidget(help_box([
-            _('Queste sono le altre cose che il modello sa riconoscere: di solito non servono alla '
-              'sorveglianza, ma a volte una è esattamente quello che cerchi.'),
-            _('Valgono la <b>soglia</b> e la pausa degli oggetti, non quelle delle persone.'),
-        ], _('8.1 Camere: cosa riconoscere'), dlg, title=_('Altre categorie')))
         cerca = QLineEdit()
         cerca.setPlaceholderText(_('Cerca una categoria…'))
         lay.addWidget(cerca)
         elenco = ElencoDiSpunte()
+        # Il riquadro di due righe diceva due cose su questo elenco: ora le dice l'elenco.
+        elenco.setToolTip(_('Le altre cose che il modello sa riconoscere: di solito non servono alla '
+                            'sorveglianza, ma a volte una è esattamente quello che cerchi. Valgono la '
+                            'soglia e la pausa degli oggetti, non quelle delle persone.'))
         for i in range(self.watch_other.count()):
             orig = self.watch_other.item(i)
             it = QListWidgetItem(orig.text())
@@ -1210,6 +1226,7 @@ class SettingsDialog(QDialog):
         bottoni.button(QDialogButtonBox.StandardButton.Cancel).setText(_("Annulla"))
         bottoni.accepted.connect(dlg.accept)
         bottoni.rejected.connect(dlg.reject)
+        lay.addWidget(guide_link(_('8.1 Camere: cosa riconoscere'), dlg))
         lay.addWidget(bottoni)
         dlg.resize(460, 520)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -1440,9 +1457,10 @@ class SettingsDialog(QDialog):
         lay = QVBoxLayout(w)
         lay.setSpacing(8)
         lay.addWidget(help_box([
-            _('Un <b>nodo</b> è un dispositivo Mirto (per esempio un Raspberry) con tutto ciò che ha: <b>camere</b>, sirena e audio, luci. Le sue camere compaiono da sole in Mirto.'),
-            _('Accendi il nodo e premi <b>Cerca nodi in rete</b> (o usa "Nuovo nodo trovato" nella colonna Sistema): controlla l\'impronta e premi Abbina. Un nodo <b>mai abbinato</b> resta abbinabile finché non lo abbini, col PIN stampato che viaggia con lui; dopo il primo abbinamento ogni riapertura dura <b>5 minuti</b> e si chiede in <b>Altri computer…</b> (o sul nodo: <code>mirto-nodo abbina</code>).'),
-            _('Clicca un nodo: sotto compaiono le sue <b>Camere</b>, la sua <b>Configurazione</b> (Wi-Fi, audio, camera, disco, altri computer, stato e diagnosi, modalità Prank) e i suoi <b>Suoni</b>. Le azioni si creano nella scheda <b>Azioni</b>.'),
+            _('Un <b>nodo</b> è un Raspberry con le sue camere, la sirena, l\'audio e le luci. Le camere compaiono da sole.'),
+            _('Per abbinarlo: accendilo, premi <b>Cerca nodi in rete</b>, controlla l\'impronta e premi <b>Abbina</b>.'),
+            _('Un nodo nuovo si abbina col PIN stampato. Dopo il primo abbinamento, ogni riapertura dura <b>5 minuti</b> e si chiede in <b>Altri computer…</b>.'),
+            _('Clicca un nodo per vedere le sue camere, la sua configurazione e i suoi suoni. Le azioni si creano in <b>Azioni</b>.'),
         ], _('12. Nodi'), self))
 
         self.search_btn = primary_button(_('  Cerca nodi in rete'))
@@ -1603,15 +1621,9 @@ class SettingsDialog(QDialog):
         self._nodes_timer.timeout.connect(self._update_node_counts)
         self._nodes_timer.start(2000)
 
-        # la scheda può essere lunga: scorre
-        from PySide6.QtWidgets import QScrollArea  # noqa: PLC0415
-
-        scroll = QScrollArea()
-        scroll.setWidget(w)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        return scroll
+        # La scheda può essere lunga, e scorre — ma lo scorrimento è di tutte (`scorre`, al momento
+        # di aggiungerla): una seconda area qui dentro darebbe due barre e scatti.
+        return w
 
     # --- azioni del nodo ------------------------------------------------------------
     def _current_node(self) -> dict | None:
@@ -1683,13 +1695,9 @@ class SettingsDialog(QDialog):
         lay.addWidget(help_box([
             _('Se in casa hai lampadine, prese o sensori «smart» che passano da un <b>broker MQTT</b> '
               '(Home Assistant ne ha uno, oppure Mosquitto), Mirto può vederli e comandarli.'),
-            _('Scrivi l\'indirizzo del broker e premi <b>Cerca i dispositivi di casa</b>: compaiono '
-              'da soli a destra, con il loro stato che si muove mentre guardi. Non devi dichiarare '
-              'niente.'),
-            _('Certi dispositivi non dicono chi sono: per quelli c\'è <b>Cerca anche quelli che non '
-              'si presentano</b>. Mirto sta a sentire e ti mostra chi parla, e tu gli dai un nome.'),
-            _('Fatto questo li trovi nelle <b>Azioni</b>: come trigger (<i>se si accende la luce…</i>) '
-              'e come uscite (<i>…allora accendi la luce</i>).'),
+            _('Scrivi l\'indirizzo del broker e premi <b>Cerca i dispositivi di casa</b>: compaiono da soli a destra.'),
+            _('Chi non dice chi è compare con <b>Cerca anche quelli che non si presentano</b>: gli dai tu un nome.'),
+            _('Poi li trovi nelle <b>Azioni</b>: come trigger (<i>se si accende la luce…</i>) e come uscite.'),
             _('Mirto si <b>collega</b> al broker, non apre nessuna porta: vale lo stesso di Telegram.'),
         ], _('13. SmartHome: le luci, le prese e i sensori di casa'), self, piccolo=True))
         self.smarthome_pass = self._secret_field(SMARTHOME_PASSWORD)
@@ -1757,10 +1765,20 @@ class SettingsDialog(QDialog):
         for b in (self.btn_azione_nuova, self.btn_azione_libreria):
             riga_testa.addWidget(b, 0)
         dentro.addLayout(riga_testa)
+        # **Una tabella, non cinque paragrafi.** Marco, 8/12: *«la pagina delle azioni ha la
+        # descrizione in alto che occupa troppo spazio, sintetizza in una tabella informativa
+        # carina»*. Erano cinque righe lunghe in due colonne: per sapere se il campanello suona a
+        # casa aperta bisognava leggerle tutte e tenerle a mente insieme. In colonna la risposta si
+        # trova scorrendo una colonna sola, che è il lavoro che fa una tabella.
         griglia = QGridLayout()
         griglia.setHorizontalSpacing(18)
         griglia.setVerticalSpacing(6)
-        self._tipologie_lab: list[QLabel] = []
+        for c, testa in enumerate((_('Tipo'), _('Quando scatta'), _('Per chi è'), _('Quante volte'))):
+            intestazione = QLabel(testa)
+            intestazione.setStyleSheet(f"color:{T.FAINT}; font-size:11px; font-weight:800; "
+                                       "letter-spacing:1px; background:transparent; border:none;")
+            griglia.addWidget(intestazione, 0, c)
+        self._tipologie_celle: list[tuple[QLabel, ...]] = []
         # Quante sono **lo dice l'elenco**, non un numero scritto qui. Erano quattro e `range(4)` era
         # vero; il 6/12 ne è arrivata una quinta (📣 Avviso) e uno `zip` con quattro etichette
         # l'avrebbe buttata via **in silenzio** — la fascia avrebbe continuato a essere giusta per
@@ -1768,16 +1786,21 @@ class SettingsDialog(QDialog):
         from .testi import tipologie_azioni  # noqa: PLC0415
 
         for k in range(len(tipologie_azioni(0.6))):
-            lb = QLabel("")
-            lb.setWordWrap(True)
-            lb.setTextFormat(Qt.TextFormat.RichText)
-            lb.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px; background:transparent; "
-                             "border:none;")
-            lb.setAlignment(Qt.AlignmentFlag.AlignTop)
-            griglia.addWidget(lb, k // 2, k % 2)
-            self._tipologie_lab.append(lb)
-        griglia.setColumnStretch(0, 1)
-        griglia.setColumnStretch(1, 1)
+            celle = []
+            for c in range(4):
+                lb = QLabel("")
+                lb.setWordWrap(True)
+                lb.setTextFormat(Qt.TextFormat.RichText)
+                lb.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px; "
+                                 "background:transparent; border:none;")
+                lb.setAlignment(Qt.AlignmentFlag.AlignTop)
+                griglia.addWidget(lb, k + 1, c)
+                celle.append(lb)
+            self._tipologie_celle.append(tuple(celle))
+        # La colonna del riquadro larga quanto il riquadro; le altre tre si dividono il resto.
+        griglia.setColumnStretch(0, 0)
+        for c in (1, 2, 3):
+            griglia.setColumnStretch(c, 1)
         dentro.addLayout(griglia)
         self.azioni_limiti = QLabel("")
         self.azioni_limiti.setWordWrap(True)
@@ -1815,14 +1838,10 @@ class SettingsDialog(QDialog):
         # il collegamento alla guida, per chi vuole il capitolo intero.
         lay.addWidget(guide_link(_('14. Azioni'), self), 0, Qt.AlignmentFlag.AlignLeft)
         self._refresh_azioni()
-        from PySide6.QtWidgets import QScrollArea  # noqa: PLC0415
-
-        scorre = QScrollArea()   # con venti azioni l'altezza naturale non ci sta nella finestra
-        scorre.setWidget(w)
-        scorre.setWidgetResizable(True)
-        scorre.setFrameShape(QScrollArea.Shape.NoFrame)
-        scorre.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        return scorre
+        # Una barra di scorrimento sola: dal 7/12 scorrono tutte e nove le schede (`scorre`), e una
+        # seconda area qui dentro darebbe due barre e una pagina che si muove a scatti. Questa se
+        # l'era costruita quando era l'unica abbastanza alta da servirsene.
+        return w
 
     def _refresh_azioni(self) -> None:
         import html as _html  # noqa: PLC0415
@@ -1873,8 +1892,9 @@ class SettingsDialog(QDialog):
         if not hasattr(self, "azioni_limiti"):
             return
         soglia = float(self.cfg.get("actions.person_threshold", 0.6))
-        for lb, (_k, riga) in zip(self._tipologie_lab, tipologie_azioni(soglia)):
-            lb.setText(riga)
+        for celle, t in zip(self._tipologie_celle, tipologie_azioni(soglia)):
+            for lb, testo in zip(celle, (t.box, t.quando, t.per, t.quante)):
+                lb.setText(testo)
         tipi = {str(a.get("kind") or "") for a in (self._actions or [])}
         tipi |= {"prank" for a in (self._actions or []) if str(a.get("quando") or "") == "prank"}
         eng = self.core.actions

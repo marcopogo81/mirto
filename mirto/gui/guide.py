@@ -127,6 +127,94 @@ def open_guide(parent=None, heading: str = "") -> None:
     GuideDialog(parent, heading).exec()
 
 
+def scorre(scheda):
+    """La scheda dentro un'area che **scorre**, invece di schiacciare quello che non ci sta.
+
+    **Il difetto che questa riga toglie, e perché si vedeva dappertutto.** Una scheda più alta della
+    finestra non veniva tagliata né mandata a scorrere: Qt, quando lo spazio è meno del minimo del
+    layout, distribuisce il poco che c'è e i widget si **sovrappongono**. Nelle categorie di *AI* le
+    righe di spunte finivano una sull'altra; nei riquadri «Come fare» ogni riga si vedeva a metà,
+    tagliata orizzontalmente in mezzo alle lettere; in *SmartHome* una riga alta 22 pixel ne
+    riceveva 10. Marco, 6/12: *«hai di nuovo, e sottolineo di nuovo, perso gli stili»* — e non erano
+    gli stili: era la finestra che non aveva abbastanza altezza e nessuno glielo diceva.
+
+    Si vede solo **aprendo la finestra**, perché dipende dall'altezza che Qt concede: un difetto di
+    disposizione non lascia tracce in nessuna prova che non disegni davvero. Per questo è tornato
+    più volte, e per questo la correzione non è «accorciare i testi» — che aiuta ma rimanda — ma
+    togliere la condizione: **una pagina che non ci sta scorre**. Da qui in poi, qualunque cosa ci
+    si metta dentro, nessuna riga può più finire sopra un'altra.
+
+    `setWidgetResizable(True)` tiene la pagina larga quanto l'area: senza, resterebbe larga quanto
+    il suo minimo e comparirebbe anche una barra orizzontale che non serve a niente.
+    """
+    from PySide6.QtWidgets import QScrollArea  # noqa: PLC0415
+
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QScrollArea.Shape.NoFrame)
+    # **Deve essere invisibile.** Un'area che scorre porta con sé una cornice e un fondo suoi, e la
+    # scheda che ci finisce dentro cambierebbe colore rispetto a tutte le altre: la finestra
+    # diventerebbe un insieme di pezzi invece di una cosa sola. Qui l'area non deve aggiungere
+    # niente a quello che si vede — solo togliere il caso in cui non ci sta.
+    area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+    area.viewport().setAutoFillBackground(False)
+    scheda.setAutoFillBackground(False)
+    area.setWidget(scheda)
+    return area
+
+
+def spiega(modulo, campo, testo: str) -> None:
+    """Attacca la spiegazione **al campo che riguarda**, come suggerimento, e alla sua etichetta.
+
+    Marco, 6/12: *«la guida forse occupa troppe righe e andrebbe gestita con tooltip sulle label, e
+    al fondo pagina solo un rimando»*. Ha ragione su una cosa che si vedeva ma non si diceva: il
+    riquadro «Come fare» spiegava **cinque** cose a chi ne stava cercando **una**, e per farlo si
+    prendeva un terzo della pagina — la parte che non si guarda mai schiacciava quella che si usa
+    ogni giorno.
+
+    Un suggerimento invece arriva quando serve, accanto alla cosa di cui parla, e non costa una riga
+    a nessuno. Quello che resta in fondo è il rimando alla guida, per chi vuole la storia intera.
+
+    Si mette su tutti e due — campo ed etichetta — perché nessuno sa quale dei due sfiorerà: su una
+    riga di modulo la parola sta a sinistra e la casella a destra, e il mouse passa dove capita.
+    """
+    campo.setToolTip(testo)
+    etichetta = modulo.labelForField(campo) if modulo is not None else None
+    if etichetta is not None:
+        etichetta.setToolTip(testo)
+
+
+def spiega_le_etichette(modulo) -> int:
+    """Ogni etichetta dice quello che dice il suo campo. Restituisce quante ne ha sistemate.
+
+    Aprendo la finestra si scopre una cosa che cambia il lavoro: **i campi i suggerimenti ce li
+    hanno già**. «Avvia Mirto all'accesso» dice da sempre *«riparte da solo quando accendi il
+    computer»*, e il riquadro «Come fare» lo ripeteva con altre parole, prendendosi una riga. Il
+    riquadro non stava spiegando cose che mancavano: stava **ripetendo**.
+
+    Quindi la regola non è «scrivi i suggerimenti», è: *quello che un campo spiega, lo spiega anche
+    la sua etichetta*. Una riga per pagina invece di una per campo, e nessun testo nuovo da tenere
+    allineato a quello che c'era.
+
+    Sulle righe fatte da una spunta nuda — dove la domanda sta tutta nell'etichetta (25/10) — è
+    proprio l'etichetta la cosa che si sfiora, e senza questa funzione il suggerimento non lo
+    vedrebbe mai nessuno.
+    """
+    from PySide6.QtWidgets import QFormLayout  # noqa: PLC0415
+
+    if not isinstance(modulo, QFormLayout):
+        return 0
+    quante = 0
+    for riga in range(modulo.rowCount()):
+        voce = modulo.itemAt(riga, QFormLayout.ItemRole.FieldRole)
+        campo = voce.widget() if voce is not None else None
+        etichetta = modulo.labelForField(campo) if campo is not None else None
+        if campo is not None and etichetta is not None and campo.toolTip() and not etichetta.toolTip():
+            etichetta.setToolTip(campo.toolTip())
+            quante += 1
+    return quante
+
+
 def aiuto_in_fondo(scheda):
     """Sposta il riquadro «Come fare» in fondo alla scheda, lasciando tutto il resto com'è.
 
@@ -134,12 +222,23 @@ def aiuto_in_fondo(scheda):
     righe di spiegazione prima di qualunque cosa. In fondo resta a disposizione di chi la vuole.
     Chiesto da Marco il 21/10. Funziona anche quando la scheda è dentro un QScrollArea.
     """
+    from PySide6.QtWidgets import QFormLayout  # noqa: PLC0415
+
     box = scheda.findChild(QFrame, "helpBox")
     if box is not None:
         lay = box.parent().layout() if box.parent() else None
         if lay is not None and lay.indexOf(box) != -1:
             lay.removeWidget(box)
-            lay.addWidget(box)
+            # **Un modulo ha due colonne, e `addWidget` ne sceglie una.** `QFormLayout.addRow(w)`
+            # mette il riquadro **a cavallo** delle due colonne, che è come era stato scritto; qui lo
+            # si toglieva e lo si rimetteva con `addWidget`, che su un modulo vuol dire «mettilo nella
+            # colonna dei campi». Risultato: il riquadro finiva stretto nella metà destra, il testo
+            # andava a capo il doppio, la pagina diventava più alta di quanto ci stesse — e lì
+            # cominciava lo schiacciamento che si vedeva su tutte le schede (6/12).
+            if isinstance(lay, QFormLayout):
+                lay.addRow(box)
+            else:
+                lay.addWidget(box)
     return scheda
 
 
@@ -169,9 +268,19 @@ def help_box(steps: list[str], heading: str, parent_dialog=None, title: str | No
     elenco che deve respirare, e l'aiuto — che si legge una volta — si stava prendendo lo spazio di
     quello che si guarda ogni giorno (SmartHome, 14/11).
     """
-    corpo = T.SIZE_SMALL - 1 if piccolo else T.SIZE_BODY
+    # **Piccolo di serie, da oggi.** Marco, 6/12: *«la guida in fondo devi farla piccola, deve
+    # essere contenuta per lo spazio orizzontale»*. Era al corpo del testo normale, cioè della stessa
+    # taglia delle cose che si usano tutti i giorni — e una spiegazione che si legge una volta non
+    # deve pesare come un interruttore che si preme ogni giorno. `piccolo=False` resta per chi ne
+    # avesse bisogno, ma non lo usa nessuno.
+    corpo = T.SIZE_SMALL - 1 if piccolo else T.SIZE_SMALL
     box = QFrame()
     box.setObjectName("helpBox")
+    # **Non si prende tutta la larghezza.** Un riquadro largo 950 pixel con dentro cinque righe di
+    # testo è un muro: l'occhio non sa dove tornare a capo, e la riga diventa più lunga di quanto si
+    # legga comodamente. Il tetto è anche una difesa: finché la pagina non scorreva, un riquadro che
+    # si allargava mandava a capo di meno ma spingeva in larghezza la finestra intera.
+    box.setMaximumWidth(760)
     box.setStyleSheet(f"#helpBox {{ background:#1E2938; border:1px solid {T.LINE}; "
                       f"border-left:4px solid {T.INFO}; border-radius:8px; }}")
     lay = QVBoxLayout(box)

@@ -9,6 +9,7 @@ vale quanto il codice che lo precede: qui sta separato, e i test lo leggono riga
 from __future__ import annotations
 
 import time
+from typing import NamedTuple
 
 from . import colori
 from ..i18n import N_, _
@@ -189,36 +190,63 @@ def riquadro_tipologia(chiave: str, corto: bool = False) -> str:
     return _riquadro(testo, colore)
 
 
-def tipologie_azioni(soglia: float) -> list[tuple[str, str]]:
-    """Le quattro tipologie da mettere in griglia: ``(chiave, riga HTML)``.
+class Tipologia(NamedTuple):
+    """Una tipologia di azione, divisa nelle tre domande che uno si fa davvero.
 
-    Marco, 27/10: *«in cima alla pagina c'è la descrizione ed i pulsanti, non stanno bene… rimane
-    spazio inutilizzato ed è molto brutta»*. Erano quattro righe lunghe in una colonna stretta, con i
-    pulsanti appesi in alto a destra e il vuoto sotto di loro: qui escono separate, così la finestra
-    può metterle in due colonne e usare la larghezza che avanzava.
+    Marco, 8/12: *«la pagina delle azioni ha la descrizione in alto che occupa troppo spazio,
+    sintetizza in una tabella informativa carina»* e *«rileggi i testi perché hanno senso solo per noi
+    che l'abbiamo sviluppato»*. Erano cinque paragrafi lunghi in due colonne: per sapere se il
+    campanello suona a casa aperta bisognava leggerli tutti e tenerli a mente insieme. Divisi in
+    colonne la risposta si legge scorrendo la stessa colonna, che è il lavoro che fa una tabella.
+
+    Il testo è uno solo per la tabella e per il riassunto del wizard: due elenchi che dicono le stesse
+    regole con parole diverse finirebbero per non dire più la stessa cosa — è già successo tre volte
+    in questo programma, l'ultima il 7/12 con gli avvisi dei suoni.
+    """
+
+    chiave: str
+    box: str       # il riquadro colorato, con icona e nome
+    quando: str    # quando può scattare
+    per: str       # per chi è, e cosa fa
+    quante: str    # quante volte può farlo, e chi lo decide
+
+
+def tipologie_azioni(soglia: float) -> list[Tipologia]:
+    """Le cinque tipologie, pronte da mettere in tabella.
+
+    Le parole sono quelle di chi apre il programma, non le nostre: non «nessun limite d'uso» ma
+    «senza limiti», non «il nodo ne impone i limiti» ma «lo decide il dispositivo che suona», non
+    «rispetta il silenzio degli avvisi» ma la frase che dice cosa succede.
     """
     return [
-        ("antifurto",
-         _('{box} scatta <b>solo a protezione attiva</b>, per le persone riconosciute con certezza '
-           '(soglia {soglia:.0%}), mai per gli animali. Nessun limite d\'uso: se c\'è qualcuno in '
-           'casa, deve suonare.', box=riquadro_tipologia("antifurto"), soglia=soglia)),
-        ("campanello",
-         _('{box} un suono o una luce quando arriva qualcuno: scatta <b>anche a casa '
-           'aperta</b>. In cambio ha i limiti che scegli tu — pausa, tetto giornaliero, fascia '
-           'oraria.', box=riquadro_tipologia("campanello"))),
-        ("avviso",
-         _('{box} non tocca niente in casa: manda la foto e il messaggio, <b>anche a casa aperta</b>. '
-           'Rispetta il silenzio degli avvisi, e «Ferma tutto» non la riguarda — ferma quello che fa '
-           'rumore in casa, e un messaggio sul telefono non ne fa.',
-           box=riquadro_tipologia("avviso"))),
-        ("dissuasore",
-         _('{box} uccelli e animali, anche a casa aperta, e <b>mai per le persone</b>. I suoni '
-           'cambiano a ogni scatto, perché gli animali si abituano; il nodo ne impone i limiti.',
-           box=riquadro_tipologia("dissuasore"))),
-        ("prank",
-         _('{box} nessun limite d\'uso, ed è l\'<b>unico</b> che può suonare verso una persona — ma '
-           'gli servono <b>due</b> cose insieme: la modalità Prank accesa su quel nodo e la casa non '
-           'protetta.', box=riquadro_tipologia("prank"))),
+        Tipologia(
+            "antifurto", riquadro_tipologia("antifurto"),
+            _('solo quando la casa è protetta'),
+            _('le persone, quando Mirto è sicuro che lo siano (dal {soglia:.0%} in su). '
+              'Mai per gli animali.', soglia=soglia),
+            _('senza limiti: se in casa c\'è qualcuno, deve suonare')),
+        Tipologia(
+            "campanello", riquadro_tipologia("campanello"),
+            _('sempre, anche a casa aperta'),
+            _('chi arriva: fa un suono o accende una luce <b>in casa</b>'),
+            _('quante vuoi tu: ogni quanto, quante al giorno, in che ore')),
+        Tipologia(
+            "avviso", riquadro_tipologia("avviso"),
+            _('sempre, anche a casa aperta'),
+            _('ti manda foto e messaggio sul <b>telefono</b>. In casa non suona e non accende niente'),
+            _('quante vuoi tu. Non facendo rumore, «Ferma tutto» non la ferma: per zittirla usa '
+              '«Silenzia un\'ora»')),
+        Tipologia(
+            "dissuasore", riquadro_tipologia("dissuasore"),
+            _('sempre, anche a casa aperta'),
+            _('animali e uccelli, <b>mai le persone</b>. Il suono cambia ogni volta, altrimenti ci '
+              'fanno l\'abitudine'),
+            _('lo decide il dispositivo che suona, non Mirto')),
+        Tipologia(
+            "prank", riquadro_tipologia("prank"),
+            _('solo a casa aperta, e solo dove hai acceso la modalità Prank'),
+            _('l\'unica che può suonare verso una <b>persona</b>'),
+            _('senza limiti')),
     ]
 
 
@@ -236,8 +264,10 @@ def spiega_tipologia(chiave: str, soglia: float = 0.6, limiti: dict | None = Non
     numeri veri, non quelli di serie: un budget raccontato in generale è esattamente il problema da
     cui tutta questa storia è partita.
     """
-    tutte = dict(tipologie_azioni(soglia))
-    riga = tutte.get(chiave, "")
+    tutte = {t.chiave: t for t in tipologie_azioni(soglia)}
+    t = tutte.get(chiave)
+    riga = (_('{box} scatta {quando}, per {per}. Quante volte: {quante}.',
+              box=t.box, quando=t.quando, per=t.per, quante=t.quante) if t else "")
     pezzi = [_('Questa azione sarà: {riga}', riga=riga)]
     l = dict(limiti or {})
     if chiave in ("campanello", "avviso") and l:
@@ -296,17 +326,18 @@ def riassunto_limiti_azioni(soglia: float, tipi=(), prank_accesi=(), armata: boo
     if "deterrent" in tipi or "prank" in tipi:
         nodo.append(_('un dissuasore 30 secondi per volta e 2 minuti ogni ora'))
     if nodo:
-        righe.append(_('<b>Limiti del nodo</b>, che nessun programma aggira: {quali}. Li impone il '
-                       'nodo, non Mirto — per rispetto dei vicini e delle regole sul rumore, ed è il '
-                       'motivo per cui ci si può contare. Quando finiscono, l\'avviso dice fra quanto '
-                       'riprendono.', quali=" · ".join(nodo)))
-    righe.append(_('<b>Il tipo non si sceglie</b>: lo portano quello che l\'azione fa e quello che le '
-                   'fai riconoscere. Tu scegli <b>quando è attiva</b> e <b>cosa fa</b>. E se non vuoi '
-                   'scegliere niente, <b>Libreria azioni</b> le ha già fatte, una per tipologia.'))
+        righe.append(_('<b>Quanto può suonare</b>: {quali}. Non è Mirto a deciderlo ma il '
+                       'dispositivo, e nessun programma può aggirarlo: serve a non disturbare i '
+                       'vicini, ed è il motivo per cui ci si può contare. Quando il tempo finisce, '
+                       'un avviso dice fra quanto riprende.', quali=" · ".join(nodo)))
+    righe.append(_('<b>Il tipo lo decide Mirto</b>, da quello che l\'azione fa e da cosa le fai '
+                   'riconoscere: tu scegli <b>quando è attiva</b> e <b>cosa fa</b>. Se non vuoi '
+                   'scegliere niente, in <b>Libreria azioni</b> ce n\'è già una pronta per ogni tipo.'))
     if prank_accesi:
         righe.append(_('<b style="color:#E8A33D">🎭 Prank accesa adesso su {dove}</b>: finché è così, i '
                        'dissuasori di quel nodo non hanno budget.', dove=", ".join(prank_accesi))
                      + (_(' Ma la casa è protetta, quindi gli scherzi <b>tacciono</b>: riprendono se '
                           'disinserisci prima che la finestra scada.') if armata else ""))
-    righe.append(_('Si salvano con «Salva»: finché non lo premi restano «da salvare».'))
+    righe.append(_('Le modifiche valgono quando premi <b>Salva</b>: fino ad allora l\'azione resta '
+                   'segnata «da salvare».'))
     return "<br>".join(righe)

@@ -39,6 +39,33 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   network manager after 6, reboot the node after 10 — and never more than one reboot an hour, because if
   it is the house router that is off, rebooting every ten minutes does not switch it back on and only
   wears the card while the house has no camera.
+- **The settings pages lost their styling twice, and both times for the same reason.** Marco, 6
+  December: *«you've lost the styles again»*. When the window is shorter than a page's content, Qt does
+  not clip — it distributes the height it has, and the boxes overlap and eat each other's borders. All
+  nine tabs now scroll, and three pages that had built a scroll area of their own are down to one
+  scrollbar: two nested ones meant two bars and a page that moved in jerks. A guardian asks the source
+  for the tabs rather than a list, so a tenth page cannot be added without scrolling.
+- **The guide moved onto the fields, and the box stayed where it was the only instruction.** Marco, 6
+  December: *«the guide takes up too many rows and should be handled with tooltips on the labels and
+  just a pointer at the bottom of the page»*; on the 7th, after seeing it: *«ok I've seen Generale and
+  it works»*. Reading the ten boxes one by one turned up two families, not one: three explained
+  **fields** (Recording, AI ▸ Cameras, the other-categories window) and seven are **procedures** that
+  start from an empty list — Telegram («open @BotFather, /newbot, copy the token…»), Email, SMS,
+  Schedule, Presence, Nodes, SmartHome. On those the box is the only instruction there is, and turning
+  it into tooltips would hide it from exactly the person reading it. So: the tooltip where there is a
+  knob to understand, the box where there is something to do in order — and guardians on both halves,
+  because either one quietly turning into the other is a thing nobody would notice.
+- **A table instead of five paragraphs on the Actions page**, and the texts read again by someone who
+  did not write the program. Marco, 8 December: *«the actions page has a description at the top that
+  takes up too much room, condense it into a nice informative table»* and *«read the texts again,
+  they only make sense to us who developed it»*. To find out whether the doorbell rings with the house
+  open you had to read all five paragraphs and hold them in your head at once; in columns the answer
+  is one column away. «No usage limit» became «no limits: if someone is in the house, it has to
+  sound»; «the node imposes its limits» became «the device that sounds decides, not Mirto».
+- **One row per group in the AI grid.** Marco, 8 December: *«put the various objects on one row, Bear
+  for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
+  two: half-rows that look like a layout mistake, because they are one. The longest group decides the
+  columns now, so a category learned tomorrow brings its own.
 - **The node's sound library can now hold files, not just mathematics.** Marco, 8 December, with his
   son at the piano: *«I want this to be the sound for Mirto, so we put it in the repo, I'm not
   uploading anything by hand, it's part of the library»*. Until then the «ours» sounds were only the

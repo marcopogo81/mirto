@@ -1010,13 +1010,13 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         from mirto.gui.testi import tipologie_azioni
 
-        quattro = "".join(r for _k, r in tipologie_azioni(0.6))
+        quattro = "".join(t.box + t.quando + t.per + t.quante for t in tipologie_azioni(0.6))
         tutto = riassunto_limiti_azioni(0.6, {"siren", "deterrent"})
         self.assertIn("60%", quattro, "la soglia e' quella vera, non un numero scritto a mano")
-        self.assertIn("Nessun limite d'uso", quattro, "l'antifurto non si limita: deve suonare")
+        self.assertIn("senza limiti", quattro, "l'antifurto non si limita: deve suonare")
         self.assertIn("3 ogni mezz'ora", tutto)
         self.assertIn("2 minuti ogni ora", tutto)
-        self.assertIn("nessun programma aggira", tutto, "e si dice chi li impone")
+        self.assertIn("nessun programma può aggirarlo", tutto, "e si dice chi li impone")
         self.assertIn("vicini", tutto, "e perche' esistono: un numero senza scopo si cerca di aggirare")
         # Del budget della sirena non si parla a chi non ne ha.
         self.assertNotIn("sirena", riassunto_limiti_azioni(0.6, {"deterrent"}))
@@ -1038,13 +1038,13 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
         # «📣 Avviso» e' arrivata il 6/12, quando un'azione ha imparato ad avvisare e basta: fino a
         # quel giorno «🔔 Campanello e avvisi» teneva insieme due cose diverse perche' una delle due
         # non si poteva scrivere. Un campanello suona **in casa**, un avviso arriva sul telefono.
-        self.assertEqual([k for k, _r in tutte],
+        self.assertEqual([t.chiave for t in tutte],
                          ["antifurto", "campanello", "avviso", "dissuasore", "prank"])
         from mirto.gui.testi import riquadro_tipologia
 
-        for chiave, riga in tutte:
-            self.assertIn(riquadro_tipologia(chiave), riga,
-                          f"la riga di {chiave} non porta il suo riquadro")
+        for t in tutte:
+            self.assertEqual(t.box, riquadro_tipologia(t.chiave),
+                             f"la riga di {t.chiave} non porta il suo riquadro")
 
     def test_every_kind_is_in_a_box_of_its_own_colour(self):
         """*«Dai enfasi alle tipologie elencate anche in riga con dei box e le icone.»*
@@ -1058,7 +1058,7 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
         from mirto.gui.testi import tipologie_azioni
 
         righe = tipologie_azioni(0.6)
-        testo = "".join(r for _k, r in righe)
+        testo = "".join(t.box for t in righe)
         self.assertEqual(testo.count("background-color:"), len(righe), "un riquadro per tipologia")
         for colore in (colori.ALARM, colori.INFO, colori.OBJECT, colori.PAUSED):
             self.assertIn(f"color:{colore}", testo, "ogni tipologia col suo colore")
@@ -1095,7 +1095,7 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         from mirto.gui.testi import tipologie_azioni
 
-        spoglio = "".join(r for _k, r in tipologie_azioni(0.6))
+        spoglio = "".join(t.box for t in tipologie_azioni(0.6))
         for parola in ("Antifurto", "Campanello", "Dissuasore", "Prank"):
             self.assertIn(parola, spoglio)
         self.assertNotIn("3 ogni mezz'ora", riassunto_limiti_azioni(0.6),
@@ -1175,9 +1175,12 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
 
         from mirto.gui.testi import tipologie_azioni
 
-        testo = dict(tipologie_azioni(0.6))["prank"]
-        self.assertIn("casa non", testo)
-        self.assertIn("due", testo, "due cose insieme, non una")
+        prank = next(t for t in tipologie_azioni(0.6) if t.chiave == "prank")
+        # L'8/12 la fascia è diventata una tabella e i due cancelli stanno nella colonna «quando
+        # scatta», uno accanto all'altro. Prima la riga li contava («gli servono **due** cose
+        # insieme») e poi li elencava: contarli serviva perché erano in mezzo a un paragrafo.
+        self.assertIn("casa aperta", prank.quando, "il primo cancello: la casa non protetta")
+        self.assertIn("Prank", prank.quando, "il secondo: la modalità accesa su quel dispositivo")
 
     # --- l'audio del microfono nelle registrazioni (26/10) --------------------
 
@@ -2006,8 +2009,16 @@ class FinestreDiDialogoTest(unittest.TestCase):
         attraversava mezzo schermo di vuoto. La colonna in piu' a destra e' quella che si prende
         tutto quello che avanza, e tiene le altre larghe quanto il loro testo.
         """
+        from mirto.detection.labels import GROUPS
+
         dlg = self._impostazioni()
-        self.assertGreaterEqual(dlg.watch_colonne, 6)
+        # **Un gruppo, una riga.** Marco, 8/12: *«in AI i vari oggetti mettili su una riga, esempio
+        # Orso»*. Con sei colonne fisse gli Animali sono sette e «Orso» restava solo su una riga sua.
+        # Le colonne le decide il gruppo più lungo, quindi una categoria nuova si porta dietro la sua
+        # colonna da sé: se un giorno tornasse un numero scritto a mano, qui si vede.
+        piu_lungo = max(len(keys) for _g, _n, keys in GROUPS)
+        self.assertGreaterEqual(dlg.watch_colonne, piu_lungo,
+                                "un gruppo va a capo: righe a metà che sembrano un errore di impaginazione")
         self.assertEqual(dlg.watch_grid.columnStretch(dlg.watch_colonne), 1,
                          "lo spazio che avanza va tutto a destra, non fra una spunta e l'altra")
         for c in range(dlg.watch_colonne):
@@ -5716,3 +5727,108 @@ class UnaProvaNonPuoChiedereUnCampoCheNonCEPiuTest(unittest.TestCase):
         self.assertEqual(sorted(set(guai)), [],
                          "una prova chiede alla finestra un campo che non ha: in CI diventa rossa, "
                          "e qui non si vede perché PySide6 non c'è")
+
+
+class LaGuidaStaSulCampoNonInUnRiquadroTest(unittest.TestCase):
+    """**Il tooltip dove c'è una manopola da capire, il riquadro dove c'è una cosa da fare in ordine.**
+
+    Marco, 6/12: *«la guida forse occupa troppe righe e andrebbe gestita con tooltip sulle label ed al
+    fondo pagina solo un rimando»*; il 7/12, vista la pagina Generale: *«ok ho visto generale e
+    funziona»*. Guardando i dieci riquadri uno per uno sono venute fuori due famiglie, e non una:
+    tre spiegavano **campi** (Registrazione, AI ▸ Camere, la finestrella delle altre categorie) e
+    sette sono **procedure** che partono da una lista vuota — Telegram («apri @BotFather, /newbot,
+    copia il token…»), Email, SMS, Programmazione, Presenza, Nodi, SmartHome. Su quelle il riquadro è
+    l'unica istruzione che c'è: trasformarlo in tooltip vorrebbe dire nasconderla a chi apre la pagina
+    per la prima volta, che è esattamente chi la sta leggendo.
+
+    Queste prove tengono la regola sulle tre convertite. Non aprono niente — Qt in CI non c'è —
+    guardano il sorgente: un riquadro che torna, o un rimando che si perde riordinando una pagina,
+    non fanno rumore da nessun'altra parte.
+    """
+
+    SORGENTE = (Path(__file__).resolve().parents[1] / "mirto" / "gui" / "settings.py").read_text(encoding="utf-8")
+    CONVERTITE = ("_tab_general", "_ai_cam", "_tab_recording", "_scegli_altre_categorie")
+
+    def pezzo(self, nome: str) -> str:
+        import ast as _ast
+        for n in _ast.walk(_ast.parse(self.SORGENTE)):
+            if isinstance(n, _ast.FunctionDef) and n.name == nome:
+                return _ast.get_source_segment(self.SORGENTE, n) or ""
+        raise AssertionError(f"in settings.py non c'è più `{nome}`")
+
+    def test_le_pagine_di_manopole_non_hanno_piu_il_riquadro(self):
+        for nome in self.CONVERTITE:
+            with self.subTest(nome):
+                self.assertNotIn("help_box(", self.pezzo(nome),
+                                 "il riquadro è tornato su una pagina che spiega campi")
+
+    def test_e_in_fondo_hanno_il_rimando(self):
+        """Senza il rimando la guida diventa irraggiungibile da quella pagina: il tooltip non la apre."""
+        for nome in self.CONVERTITE:
+            with self.subTest(nome):
+                self.assertIn("guide_link(", self.pezzo(nome), "la pagina non rimanda più alla guida")
+
+    def test_le_pagine_procedura_il_riquadro_ce_l_hanno_ancora(self):
+        """L'altra metà della regola. Se un giorno sparisce da qui, è una scelta, non una distrazione."""
+        for nome in ("_tab_telegram", "_tab_email", "_tab_sms", "_tab_schedule", "_tab_presence",
+                     "_tab_nodes_actions", "_tab_smarthome"):
+            with self.subTest(nome):
+                self.assertIn("help_box(", self.pezzo(nome),
+                              "una procedura è diventata tooltip: chi apre la pagina la prima volta "
+                              "vede una lista vuota e nessuna istruzione")
+
+    def test_tutte_le_schede_scorrono(self):
+        """Lo schiacciamento veniva da qui: con la finestra più bassa del contenuto Qt non taglia,
+        **distribuisce** lo spazio che c'è, e i riquadri si sovrappongono. È il difetto che Marco ha
+        segnalato due volte come «hai di nuovo perso gli stili»."""
+        import ast as _ast
+        aggiunte = [n for n in _ast.walk(_ast.parse(self.pezzo("__init__")))
+                    if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
+                    and n.func.attr == "addTab"]
+        self.assertGreaterEqual(len(aggiunte), 9, "le schede sono meno di nove: la prova guarda altro")
+        for n in aggiunte:
+            dentro = _ast.dump(n.args[0])
+            self.assertIn("'scorre'", dentro, f"una scheda non scorre: {_ast.unparse(n.args[0])[:60]}")
+
+    def test_una_barra_di_scorrimento_sola(self):
+        """`scorre` vale per tutte: una seconda area dentro la scheda dà due barre e scatti.
+
+        Registrazione e Azioni se l'erano costruita da sé, quando erano le uniche abbastanza alte da
+        servirsene. La prova le guarda **tutte**, non le due che conosco: è lo stesso motivo per cui
+        la fascia delle tipologie si conta dall'elenco invece che con un `range(4)`.
+        """
+        import ast as _ast
+
+        schede = [n.name for n in _ast.walk(_ast.parse(self.SORGENTE))
+                  if isinstance(n, _ast.FunctionDef) and (n.name.startswith("_tab_") or n.name == "_ai_cam")]
+        self.assertGreaterEqual(len(schede), 9, "le schede sono meno di nove: la prova guarda altro")
+        for nome in schede:
+            with self.subTest(nome):
+                self.assertNotIn("QScrollArea()", self.pezzo(nome),
+                                 "questa scheda ha una sua area di scorrimento dentro quella di tutti")
+
+
+class UnGruppoUnaRigaTest(unittest.TestCase):
+    """Marco, 8/12: *«in AI i vari oggetti mettili su una riga, esempio Orso»*.
+
+    La griglia aveva sei colonne scritte a mano: gli Animali sono sette, e «Orso» restava da solo su
+    una riga sua; gli Oggetti sono dieci e si spezzavano in due. Righe a metà che sembrano un errore
+    di impaginazione, perché lo sono.
+
+    La prova che guarda la griglia vera ha bisogno di Qt, che in CI non c'è: resterebbe saltata
+    proprio dove serve. Questa guarda il sorgente e chiede una cosa sola — che il numero di colonne
+    **venga dall'elenco dei gruppi** e non sia di nuovo un numero scritto a mano. È la stessa regola
+    per cui la fascia delle tipologie si conta dall'elenco invece che con un `range(4)`: il giorno
+    che il modello impara una categoria in più, nessuno deve ricordarsi di aggiornare un numero.
+    """
+
+    def test_le_colonne_le_decide_il_gruppo_piu_lungo(self):
+        import ast as _ast
+
+        sorgente = (Path(__file__).resolve().parents[1] / "mirto" / "gui" / "settings.py").read_text(encoding="utf-8")
+        riga = next((r for r in sorgente.splitlines() if "self.watch_colonne" in r), "")
+        self.assertTrue(riga, "in settings.py non c'è più `watch_colonne`")
+        self.assertIn("GROUPS", riga,
+                      f"le colonne sono di nuovo un numero scritto a mano: {riga.strip()}")
+        self.assertIn("max(", riga, "non è il gruppo più lungo a decidere quante colonne servono")
+        _ast.parse(sorgente)
