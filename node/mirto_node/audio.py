@@ -221,6 +221,58 @@ def jingle_pcm(volume: int = 90, rate: int = RATE) -> bytes:
     return _render_forte(out, volume)
 
 
+def dindon_pcm(volume: int = 90, rate: int = RATE) -> bytes:
+    """Il din-don di un campanello di casa: due note battute, la seconda mentre la prima suona ancora.
+
+    Chiesto da Marco il 9/12, con il collegamento a un video: *«ed anche un suono dindon usa questo»*.
+    Quel file non si puo' spedire — e' di qualcun altro, e un suono che arriva su ogni nodo e'
+    distribuzione a tutti gli effetti (vedi la colonna «di chi e'» in `node/suoni/README.md`) —
+    quindi il din-don lo compone il nodo, come l'UFO e il Natale: niente file, niente licenza, e il
+    nodo sa dire quanto dura.
+
+    **Esisteva gia' per meta'.** `chime_pcm()` fa due note gentili dal 17/10, ma e' il suono di prova
+    dell'uscita audio: due sinusoidi secche che servono a sentire *se* la cassa suona, non a fare da
+    campanello. Un campanello e' un pezzo di metallo colpito, e quello che lo rende riconoscibile sono
+    tre cose che una sinusoide non ha:
+
+    * le **parziali inarmoniche** — 1 · 2,76 · 5,40 · 8,93, lo stesso rapporto del campanellino del
+      Natale: e' quello che distingue una campana da un flauto;
+    * le acute che **muoiono prima** della fondamentale. Al contrario si sente come un sintetizzatore:
+      in un metallo colpito l'energia alta se ne va subito e resta il corpo della nota;
+    * la seconda nota che parte mentre la prima **sta ancora suonando**. Le due note in fila sono un
+      campanello da ascensore; sovrapposte sono un din-don.
+
+    Le code sono **corte** — 0,45 s e 0,80 s — e non e' un gusto: alla prima stesura erano 0,9 e 1,55,
+    e una prova nuova ha trovato che il suono non decadeva quasi (a 0,4 s stava ancora al 74% del
+    picco). Con code lunghe la coda e' quasi tutto il suono: l'energia media crolla, il guadagno che
+    pareggia il livello sale, e il limitatore morbido schiaccia gli attacchi fin dentro la coda. Il
+    risultato era un ronzio con due bozzi, non un din-don. Accorciando, il din scende a meta' prima
+    che arrivi il don, e il disegno dell'inviluppo torna quello di due campane battute.
+
+    Mi—do, terza maggiore discendente: e' il campanello di casa di mezzo mondo, e scende, che e' la
+    ragione per cui non suona come un allarme. Livello all'0,34 come il Natale e per lo stesso motivo:
+    la cresta di due campane battute e' quasi 5:1, e pareggiare l'energia media come fanno l'UFO e il
+    Matrix schiaccerebbe gli attacchi nel limitatore.
+    """
+    mi, do = 659.25, 523.25
+    parziali = ((1.0, 1.0, 1.00), (2.76, 0.42, 0.45), (5.40, 0.16, 0.22), (8.93, 0.07, 0.12))
+    note = ((mi, 0.00, 0.45), (do, 0.38, 0.80))      # (frequenza, quando parte, quanto dura la coda)
+    secondi = max(q + d for _f, q, d in note) + 0.5  # l'ultimo pezzo e' la coda di stanza
+    n_tot = int(secondi * rate)
+    out = [0.0] * n_tot
+    for freq, quando, coda in note:
+        inizio = int(quando * rate)
+        n = int(min(coda + 0.25, secondi - quando) * rate)
+        for i in range(n):
+            t = i / rate
+            v = sum(a * math.exp(-t / (coda * d)) * math.sin(2 * math.pi * freq * r * t)
+                    for r, a, d in parziali)
+            # Attacco in quattro millesimi: piu' lento non e' un colpo, piu' secco fa un clic.
+            if inizio + i < n_tot:
+                out[inizio + i] += min(1.0, i / (0.004 * rate)) * v
+    return _render_forte(_riverbero(out, rate, 0.18), volume, rms_obiettivo=0.34)
+
+
 def matrix_pcm(volume: int = 90, rate: int = RATE) -> bytes:
     """Un pezzo **nostro** nel gusto di quei film — non la loro colonna sonora, che è di altri.
 
@@ -392,6 +444,7 @@ def natale_pcm(volume: int = 90, rate: int = RATE) -> bytes:
 GENERATED_SOUNDS = {
     "ufo": ufo_pcm,
     "jingle": jingle_pcm,
+    "dindon": dindon_pcm,
     "matrix": matrix_pcm,
     "natale": natale_pcm,
 }

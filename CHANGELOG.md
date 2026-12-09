@@ -66,6 +66,48 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **A doorbell that follows you around the house.** Marco, 9 December: *«I want a doorbell action in
+  the library too, but playing from the Bluetooth speaker, because it's portable»*. The reason is in
+  that last word: a wired speaker stays where it's plugged in, a Bluetooth one goes to the kitchen or
+  the garden with you, and a bell that follows whoever is at home is **a different purpose**, not a
+  setting on the same one. So it's an entry of its own in the library, not a checkbox on the old
+  doorbell. The node and Mirto could already play from a chosen speaker — that's been in since
+  24 October, and the step dialog has had the «Which speaker» dropdown ever since. What was missing
+  was the library knowing how to do it by itself instead of leaving it to be set by hand on each node.
+  The entry appears **only on a node that has a Bluetooth speaker**: a requested output never falls
+  back, so on a node without one the bell would simply not ring, which for a doorbell is the worst
+  possible failure — it says nothing, and whoever imported it finds out the day somebody comes to the
+  door. And the speaker's key is copied from what the node declares rather than composed here,
+  because an address written in two places becomes two addresses the day a new speaker is paired.
+- **A din-don the node composes itself.** Asked for in the same breath, with a link to a video. That
+  file can't be shipped — it's someone else's, and a sound that lands on *every* node is distribution
+  in every sense, which is why `node/suoni/README.md` has a «whose is it» column. Half of it already
+  existed: `chime_pcm()` has played two notes since 17 October, but it's the **test** chime for the
+  audio output — two bare sine waves whose job is to tell you *whether* the speaker works. A doorbell
+  is a struck piece of metal, and three things make it recognizable that a sine wave hasn't:
+  inharmonic partials (1 · 2.76 · 5.40 · 8.93, the same ratio as the Christmas bell — it's what tells
+  a bell from a flute), the high ones dying **before** the fundamental as they do in struck metal, and
+  the second note starting while the first is still ringing. Two notes in a row are a lift chime;
+  overlapping, they're a din-don. E–C, a falling major third: the house doorbell of half the world,
+  and it falls, which is why it doesn't read as an alarm.
+- **The first version of it was wrong, and a test found it, not an ear.** The tails were twice as
+  long and the sound barely decayed: at 0.4 s it was still at 74% of its peak. The cause wasn't the
+  notes but the level — with long tails the tail is almost the whole sound, so the average energy
+  drops, the gain that matches it to the other generated sounds rises, and the soft limiter flattens
+  the attacks right into the tail. What came out was a drone with two bumps. Every other test was
+  green (right length, not silence, level in line with the others); the only one that caught it is the
+  one that looks at the **shape** of the envelope. Shortened, the ding falls to half before the dong
+  arrives.
+- **The library row no longer claims seconds for a sound that plays once.** It said «60 s» for the
+  Christmas action too — the default of a key that action doesn't even have, so the row showed a
+  number nobody would ever execute. Same confusion between duration and repetitions that cut the
+  melody short on 6 December, this time dressed up as a label. And the row now says **which speaker**
+  when the action picks one: without that, two library entries differing *only* in the speaker showed
+  two identical lines — the same reason «when it's armed» joined that row on 26 October.
+- **One more test that would have aged.** The node's declared sound list was asserted against a
+  hand-written array, so it went red the moment a sound was added — today, with the din-don. A test
+  that breaks when the program grows teaches you to fix the test instead of reading it; it now asks
+  `GENERATED_SOUNDS`, which is the truth, and so it holds for the sound somebody adds tomorrow.
 - **A sound we ship has to be named after the one it replaces.** Marco, the evening of 9 December:
   *«are you sure it's playing the file I gave you? it doesn't sound like it to me»*. It wasn't. The
   morning's fix had put the piano recording in the right command, under the wrong **name**:

@@ -481,7 +481,12 @@ class AudioGeneratoTest(unittest.TestCase):
     def test_the_node_offers_them_as_sounds_with_a_length(self):
         """Senza la lunghezza dichiarata l'interfaccia torna a chiedere i secondi: e' il difetto di oggi."""
         item = next(a for a in self.node.actions_list() if a["nome"] == "audio_generato")
-        self.assertEqual(sorted(item["suoni"]), ["jingle", "matrix", "natale", "ufo"])
+        # L'elenco **non** si scrive a mano qui. Scritto a mano, questa riga diventava rossa a ogni
+        # suono nuovo — il 9/12 col din-don — e una prova che si rompe quando il programma cresce
+        # insegna a correggere la prova invece di leggerla. La verità è `GENERATED_SOUNDS`: qui si
+        # chiede che il nodo offra *quello che sa comporre*, che è la promessa, e la prova vale anche
+        # per il suono che qualcuno aggiungerà domani.
+        self.assertEqual(sorted(item["suoni"]), sorted(node_audio.GENERATED_SOUNDS))
         for nome, secondi in item["durate"].items():
             self.assertGreater(secondi, 0, f"«{nome}» senza lunghezza non si puo' contare")
             self.assertAlmostEqual(secondi, len(self.audio.sounds[nome]) / (2 * 8000), places=1,
@@ -1252,3 +1257,130 @@ class AzioneDiTipoPrankTest(unittest.TestCase):
         self.engine.config.set("actions.armed", False)
         self.engine.on_intrusion(ev("person"))
         self.assertTrue(self.client.calls)
+
+
+class IlDinDonEDueCampaneNonDueSinusoidiTest(unittest.TestCase):
+    """Marco, 9/12: *«ed anche un suono dindon usa questo»*, con un collegamento a un video.
+
+    Quel file non si può spedire: è di qualcun altro, e un suono che arriva su **ogni** nodo è
+    distribuzione a tutti gli effetti — la stessa ragione per cui `node/suoni/README.md` ha la colonna
+    «di chi è». Quindi il din-don lo compone il nodo.
+
+    Mezzo ce l'avevamo: `chime_pcm()` fa due note dal 17/10, ma è il suono di **prova** dell'uscita
+    audio — serve a sentire *se* la cassa suona. Un campanello è un pezzo di metallo colpito, e quello
+    che lo rende riconoscibile sono due cose che quel din-don di prova non ha, ed è su quelle due che
+    queste prove insistono: **scende** (terza maggiore, mi→do: è la ragione per cui non sembra un
+    allarme) e la seconda nota parte mentre la prima **suona ancora**. Due note in fila sono un
+    campanello da ascensore; sovrapposte sono un din-don.
+    """
+
+    RATE = 8000
+
+    def _campioni(self, pcm: bytes) -> array.array:
+        v = array.array("h")
+        v.frombytes(pcm)
+        return v
+
+    def _inviluppo(self, v: array.array, blocco: int) -> list[float]:
+        return [math.sqrt(sum(float(x) * x for x in v[i:i + blocco]) / max(1, len(v[i:i + blocco])))
+                for i in range(0, len(v) - blocco, blocco)]
+
+    def _altezza(self, v: array.array, da: int, quanti: int) -> float:
+        """La frequenza fondamentale di quella finestra, per autocorrelazione. 0 se non si capisce."""
+        finestra = [float(x) for x in v[da:da + quanti]]
+        if not finestra:
+            return 0.0
+        migliore, punteggio = 0, 0.0
+        for lag in range(int(self.RATE / 900), int(self.RATE / 300)):
+            somma = sum(finestra[i] * finestra[i + lag] for i in range(len(finestra) - lag))
+            if somma > punteggio:
+                migliore, punteggio = lag, somma
+        return self.RATE / migliore if migliore else 0.0
+
+    def test_sono_due_colpi_e_il_secondo_arriva_mentre_il_primo_suona(self):
+        """Il disegno dell'inviluppo: forte, scende a metà, torna forte. È il din-don.
+
+        Questa prova ha già pagato: alla prima stesura le code erano il doppio, e qui si è visto che
+        il suono **non decadeva** — a 0,4 s stava ancora al 74% del picco, cioè era un ronzio con due
+        bozzi. La causa non era il disegno delle note ma il livello: con code lunghe la coda è quasi
+        tutto il suono, il guadagno che pareggia l'energia media sale, e il limitatore morbido
+        schiaccia gli attacchi dentro la coda. Il difetto si vede solo guardando la **forma**, che è
+        quello che questa prova guarda.
+        """
+        v = self._campioni(node_audio.dindon_pcm(volume=90, rate=self.RATE))
+        blocco = int(0.04 * self.RATE)
+        env = self._inviluppo(v, blocco)
+        picco = max(env)
+        meta = int(0.30 * self.RATE / blocco)
+        din = max(range(0, meta), key=lambda i: env[i])
+        don = max(range(meta, len(env)), key=lambda i: env[i])
+        avvallamento = min(env[din:don]) if don > din else picco
+        self.assertGreater(env[don], 0.8 * picco, "il secondo colpo non c'è: una nota sola")
+        self.assertLess(avvallamento, 0.75 * picco,
+                        "fra i due colpi non scende: è un ronzio con due bozzi, non un din-don")
+        self.assertGreater(avvallamento, 0.25 * picco,
+                           "fra i due colpi torna quasi al silenzio: due note in fila, non un din-don")
+        distanza = (don - din) * blocco / self.RATE
+        self.assertTrue(0.2 < distanza < 0.75, f"i due colpi distano {distanza:.2f} s")
+        # **E poi decade.** È la riga che becca il difetto raccontato qui sopra, e le due di prima da
+        # sole non lo beccavano: col disegno sbagliato l'avvallamento c'era comunque, perché gli
+        # attacchi sporgono sempre un po'. Quello che non c'era era questo — mezzo secondo dopo il
+        # secondo colpo il suono stava ancora al 67% del picco. Una campana battuta si spegne.
+        dopo = don + int(0.6 * self.RATE / blocco)
+        self.assertLess(dopo, len(env), "il suono finisce prima di poter decadere")
+        self.assertLess(env[dopo], 0.5 * picco,
+                        "sei decimi dopo il secondo colpo suona ancora quasi come all'attacco: "
+                        "e' un ronzio, non una campana")
+
+    def test_scende_come_un_campanello_di_casa(self):
+        v = self._campioni(node_audio.dindon_pcm(volume=90, rate=self.RATE))
+        quanti = int(0.09 * self.RATE)
+        din = self._altezza(v, int(0.02 * self.RATE), quanti)
+        don = self._altezza(v, int(0.46 * self.RATE), quanti)
+        self.assertGreater(din, 0, "la prima nota non ha un'altezza riconoscibile")
+        self.assertGreater(don, 0, "la seconda nota non ha un'altezza riconoscibile")
+        self.assertGreater(din, don * 1.1, f"non scende: {din:.0f} Hz poi {don:.0f} Hz")
+
+    def _quanta_energia_a(self, v: array.array, freq: float, da: int, quanti: int) -> float:
+        """Quanta di quella frequenza c'e' in quella finestra (un Goertzel in quattro righe)."""
+        w = 2 * math.pi * freq / self.RATE
+        coseno, seno = math.cos(w), math.sin(w)
+        s1 = s2 = 0.0
+        for x in v[da:da + quanti]:
+            s1, s2 = 2 * coseno * s1 - s2 + float(x), s1
+        return math.hypot(s1 - coseno * s2, seno * s2)
+
+    def test_e_metallo_colpito_non_una_sinusoide(self):
+        """La parziale inarmonica a 2,76 volte la fondamentale: e' quella che fa «campana».
+
+        Lo dice il commento della funzione, e un commento senza prova e' una promessa che un giorno
+        qualcuno togliera' senza accorgersene — lasciando una nota di flauto col nome di un
+        campanello. Il rapporto e' quello del campanellino del Natale: 1 · 2,76 · 5,40 · 8,93.
+        """
+        v = self._campioni(node_audio.dindon_pcm(volume=90, rate=self.RATE))
+        quanti = int(0.09 * self.RATE)
+        fondamentale = self._altezza(v, int(0.02 * self.RATE), quanti)
+        self.assertGreater(fondamentale, 0, "la prima nota non ha un'altezza riconoscibile")
+        base = self._quanta_energia_a(v, fondamentale, 0, quanti)
+        campana = self._quanta_energia_a(v, 2.76 * fondamentale, 0, quanti)
+        self.assertGreater(campana, 0.05 * base,
+                           f"a 2,76 volte la fondamentale non c'e' niente ({campana:.0f} contro "
+                           f"{base:.0f}): questo e' un tono, non un pezzo di metallo")
+
+    def test_non_e_il_din_don_di_prova_dell_uscita_audio(self):
+        """Se un giorno qualcuno «semplificasse» puntando `dindon` su `chime_pcm`, è qui che si vede.
+
+        Sono due cose con due mestieri: quello di prova dice *se* la cassa suona, questo è il suono
+        che sente chi è in casa quando arriva qualcuno.
+        """
+        self.assertIn("dindon", node_audio.GENERATED_SOUNDS,
+                      "il din-don non è fra i suoni che il nodo offre: nessuna azione può chiederlo")
+        # Si guarda quello che il nodo **serve** sotto quel nome, non la funzione che si chiama così:
+        # un'azione riceve la prima, e cambiare la riga del registro le cambierebbe il suono sotto i
+        # piedi lasciando `dindon_pcm` intatta — una sostituzione che una prova sulla funzione non
+        # vedrebbe mai.
+        servito = node_audio.GENERATED_SOUNDS["dindon"](volume=90, rate=self.RATE)
+        self.assertNotEqual(servito, node_audio.chime_pcm(rate=self.RATE),
+                            "il campanello è diventato il suono di prova dell'uscita audio")
+        self.assertEqual(servito, node_audio.dindon_pcm(volume=90, rate=self.RATE),
+                         "sotto «dindon» il nodo serve qualcosa che non è il din-don")

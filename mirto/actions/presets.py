@@ -113,16 +113,29 @@ SCOPI = (
     # (chiave, nome, comandi che vanno bene in ordine di preferenza)
     ("antifurto", N_("Antifurto"), ("sirena",)),
     ("campanello", N_("Campanello"), ("audio_generato", "dissuasore")),
+    ("campanello_mobile", N_("Campanello portatile"), ("audio_generato",)),
     ("dissuasore", N_("Dissuasore uccelli e animali"), ("dissuasore",)),
     ("prank", N_("Prank (scherzo)"), ("audio_generato", "dissuasore")),
     ("natale", N_("🎄 Christmas is coming"), ("audio_generato",)),
 )
 
+# Qualche scopo non vuole «la cassa del nodo», ne vuole **una in particolare**. Marco, 9/12: *«voglio
+# nella libreria un'azione campanello che però suoni dalla cassa Bluetooth perché è mobile»* — e il
+# perché è tutto lì: una cassa col filo sta dove è attaccata, una Bluetooth la si porta in cucina o in
+# giardino, e un campanello che segue chi è in casa è una cosa diversa da un campanello che suona
+# sempre nello stesso punto. Non è una preferenza di configurazione: è lo scopo.
+#
+# Come per il suono, se il nodo non ha quella cassa la voce **non compare**. Una voce che, importata,
+# darebbe «quella cassa non c'è» è peggio di una libreria più corta — e qui sarebbe peggio del solito,
+# perché un'uscita *chiesta* non ripiega (regola dell'API 1.10): il campanello non suonerebbe affatto,
+# che per un campanello è il guasto peggiore possibile.
+USCITA_RICHIESTA = {"campanello_mobile": "bluetooth"}
+
 # Qualche scopo non vuole «un suono qualunque di quel comando», ne vuole **uno preciso**: senza
 # quello non è quello scopo. Un Natale fatto con lo sparo del dissuasore non è un Natale, quindi se
 # il nodo non ha il suono la voce non compare — come non compare un antifurto su un nodo senza
 # sirena. Meglio una libreria più corta di una voce che, importata, dà «suono non presente sul nodo».
-SUONO_RICHIESTO = {"natale": "natale"}
+SUONO_RICHIESTO = {"natale": "natale", "campanello_mobile": "dindon"}
 # Quante volte al giorno può avvisare un avviso. Non è un budget pensato per frenare: il freno vero è
 # a monte, nel riconoscitore (un suono per sorgente ogni due minuti). È il tetto oltre il quale
 # qualcosa non sta più funzionando — un microfono che sente un allarme ogni due minuti per un giorno
@@ -150,10 +163,31 @@ def _comando_per(scopo: str, comandi: list[dict]) -> dict | None:
     return None
 
 
-def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: set) -> list[dict]:
+def _uscita_per(scopo: str, uscite: list[dict] | None) -> str | None:
+    """La chiave della cassa che quello scopo pretende, o ``None`` se quel nodo non ce l'ha.
+
+    ``uscite`` è l'elenco che il nodo dichiara (``uscite_per_le_azioni``): la chiave la prendiamo da
+    lì e non la componiamo noi, perché un indirizzo di cassa scritto in due posti diventa due
+    indirizzi il giorno che se ne abbina una nuova. Uno scopo che non chiede nessuna cassa torna
+    stringa vuota, che è quello che tutte le azioni hanno sempre scritto: «quella configurata».
+    """
+    voluta = USCITA_RICHIESTA.get(scopo)
+    if not voluta:
+        return ""
+    for u in (uscite or []):
+        if str(u.get("uscita")) == voluta and str(u.get("chiave") or ""):
+            return str(u["chiave"])
+    return None
+
+
+def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: set,
+                       uscite: list[dict] | None = None) -> list[dict]:
     """Le azioni pronte di un nodo, una per scopo che quel nodo sa fare.
 
     ``taken``: i nomi già usati, perché due nodi non devono proporre due «Campanello» uguali.
+    ``uscite``: le casse che quel nodo dichiara, per gli scopi che ne pretendono una (vedi
+    ``USCITA_RICHIESTA``). Chi non le passa ottiene la libreria di prima: gli scopi che chiedono una
+    cassa restano fuori invece di proporre un'azione che non suonerebbe.
     """
     fuori = []
     presi = set(taken)
@@ -161,9 +195,12 @@ def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: se
         c = _comando_per(chiave, comandi)
         if c is None:
             continue
+        cassa = _uscita_per(chiave, uscite)
+        if cassa is None:
+            continue        # lo scopo vuole una cassa che questo nodo non ha
         nome = unique_name(f"{_(etichetta)} – {nome_nodo}", presi)
         presi.add(nome)
-        a = azione_per_scopo(chiave, node, str(c.get("nome")), nome)
+        a = azione_per_scopo(chiave, node, str(c.get("nome")), nome, uscita=cassa)
         if a is not None:
             fuori.append(a)
     return fuori
@@ -303,7 +340,7 @@ def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[di
     return fuori
 
 
-def azione_per_scopo(scopo: str, node: str, cmd: str, label: str) -> dict | None:
+def azione_per_scopo(scopo: str, node: str, cmd: str, label: str, uscita: str = "") -> dict | None:
     """L'azione pronta di uno scopo: è qui che vive la differenza fra campanello e antifurto.
 
     Quello che cambia non è il comando — un campanello e uno scherzo possono suonare lo stesso jingle
@@ -322,6 +359,26 @@ def azione_per_scopo(scopo: str, node: str, cmd: str, label: str) -> dict | None
         # un dissuasore con «persona» fra gli obiettivi non è un dissuasore, ed è giusto così.
         return {"name": label, "node": node, "action": cmd, "kind": "generic", "enabled": True,
                 "quando": "sempre", "mode": "auto", "targets": ["person"], "duration": 4,
+                "cooldown": 60, "max_per_day": 200, "notify": False}
+    if scopo == "campanello_mobile":
+        # Lo stesso mestiere del campanello — una persona, a casa aperta, un suono — con una cosa in
+        # più: **da quale cassa**. E per dirlo deve essere un'azione a catena, perché «da quale
+        # cassa» sta su un passo (`Passo.uscita`) e un'azione semplice non ha passi: manda al nodo
+        # un comando e dei secondi, e il nodo suona da dove è configurato.
+        #
+        # Avendo un passo, dice **quante volte** e non quanti secondi: è la lezione del Natale del
+        # 6/12, che con `duration: 1` veniva tagliato dopo un secondo. Un campanello suona una volta
+        # — la durata del din-don la sa il nodo, che è l'unico ad avere il suono in mano.
+        #
+        # E il suono è scelto (`dindon`), non lasciato al nodo: senza nome il nodo ne pesca uno a
+        # caso fra quelli che ha, e un campanello che fa l'UFO una volta e la slitta di Natale la
+        # volta dopo non è un campanello. È il din-don che il nodo si compone — chiesto da Marco il
+        # 9/12 — e non un file scaricato: un suono che spediamo su ogni nodo deve essere nostro.
+        # Per il campanello fisso resta come prima, perché cambiarlo cambierebbe un'azione che
+        # qualcuno ha già importato.
+        return {"name": label, "node": node, "action": cmd, "kind": "generic", "enabled": True,
+                "quando": "sempre", "mode": "auto", "targets": ["person"], "sounds": ["dindon"],
+                "passi": [{"comando": cmd, "suono": "dindon", "volte": 1, "uscita": uscita}],
                 "cooldown": 60, "max_per_day": 200, "notify": False}
     if scopo == "natale":
         # Un campanello travestito da Natale: stesso mestiere — una persona, a casa aperta, un
@@ -452,7 +509,13 @@ def describe_action(a: dict, con_quando: bool = True) -> str:
             parts.append(_("solo {hours}", hours=a["hours"]))
     else:
         parts.append(_('chiede conferma su Telegram') if a.get("mode") == "confirm" else _("automatica"))
-        timing = f"{int(float(a.get('duration', 60)))} s"
+        # **Secondi o volte.** Un'azione semplice manda al nodo dei secondi, e scriverli è la verità.
+        # Un passo che dice «volte» no: i secondi li calcola il nodo, che è l'unico a sapere quanto
+        # dura quel suono. Fino a oggi questa riga scriveva «60 s» anche per il Natale, che suona una
+        # volta sola — il valore di serie di una chiave che quell'azione non ha nemmeno. È la stessa
+        # confusione fra durata e ripetizioni che il 6/12 aveva strozzato la melodia dopo un secondo,
+        # qui travestita da etichetta: la riga diceva un numero che nessuno avrebbe mai eseguito.
+        timing = _quante_volte(a) or f"{int(float(a.get('duration', 60)))} s"
         if float(a.get("delay", 0) or 0):
             timing = _("{timing} dopo {delay} s", timing=timing, delay=int(float(a['delay'])))
         parts.append(timing)
@@ -474,8 +537,57 @@ def describe_action(a: dict, con_quando: bool = True) -> str:
                 parts.append(_("non più di una volta ogni {sec} s", sec=int(pausa)))
     if a.get("cameras"):
         parts.append(_("solo {cameras}", cameras=", ".join(a["cameras"])))
+    dove = _dove_suona(a)
+    if dove:
+        parts.append(dove)
     text = "  ·  ".join(parts)
     return text if a.get("enabled", True) else _("(spenta) {text}", text=text)
+
+
+# Come si chiama, in parole, la famiglia di una cassa. Il nome preciso — «JBL Go 3» — lo sa solo il
+# nodo, e questa riga si scrive anche quando il nodo non risponde: dire la famiglia è una cosa che si
+# può dire sempre, ed è quella che conta («col filo» o «che si porta in giro»).
+CASSE_IN_PAROLE = {
+    "bluetooth": N_("dalla cassa Bluetooth"),
+    "usb": N_("dalla cassa USB"),
+    "jack": N_("dal jack"),
+    "hdmi": N_("dall'HDMI"),
+}
+
+
+def _quante_volte(a: dict) -> str:
+    """«una volta», «3 volte», quando l'azione è un passo solo che chiede ripetizioni. Altrimenti vuoto.
+
+    Un passo solo, perché su una catena di tre pezzi non esiste **un** numero da scrivere qui: la
+    riga resta sui secondi, che è quello che la catena dichiara come tetto. Un passo che dice anche
+    una durata sua torna a essere una durata, e si scrive quella.
+    """
+    passi = list(a.get("passi") or [])
+    if len(passi) != 1:
+        return ""
+    p = dict(passi[0] or {})
+    if float(p.get("durata") or 0):
+        return ""
+    volte = int(p.get("volte") or 0)
+    if volte <= 0:
+        return ""
+    return _("una volta") if volte == 1 else _("{volte} volte", volte=volte)
+
+
+def _dove_suona(a: dict) -> str:
+    """«dalla cassa Bluetooth», quando l'azione lo dice; stringa vuota quando lascia decidere al nodo.
+
+    Serve perché questa riga non è un'etichetta salvata: la si rigenera dai campi, così dopo una
+    modifica non può restare a dire una cosa che non è più vera. Finché non c'era, due voci della
+    libreria che si distinguono **solo** per la cassa mostravano due righe identiche — ed è lo stesso
+    motivo per cui il 26/10 qui dentro è entrato «quando è attiva».
+    """
+    for p in (a.get("passi") or []):
+        chiave = str((p or {}).get("uscita") or "")
+        famiglia = chiave.split(":", 1)[0].strip().lower()
+        if famiglia in CASSE_IN_PAROLE:
+            return _(CASSE_IN_PAROLE[famiglia])
+    return ""
 
 
 def _mdns_host(service: str) -> str:

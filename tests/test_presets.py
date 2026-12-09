@@ -871,3 +871,117 @@ class ModificareUnPezzoNonGliCambiaQuelloCheNonSiChiedeTest(unittest.TestCase):
                           nuovo.dispositivo, nuovo.uscita),
                          ("audio_generato", "natale", 9, 2, 1, "nodo:b", "usb:Nuova"))
         self.assertTrue(nuovo.nel_gruppo, "e quello che non si chiede resta")
+
+
+class IlCampanelloCheTiSegueTest(unittest.TestCase):
+    """Marco, 9/12: *«voglio nella libreria un'azione campanello che però suoni dalla cassa Bluetooth
+    perché è mobile»*.
+
+    Il perché è tutto in quell'ultima parola. Una cassa col filo sta dove è attaccata; una Bluetooth
+    la si porta in cucina o in giardino, e un campanello che segue chi è in casa è **un altro scopo**,
+    non una preferenza di configurazione dello stesso. Per questo è una voce sua nella libreria e non
+    una casella nel campanello di prima.
+
+    Il nodo e Mirto sapevano già suonare da una cassa scelta (API 1.10, 24/10) e la finestra del passo
+    ha la tendina «Da quale cassa» da allora: mancava solo che la libreria lo sapesse fare da sé,
+    invece di lasciarlo da configurare a mano su ogni nodo.
+    """
+
+    COMANDI = [{"nome": "audio_generato", "tipo": "deterrent",
+                "suoni": ["ufo", "jingle", "dindon", "matrix", "natale"]},
+               {"nome": "dissuasore", "tipo": "deterrent", "suoni": ["rapace"]},
+               {"nome": "sirena", "tipo": "siren"}]
+    BT = {"uscita": "bluetooth", "scheda": "", "mac": "AA:BB:CC:DD:EE:FF",
+          "chiave": "bluetooth:AA:BB:CC:DD:EE:FF", "etichetta": "Cassa Bluetooth — JBL Go"}
+    JACK = {"uscita": "jack", "scheda": "Headphones", "mac": "",
+            "chiave": "jack:Headphones", "etichetta": "Jack 3,5 mm"}
+
+    def _pronte(self, uscite):
+        from mirto.actions.presets import proposte_per_scopo
+
+        return {a["name"].split(" – ")[0]: a
+                for a in proposte_per_scopo("ingresso", "Ingresso", self.COMANDI, set(), uscite=uscite)}
+
+    def test_senza_cassa_bluetooth_la_voce_non_compare(self):
+        """Un'uscita **chiesta** non ripiega (API 1.10): senza quella cassa non suonerebbe affatto.
+
+        Ed è il guasto peggiore possibile per un campanello: non dice niente, e chi l'ha importato
+        scopre che non suona il giorno che arriva qualcuno. Meglio una libreria più corta.
+        """
+        self.assertNotIn("Campanello portatile", self._pronte([self.JACK]),
+                         "propone un campanello sulla cassa che quel nodo non ha")
+        self.assertNotIn("Campanello portatile", self._pronte(None),
+                         "senza sapere le casse del nodo lo propone comunque")
+        self.assertIn("Campanello", self._pronte([self.JACK]),
+                      "il campanello di prima deve restare: quello suona dove è configurato")
+
+    def test_con_la_cassa_bluetooth_la_voce_compare_e_la_nomina(self):
+        a = self._pronte([self.JACK, self.BT]).get("Campanello portatile")
+        self.assertIsNotNone(a, "col Bluetooth abbinato la voce non compare")
+        self.assertEqual([p["uscita"] for p in a["passi"]], [self.BT["chiave"]],
+                         "il passo non punta alla cassa Bluetooth del nodo")
+
+    def test_la_chiave_della_cassa_la_dice_il_nodo_non_la_componiamo_noi(self):
+        """Un indirizzo di cassa scritto in due posti diventa due indirizzi.
+
+        Il giorno che se ne abbina una nuova, una chiave composta da noi resterebbe quella vecchia e
+        il campanello smetterebbe di suonare senza che nulla sembri cambiato. Qui si copia quella che
+        il nodo dichiara, anche quando è scritta in un modo che non ci aspettiamo.
+        """
+        strana = dict(self.BT, chiave="bluetooth:11:22:33:44:55:66", mac="99:99:99:99:99:99")
+        a = self._pronte([strana])["Campanello portatile"]
+        self.assertEqual(a["passi"][0]["uscita"], "bluetooth:11:22:33:44:55:66",
+                         "la chiave non è quella dichiarata dal nodo: qualcuno la ricompone")
+
+    def test_suona_una_volta_e_con_un_suono_scelto(self):
+        """«Quante volte», non «per quanti secondi»: è la lezione del Natale strozzato del 6/12.
+
+        E il suono è scelto: senza nome il nodo ne pesca uno **a caso** fra quelli che ha, e un
+        campanello che fa l'UFO una volta e la slitta di Natale la volta dopo non è un campanello.
+        """
+        a = self._pronte([self.BT])["Campanello portatile"]
+        passo = a["passi"][0]
+        self.assertEqual(passo.get("volte"), 1, "non dice quante volte: il nodo riempirà dei secondi")
+        self.assertFalse(passo.get("durata"), "torna a contare secondi, e un din-don non dura un numero")
+        self.assertEqual(passo.get("suono"), "dindon", "lascia scegliere il suono al caso")
+
+    def test_e_il_motore_la_accetta(self):
+        """Una proposta che il motore rifiuta è peggio di nessuna proposta: la importi e sparisce."""
+        a = self._pronte([self.BT])["Campanello portatile"]
+        spec = ActionSpec.from_dict(a)
+        self.assertTrue(spec.targets, "non riconosce niente")
+        self.assertEqual(spec.quando, "sempre")
+
+    def test_in_libreria_i_due_campanelli_non_sono_due_righe_identiche(self):
+        """La riga della libreria la scrive `describe_action` leggendo i campi, e non è un'etichetta.
+
+        Finché non diceva da quale cassa, due voci che si distinguono **solo** per quello mostravano
+        la stessa riga due volte — ed è lo stesso motivo per cui il 26/10 qui dentro è entrato
+        «quando è attiva».
+        """
+        pronte = self._pronte([self.JACK, self.BT])
+        fisso = describe_action(pronte["Campanello"])
+        mobile = describe_action(pronte["Campanello portatile"])
+        self.assertNotEqual(fisso, mobile, "in libreria si leggono due righe uguali")
+        self.assertIn("dalla cassa Bluetooth", mobile)
+        self.assertNotIn("cassa Bluetooth", fisso,
+                         "il campanello fisso dice una cassa che non ha scelto")
+
+    def test_la_riga_non_scrive_secondi_per_un_suono_che_va_a_volte(self):
+        """Diceva «60 s» anche per il Natale, che suona una volta sola.
+
+        Sessanta era il valore di serie di una chiave che quell'azione non ha nemmeno: la riga
+        mostrava un numero che nessuno avrebbe mai eseguito. È la stessa confusione fra durata e
+        ripetizioni del 6/12, travestita da etichetta.
+        """
+        mobile = describe_action(self._pronte([self.BT])["Campanello portatile"])
+        self.assertIn("una volta", mobile)
+        self.assertNotIn(" s  ·", mobile, "scrive ancora dei secondi che non esegue")
+        tre = describe_action({"name": "X", "kind": "generic", "quando": "sempre", "mode": "auto",
+                               "passi": [{"comando": "audio_generato", "suono": "dindon", "volte": 3}]})
+        self.assertIn("3 volte", tre)
+        # Una catena di due pezzi non ha **un** numero da scrivere: resta sui secondi dell'azione.
+        due = describe_action({"name": "Y", "kind": "generic", "quando": "sempre", "mode": "auto",
+                               "duration": 12,
+                               "passi": [{"comando": "a", "volte": 1}, {"comando": "b", "volte": 2}]})
+        self.assertIn("12 s", due)

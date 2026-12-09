@@ -839,8 +839,16 @@ esaurito, l'avviso indica fra quanto riprende.
 ### Libreria azioni
 
 **Libreria azioni** propone azioni già pronte per i nodi abbinati, una per tipologia: **Antifurto** (sirena),
-**Campanello**, **Dissuasore uccelli e animali** (piccioni e corvidi, 40 scatti al giorno) e **Prank** (importata
-spenta). Spunta quelle che vuoi e premi **Importa**: restano modificabili come le altre.
+**Campanello**, **Campanello portatile**, **Dissuasore uccelli e animali** (piccioni e corvidi, 40 scatti al
+giorno) e **Prank** (importata spenta). Spunta quelle che vuoi e premi **Importa**: restano modificabili come le
+altre.
+
+**Campanello portatile** è il campanello che ti segue: suona dalla **cassa Bluetooth** del nodo, che si può
+portare in cucina o in giardino, invece che dall'uscita configurata. Fa un din-don (una volta per visita) e
+compare solo sui nodi che hanno una cassa Bluetooth abbinata — se quella cassa è spenta o lontana il campanello
+non suona, perché una cassa *chiesta* non viene sostituita da un'altra: meglio accorgersi che non ha suonato che
+sentirlo squillare in una stanza vuota. Il campanello normale resta quello che suona da dove è configurato il
+nodo, che per una cassa attaccata col filo è la scelta più sicura.
 
 ### Nuova azione
 

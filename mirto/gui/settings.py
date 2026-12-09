@@ -1541,6 +1541,12 @@ class SettingsDialog(QDialog):
         box.addSpacing(6)        # le linguette non si appoggiano sulla riga dell'indirizzo
         self._node_cmds: dict[str, list] = {}   # comandi dichiarati da ogni nodo (GET /azioni)
         self._reading_cmds: set[str] = set()
+        # Le casse di ogni nodo (GET /configura/audio), per gli scopi della libreria che pretendono
+        # una cassa precisa — il campanello portatile vuole quella Bluetooth. Si leggono qui e non
+        # quando si apre la libreria, per la stessa ragione dei comandi: una libreria che si popola
+        # mentre la si guarda fa sparire e comparire le voci sotto il dito.
+        self._node_casse: dict[str, list] = {}
+        self._reading_casse: set[str] = set()
 
         # Tre schede invece di tre rami uno sotto l'altro: ognuna ha una sola cosa da far vedere, e
         # non si scorre per trovarla. Chiesto da Marco il 21/10.
@@ -1833,6 +1839,8 @@ class SettingsDialog(QDialog):
         for n in (self.cfg.get("actions.nodes") or []):
             if str(n["id"]) not in self._node_cmds:
                 self._read_node_commands(str(n["id"]))
+            if str(n["id"]) not in self._node_casse:
+                self._read_node_casse(str(n["id"]))
         # Niente riquadro «Come fare» qui: da quando in cima ci sono le quattro tipologie con le loro
         # regole, i suoi tre passi ripetevano con altre parole quello che si era appena letto. Resta
         # il collegamento alla guida, per chi vuole il capitolo intero.
@@ -1953,15 +1961,18 @@ class SettingsDialog(QDialog):
         for n in nodi:
             nid = str(n["id"])
             cmds = self._node_cmds.get(nid)
-            if cmds is None:
+            casse = self._node_casse.get(nid)
+            if cmds is None or casse is None:
                 self._read_node_commands(nid)
+                self._read_node_casse(nid)
                 continue
             # «Già importata» guarda il comando **e** lo scopo: chi ha il campanello non per questo
             # ha già lo scherzo, anche se suonano lo stesso jingle.
             gia = {(a.get("action"), str(a.get("quando") or "")) for a in self._actions
                    if str(a.get("node")) == nid}
             taken = {a.get("name") for a in self._actions}
-            per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken)
+            per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
+                                                           uscite=casse)
                              if (a.get("action"), str(a.get("quando") or "")) not in gia]
         # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
         # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
@@ -1977,7 +1988,8 @@ class SettingsDialog(QDialog):
         voci = libreria_aggregata(per_nodo)
         if not voci:
             self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.')
-                       if any(self._node_cmds.get(str(n["id"])) is None for n in nodi)
+                       if any(self._node_cmds.get(str(n["id"])) is None
+                              or self._node_casse.get(str(n["id"])) is None for n in nodi)
                        else _('Hai già importato tutte le azioni pronte.'))
             return
         dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi))
@@ -2315,6 +2327,27 @@ class SettingsDialog(QDialog):
             # «Libreria azioni» quando la si apre (tappa B, 24/10).
             self._node_cmds[nid] = cmds if isinstance(cmds, list) else []
         self._bg(lambda: self._node_commands(nid), done)
+
+    def _read_node_casse(self, nid: str) -> None:
+        """Legge (in disparte) le casse che il nodo dichiara: servono alla libreria, non all'albero."""
+        if nid in self._reading_casse:
+            return
+        self._reading_casse.add(nid)
+
+        def done(dispositivi):
+            from ..actions.pannello_audio import uscite_per_le_azioni  # noqa: PLC0415
+
+            self._reading_casse.discard(nid)
+            # Un nodo che non risponde lascia il posto vuoto e **non** diventa «questo nodo non ha
+            # casse»: la libreria sa distinguere «non lo so ancora» da «non ce l'ha», e lo dice
+            # («riprova fra un istante») invece di presentare una libreria incompleta come completa.
+            if dispositivi is None:
+                return
+            try:
+                self._node_casse[nid] = uscite_per_le_azioni(dispositivi)
+            except Exception:  # noqa: BLE001
+                self._node_casse[nid] = []
+        self._bg(lambda: self._node_devices(nid), done)
 
     def _node_commands(self, node_id: str) -> list[dict]:
         """Comandi esposti dal nodo (GET /azioni), se il nodo risponde."""
