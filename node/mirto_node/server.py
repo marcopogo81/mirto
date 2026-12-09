@@ -1424,12 +1424,26 @@ class Node:
         quanto può durare e quanto può pesare, invece di aspettare un minuto per sentirsi dire di no.
         """
         d = self._suoni_device()
+        generato = next((x for x in self.devices.values() if isinstance(x, GeneratedAudioDevice)), None)
         # «Nostri» sono quelli che arrivano col programma: generati dal nodo **e** i file della
         # libreria (`node/suoni/`). Per chi guarda l'elenco la differenza non esiste — non li ha messi
         # lui e non li può togliere — ed è l'unica cosa che quella parola dice.
         nostri = set(BUILTIN_SOUNDS) | set(suoni_di_libreria())
-        suoni = [{"nome": n, "secondi": round(d.length(n), 2), "nostro": n in nostri}
-                 for n in (d.names() if d else [])]
+        # **I file della libreria vivono nell'audio generato, non nel dissuasore** (9/12: una
+        # registrazione di famiglia non è un verso che spaventa gli uccelli). Questa scheda però è la
+        # libreria di chi usa Mirto, e lì dentro ci devono essere: chi la guarda non sa, e non deve
+        # sapere, quale comando li tiene.
+        nomi = list(d.names() if d else [])
+        nomi += [n for n in suoni_di_libreria()
+                 if n not in nomi and generato and n in generato.names()]
+
+        def quanto_dura(nome: str) -> float:
+            for dev in (d, generato):
+                if dev is not None and nome in dev.names():
+                    return round(dev.length(nome), 2)
+            return 0.0
+
+        suoni = [{"nome": n, "secondi": quanto_dura(n), "nostro": n in nostri} for n in nomi]
         return {"suoni": suoni, "massimo_s": MAX_SUONO_SECONDI, "massimo_byte": MAX_SUONO_BYTE,
                 "cartella": str(self.cartella_suoni or "")}
 

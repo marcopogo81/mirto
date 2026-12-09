@@ -8,6 +8,11 @@ Un file in questa cartella arriva su ogni nodo con l'installazione, compare nell
 come **nostro**, e non si può togliere né sovrascrivere con un suono caricato a mano: per toglierlo si
 toglie da qui e si aggiorna il nodo.
 
+Finisce nel comando **audio generato** («suoni, non allarmi»), non nel dissuasore: un dissuasore non
+si usa mai verso le persone, e quello che spediamo noi è un suono di casa — quello che si vuole
+sentire quando arriva qualcuno alla porta. L'8/12 era finito nel posto sbagliato e all'azione di
+Natale non veniva nemmeno offerto; adesso lo tiene una prova.
+
 Ogni file va scritto in questa tabella **prima** di essere aggiunto, e una prova lo pretende: un suono
 che arriva con il programma lo distribuiamo noi, quindi di ognuno si deve sapere chi l'ha fatto e con
 che diritto — è la stessa regola dei modelli in `THIRD_PARTY_NOTICES.md`.

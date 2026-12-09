@@ -457,19 +457,16 @@ def suoni_di_libreria(cartella: Path | None = None) -> list[str]:
     return sorted(nome_di_suono(p.stem) for p in c.glob("*.wav"))
 
 
-def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE,
-                libreria: Path | None = None) -> dict[str, bytes]:
-    """Suoni dei dissuasori: quelli generati dal nodo, quelli della libreria, poi i WAV di chi usa.
+def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE) -> dict[str, bytes]:
+    """Suoni del **dissuasore**: quelli che il nodo compone, più i WAV caricati da chi usa Mirto.
 
-    L'ordine è quello: un file della libreria **non** può essere coperto da un caricamento, perché il
-    nodo rifiuta già quel nome — ma se un giorno ci finisse dentro lo stesso, quello di casa resta
-    l'ultimo a parlare, e un suono che l'utente sente suo è meglio di uno nostro che non ha chiesto.
+    Qui la libreria (`node/suoni/`) non c'è, ed è una scelta: un dissuasore non si usa mai verso le
+    persone, e i file che spediamo noi sono suoni di casa. Stanno in `load_generated`, cioè nel
+    comando «audio generato» — vedi lì il perché, scritto per esteso.
     """
     sounds = {name: fn(volume=volume, rate=rate) for name, fn in BUILTIN_SOUNDS.items()}
-    for cartella in (Path(libreria) if libreria is not None else CARTELLA_LIBRERIA, folder):
-        if not cartella or not Path(cartella).is_dir():
-            continue
-        for p in sorted(Path(cartella).glob("*.wav")):
+    if folder and Path(folder).is_dir():
+        for p in sorted(Path(folder).glob("*.wav")):
             try:
                 sounds[nome_di_suono(p.stem)] = wav_to_pcm(p.read_bytes(), rate)
             except Exception as exc:  # noqa: BLE001
@@ -477,14 +474,32 @@ def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE,
     return sounds
 
 
-def load_generated(volume: int = 90, rate: int = RATE) -> dict[str, bytes]:
-    """I suoni che il nodo compone: nessuna cartella, nessun file, nessuna licenza da verificare.
+def load_generated(volume: int = 90, rate: int = RATE, libreria: Path | None = None) -> dict[str, bytes]:
+    """I suoni dell'**audio generato**: quelli che il nodo compone, più quelli della libreria.
 
-    Costano un paio di decimi di secondo all'avvio su questo computer, qualche decimo su un Pi 3B, e
-    si pagano una volta sola: in cambio il nodo sa dichiarare **quanto dura** ognuno, che è quello che
-    serve a Mirto per chiedere «fallo tre volte» invece di «fallo per otto secondi».
+    Quelli composti non costano una cartella né una licenza da verificare: un paio di decimi di
+    secondo all'avvio, pagati una volta sola, e in cambio il nodo sa dichiarare **quanto dura** ognuno
+    — che è quello che serve a Mirto per chiedere «fallo tre volte» invece di «fallo per otto secondi».
+
+    **E qui stanno anche i file della libreria** (`node/suoni/`). Il 9/12 Marco: *«il suono del Natale
+    nell'azione è quello vecchio»*. Non era una cache: ieri avevo agganciato la libreria a
+    `load_sounds`, che la usa **solo il dissuasore** — quindi il pianoforte di suo figlio finiva fra i
+    versi che spaventano gli uccelli, e all'azione di Natale non veniva nemmeno offerto. Sbagliato
+    nelle due direzioni insieme.
+
+    Il posto giusto è questo, e lo dice la descrizione stessa del comando: *suoni, non allarmi*. Una
+    registrazione di famiglia non è un dissuasore — che per sua natura non si usa mai verso le persone
+    — ed è esattamente il genere di cosa che si vuole sentire quando arriva qualcuno alla porta.
     """
-    return {name: fn(volume=volume, rate=rate) for name, fn in GENERATED_SOUNDS.items()}
+    suoni = {name: fn(volume=volume, rate=rate) for name, fn in GENERATED_SOUNDS.items()}
+    c = Path(libreria) if libreria is not None else CARTELLA_LIBRERIA
+    if c.is_dir():
+        for p in sorted(c.glob("*.wav")):
+            try:
+                suoni[nome_di_suono(p.stem)] = wav_to_pcm(p.read_bytes(), rate)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Suono %s ignorato: %s", p.name, exc)
+    return suoni
 
 
 class AudioError(RuntimeError):

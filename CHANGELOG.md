@@ -66,6 +66,16 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **A sound of the house is not a deterrent.** Marco, 9 December: *«I reopened Mirto but the Christmas
+  sound in the action is still the old one»*. Not a cache to clear: the library had been hooked onto
+  `load_sounds`, which is the **deterrent's** function and nothing else's — so the piano recording
+  landed among the cries that scare birds, and the «🎄 Christmas is coming» action, which is a
+  different command, was never even offered it. Wrong in both directions at once, and invisible:
+  no test asked **which command** it ended up in, only that it existed. The two commands are not
+  interchangeable, and the difference is not technical — a deterrent is never used at people and is
+  governed by the node's limits, while generated audio is «sounds, not alarms». Library files go
+  there now, a test holds it, and the settings page still lists them: whoever reads that page does
+  not know which command holds a sound, and should not have to.
 - **A remedy must not be able to become the fault.** The guard re-associated the radio with `nmcli
   device disconnect` followed by `connect`. But `disconnect` puts the card into «manually
   disconnected», and in that state NetworkManager stops reconnecting on its own: if the `connect` that

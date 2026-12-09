@@ -883,17 +883,22 @@ class LaLibreriaDiSuoniCheArrivaColProgrammaTest(unittest.TestCase):
     def test_il_nodo_li_chiama_nostri_e_non_si_tolgono(self):
         """Chi guarda l'elenco non deve distinguere un suono calcolato da uno che è un file: per lui
         la parola «nostro» dice una cosa sola, «non l'ho messo io e non lo posso togliere»."""
-        from mirto_node.audio import BUILTIN_SOUNDS, load_sounds, suoni_di_libreria  # noqa: PLC0415
+        from mirto_node.audio import BUILTIN_SOUNDS, load_generated, load_sounds, suoni_di_libreria  # noqa: PLC0415
 
         nomi = suoni_di_libreria()
         self.assertEqual(nomi, sorted(p.stem.lower() for p in self.wav()),
                          "i nomi della libreria non corrispondono ai file")
         self.assertFalse(set(nomi) & set(BUILTIN_SOUNDS),
                          "un file ha lo stesso nome di un suono calcolato: uno dei due sparisce")
-        suoni = load_sounds(None)
+        # **Nell'audio generato, non nel dissuasore.** Il 9/12 il pianoforte del figlio di Marco
+        # finiva fra i versi che spaventano gli uccelli, e all'azione di Natale non veniva nemmeno
+        # offerto: sbagliato nelle due direzioni insieme. Un file che spediamo noi è un suono di casa.
+        generato, dissuasore = load_generated(), load_sounds(None)
         for n in nomi:
-            self.assertIn(n, suoni, f"{n} non viene caricato dal nodo")
-            self.assertTrue(suoni[n], f"{n} è caricato vuoto")
+            self.assertIn(n, generato, f"{n} non è fra i suoni dell'audio generato")
+            self.assertTrue(generato[n], f"{n} è caricato vuoto")
+            self.assertNotIn(n, dissuasore,
+                             f"{n} è finito fra i suoni del dissuasore, che non si usa mai verso le persone")
 
     def test_arrivano_sul_nodo_in_tutt_e_tre_i_modi(self):
         """Installazione, immagine pubblica e aggiornamento da Mirto: se ne manca uno, un nodo ha la
@@ -957,3 +962,43 @@ class SenzaSudoESenzaRimediCheDiventanoGuastiTest(unittest.TestCase):
         """Togliere il rimedio sbagliato senza metterne uno giusto sarebbe peggio di prima."""
         self.assertRegex(self.comandi(), r"nmcli connection up",
                          "la guardia non riassocia più niente a tre minuti")
+
+
+class IlSuonoDiCasaNonEUnDissuasoreTest(unittest.TestCase):
+    """Marco, 9/12: *«ho riaperto Mirto ma il suono del Natale nell'azione è quello vecchio»*.
+
+    Non era una cache da svuotare. L'8/12 avevo agganciato la libreria a `load_sounds`, che è la
+    funzione del **dissuasore** — l'unico comando che la usa. Quindi il pianoforte di suo figlio
+    finiva fra i versi che spaventano gli uccelli, e all'azione «🎄 Christmas is coming», che è un
+    comando diverso (`audio_generato`), non veniva nemmeno offerto. Sbagliato nelle due direzioni
+    insieme, e invisibile: nessuna prova guardava **in quale comando** finisse, solo che ci fosse.
+
+    I due comandi non sono intercambiabili e la differenza non è tecnica: il dissuasore *non si usa
+    mai verso le persone* ed è governato dai limiti del nodo; l'audio generato è «suoni, non allarmi»,
+    ed è quello che si vuole sentire quando arriva qualcuno alla porta. Un file che spediamo noi è un
+    suono di casa.
+    """
+
+    def test_la_libreria_sta_nellaudio_generato_e_non_nel_dissuasore(self):
+        from mirto_node.audio import load_generated, load_sounds, suoni_di_libreria  # noqa: PLC0415
+
+        nomi = suoni_di_libreria()
+        self.assertTrue(nomi, "la libreria è vuota: la prova non prova niente")
+        generato, dissuasore = load_generated(), load_sounds(None)
+        for n in nomi:
+            with self.subTest(n):
+                self.assertIn(n, generato, f"{n} non è offerto dall'audio generato")
+                self.assertNotIn(n, dissuasore, f"{n} è offerto come dissuasore")
+
+    def test_ma_resta_nella_libreria_che_si_vede_nelle_impostazioni(self):
+        """Chi guarda la scheda Suoni non sa quale comando li tiene, e non deve saperlo.
+
+        Spostare il file di comando senza toccare l'elenco l'avrebbe fatto sparire da lì: la scheda
+        legge i suoni del dissuasore, e da oggi quelli della libreria non ci sono più.
+        """
+        sorgente = (ROOT / "node" / "mirto_node" / "server.py").read_text(encoding="utf-8")
+        pezzo = sorgente[sorgente.index("def sounds_state"):]
+        pezzo = pezzo[:pezzo.index("\n    def ", 10)]
+        self.assertIn("suoni_di_libreria()", pezzo, "l'elenco non guarda più la libreria")
+        self.assertIn("GeneratedAudioDevice", pezzo,
+                      "l'elenco non sa dove vivono adesso i suoni della libreria")

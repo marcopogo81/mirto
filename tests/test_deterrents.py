@@ -457,8 +457,15 @@ class AudioGeneratoTest(unittest.TestCase):
         # programma vero combaciano (``load_generated(..., player.rate)``), ma il primo giro di questo
         # test mi ha fatto scrivere 0,61 s dove ce n'erano 1,68: la stessa famiglia di difetto di oggi.
         self.player.rate = 8000
-        self.audio = GeneratedAudioDevice(self.player,
-                                          node_audio.load_generated(volume=50, rate=self.player.rate))
+        # **Senza la libreria vera.** `load_generated` legge anche `node/suoni/`, e una prova sui
+        # suoni *composti* non deve dipendere da quali file spediamo: l'elenco qui sotto si romperebbe
+        # a ogni registrazione aggiunta, dicendo «rotto» dove non c'è niente di rotto. Che i file
+        # della libreria finiscano qui dentro lo tiene una prova sua, in test_node_install.
+        vuota = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(vuota.cleanup)
+        self.audio = GeneratedAudioDevice(
+            self.player,
+            node_audio.load_generated(volume=50, rate=self.player.rate, libreria=Path(vuota.name)))
         self.now = [1000.0]
         self.node = Node("Orto", generate_key(),
                          {"sirena": SirenDevice(self.player, 80),
