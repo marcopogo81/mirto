@@ -76,6 +76,30 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   governed by the node's limits, while generated audio is «sounds, not alarms». Library files go
   there now, a test holds it, and the settings page still lists them: whoever reads that page does
   not know which command holds a sound, and should not have to.
+- **The guard was watching one half of itself, and on 8 December it was the wrong half.** For twenty
+  minutes nothing could reach the node while the node saw the house router the whole time: its log
+  for those twenty minutes reads `risponde=si buco=0min` — a guard calling a node healthy that nobody
+  could call. Asking «do I get out?» cannot see a fault that is on this side of the radio. The guard
+  now asks a second question every minute, **«can anyone find me and talk to me?»**: does my own
+  `.local` name still resolve, and is anything listening on the door Mirto knocks at? When the router
+  answers and one of those two says no, the same ladder climbs, but each remedy aimed at its own
+  cause — restart what announces the name, or restart the node — and a reboot only after ten minutes,
+  sharing the other ladder's memory so the two cannot make two reboots in one hour.
+  The question I wanted to ask was «has anyone talked to me?», and it was a trap: at night the
+  computer is off and nobody talks to the node for eight hours, so a remedy hung on silence would
+  reboot the house every hour *precisely when all is well*. What the node measures is its own doors,
+  which do not depend on who is at the other end. And it writes `-`, not `no`, where it had no way to
+  ask: a guard that mistakes «I don't know» for «it's broken» is worse than no guard.
+  And it holds its tongue while an install is running: `install.sh` stops the node and copies it over,
+  so for a few minutes the door is shut *by design*, and restarting the node in the middle of that
+  would bring up a half-copied node — the same shape of mistake as `device disconnect`. The installer
+  lights a flag in `/run` and blows it out on its last line; the guard ignores a flag older than
+  twenty minutes, so an install that dies halfway cannot silence it for good.
+- **The beat now says which antenna, not just which network.** The evening of 8 December the Mac had
+  put itself on the repeater's `_ext` network — same house, another radio — and with only the SSID in
+  the log two different antennas write the same line, so a hop from one to the other, which would
+  explain a twenty-minute hole, stays invisible. The BSSID says *which* antenna and the frequency says
+  whether it was on the band that goes through walls or the one that does not.
 - **A remedy must not be able to become the fault.** The guard re-associated the radio with `nmcli
   device disconnect` followed by `connect`. But `disconnect` puts the card into «manually
   disconnected», and in that state NetworkManager stops reconnecting on its own: if the `connect` that

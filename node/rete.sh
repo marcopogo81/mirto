@@ -13,13 +13,17 @@
 #    un silenzio non dice di chi è: queste righe sì.
 # 2. **Se il router non risponde, si riprova da soli.** Prima riassociare la radio, poi riavviare
 #    NetworkManager, e solo alla fine riavviare il nodo: dal rimedio più leggero al più brutale.
+# 3. **Se il router risponde ma le mie porte sono chiuse, si riprova da soli allo stesso modo.**
+#    L'8/12 il nodo è stato irraggiungibile venti minuti *vedendo il router per tutto il tempo*: il
+#    guasto era di qua, e la prima domanda da sola era cieca. Vedi «la seconda domanda», più sotto.
 #
 # La scala è fatta di minuti perché un buco di uno o due minuti rientra da sé — il 5/12 è rientrato
 # sette volte su dieci — e un rimedio dato troppo presto spegne la casa invece di curarla.
-RIASSOCIA=3        # minuti senza router prima di riassociare la radio
-RINNOVA=6          # … prima di riavviare NetworkManager
-RIAVVIA=10         # … prima di riavviare il nodo
-NON_PIU_DI_UNO=3600   # secondi fra due riavvii decisi da qui
+# Gli stessi minuti per le due scale: il guasto è diverso, ma la ragione dell'attesa è la stessa.
+RIASSOCIA=3        # minuti di guasto prima del primo rimedio  (riassociare la radio / rialzare le porte)
+RINNOVA=6          # … prima del secondo, più pesante          (NetworkManager / un altro tentativo)
+RIAVVIA=10         # … prima di riavviare la macchina
+NON_PIU_DI_UNO=3600   # secondi fra due riavvii della macchina decisi da qui
 OGNI="${MIRTO_RETE_OGNI:-60}"   # secondi fra due battiti
 
 # I due posti dove si tiene il conto. Si possono spostare — le prove lo fanno — ma di serie sono questi.
@@ -27,16 +31,50 @@ OGNI="${MIRTO_RETE_OGNI:-60}"   # secondi fra due battiti
 # La memoria dell'ultimo riavvio invece deve sopravvivere proprio al riavvio che ha deciso lei.
 CONTO="${MIRTO_RETE_CONTO:-/run/mirto-rete-buco}"
 MEMORIA="${MIRTO_RETE_MEMORIA:-/var/lib/mirto-node/ultimo-riavvio-rete}"
+# Il conto della seconda domanda sta accanto al primo, e come il primo si azzera al riavvio.
+SORDINA="${MIRTO_RETE_SORDINA:-/run/mirto-rete-sordo}"
+CONFIGURAZIONE="${MIRTO_RETE_CONF:-/etc/mirto-node/node.toml}"
+# Il segnale che `install.sh` accende mentre gira. Sta in /run perché deve sparire al riavvio da sé, e
+# scade comunque dopo venti minuti: un'installazione interrotta non deve zittire la guardia per sempre.
+SEGNALE_INSTALLO="${MIRTO_RETE_INSTALLO:-/run/mirto-installazione}"
+INSTALLO_SCADE=1200
+
+# **Il riavvio è l'ultima carta, e va data con parsimonia.** Se è il router di casa a essere spento,
+# riavviarsi ogni dieci minuti non lo riaccende: consuma la microSD e tiene la casa senza camera
+# proprio mentre non c'è nessuno. Uno all'ora: se la rete torna, il nodo c'è; se non torna, almeno il
+# nodo non si distrugge aspettandola. Le due scale — quella del router muto e quella delle porte
+# chiuse — si contano a parte ma **condividono questa memoria**: due scale con due memorie fanno due
+# riavvii all'ora, e il risparmio sulla microSD sarebbe finto.
+riavvia_una_volta_all_ora() {
+  ORA="$(date +%s)"
+  PRIMA=0
+  [ -f "$MEMORIA" ] && PRIMA="$(cat "$MEMORIA" 2>/dev/null || echo 0)"
+  if [ "$((ORA - PRIMA))" -gt "$NON_PIU_DI_UNO" ]; then
+    echo "$1: riavvio il nodo."
+    mkdir -p "$(dirname "$MEMORIA")" 2>/dev/null || true
+    echo "$ORA" > "$MEMORIA" 2>/dev/null || true
+    systemctl reboot
+  else
+    echo "$1, ma ho già riavviato meno di un'ora fa: aspetto."
+  fi
+}
 
 un_giro() {
   RADIO="$(iw dev 2>/dev/null | awk '/Interface/ {print $2; exit}')"
-  SSID="-"; SEGNALE="-"
+  SSID="-"; SEGNALE="-"; BSSID="-"; FREQ="-"
   if [ -n "$RADIO" ]; then
     LINK="$(iw dev "$RADIO" link 2>/dev/null)"
     case "$LINK" in
       *"Not connected"*) SSID="staccata" ;;
       *) SSID="$(printf '%s\n' "$LINK" | sed -n 's/.*SSID: *//p' | head -1)"
-         SEGNALE="$(printf '%s\n' "$LINK" | sed -n 's/.*signal: *\(-*[0-9]*\).*/\1/p' | head -1)" ;;
+         SEGNALE="$(printf '%s\n' "$LINK" | sed -n 's/.*signal: *\(-*[0-9]*\).*/\1/p' | head -1)"
+         # **Il BSSID e la frequenza, non solo l'SSID.** La sera dell'8/12 il Mac si era messo da sé
+         # sulla rete «_ext» del ripetitore: lo stesso nome, un'altra radio. Con il solo SSID nel
+         # registro due antenne diverse scrivono la stessa riga, e un salto da una all'altra — che
+         # spiegherebbe un buco di venti minuti — resta invisibile. Il BSSID dice *quale* antenna, la
+         # frequenza dice se è la banda che passa i muri (2,4 GHz) o quella che non li passa (5 GHz).
+         BSSID="$(printf '%s\n' "$LINK" | sed -n 's/.*Connected to *\([0-9a-fA-F:]*\).*/\1/p' | head -1)"
+         FREQ="$(printf '%s\n' "$LINK" | sed -n 's/.*freq: *\([0-9]*\).*/\1/p' | head -1)" ;;
     esac
   fi
   ROUTER="$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')"
@@ -52,14 +90,84 @@ un_giro() {
     echo "$BUCO" > "$CONTO" 2>/dev/null || true
   fi
 
+  # --- La seconda domanda: «qualcuno può trovarmi e parlarmi?» -------------------------------------
+  #
+  # La prima domanda — «il router mi risponde?» — guarda una metà sola, e l'8/12 ha guardato la metà
+  # sbagliata: il nodo vedeva il router per tutti i venti minuti in cui Mirto non lo vedeva. Un guasto
+  # così è asimmetrico, e una guardia che chiede solo «arrivo fuori?» lo dichiara sano.
+  #
+  # **Non si misura «qualcuno mi ha parlato».** Era la domanda che volevo fare, ed è una trappola: di
+  # notte il Mac è spento e nessuno parla col nodo per otto ore. Un rimedio appeso al silenzio
+  # riavvierebbe la casa ogni ora *proprio quando tutto va bene* — un rimedio che diventa il guasto,
+  # come il `device disconnect` di sotto. Si misurano invece **le mie porte**, che non dipendono da chi
+  # c'è dall'altra parte: il mio nome si risolve? Qualcuno ascolta dove Mirto viene a bussare?
+  #
+  # E si conta «no» solo quando c'è lo strumento per dirlo. Senza `avahi-resolve` il nodo non annuncia
+  # per scelta di chi l'ha installato, non per guasto; senza `ss` non lo so e basta. In entrambi i casi
+  # «-»: una guardia che scambia «non lo so» per «è rotto» è peggio di nessuna guardia.
+  PORTA_MIA="$(sed -n 's/^porta *= *\([0-9]*\).*/\1/p' "$CONFIGURAZIONE" 2>/dev/null | head -1)"
+  PORTA_MIA="${PORTA_MIA:-8443}"
+  NOME="-"; PORTA="-"
+  if [ "$RISPONDE" = si ]; then
+    if command -v avahi-resolve >/dev/null 2>&1; then
+      NOME=no
+      avahi-resolve -4 -n "$(hostname 2>/dev/null).local" >/dev/null 2>&1 && NOME=si
+    fi
+    if command -v ss >/dev/null 2>&1; then
+      PORTA=no
+      ss -ltn 2>/dev/null | grep -q ":$PORTA_MIA " && PORTA=si
+    fi
+  fi
+
+  # **Mentre un'installazione gira, la porta è chiusa per forza.** `install.sh` ferma e ricopia il nodo:
+  # per qualche minuto non ascolta nessuno, e non è sordità, è un aggiornamento. Riavviare il nodo lì in
+  # mezzo accenderebbe un nodo fatto a metà — un rimedio che diventa il guasto. Il segnale sta in /run,
+  # che si svuota al riavvio, e si ignora se è più vecchio di venti minuti: un'installazione interrotta
+  # a metà non può zittire la guardia per sempre.
+  INSTALLO=no
+  if [ -f "$SEGNALE_INSTALLO" ]; then
+    NATO="$(date -r "$SEGNALE_INSTALLO" +%s 2>/dev/null || echo 0)"
+    [ "$(( $(date +%s) - NATO ))" -lt "$INSTALLO_SCADE" ] && INSTALLO=si
+  fi
+
+  SORDO=0
+  if [ "$INSTALLO" = si ]; then
+    rm -f "$SORDINA"
+    [ "$NOME" = no ] || [ "$PORTA" = no ] \
+      && echo "Le mie porte sono chiuse ma c'è un'installazione in corso: non è sordità, aspetto."
+  elif [ "$RISPONDE" = si ] && { [ "$NOME" = no ] || [ "$PORTA" = no ]; }; then
+    [ -f "$SORDINA" ] && SORDO="$(cat "$SORDINA" 2>/dev/null || echo 0)"
+    SORDO=$((SORDO + 1))
+    echo "$SORDO" > "$SORDINA" 2>/dev/null || true
+  else
+    rm -f "$SORDINA"
+  fi
+
   # L'alimentazione nella stessa riga: un calo di tensione spegne la radio prima di spegnere il nodo, e
   # `throttled` diverso da 0x0 lo dice. Senza questo, davanti a un buco non si saprebbe distinguere una
   # radio capricciosa da un alimentatore che non ce la fa.
-  printf 'vivo da %ss  radio=%s ssid=%s segnale=%s dBm  router=%s risponde=%s  buco=%smin  alimentazione=%s %s\n' \
-    "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo '?')" "${RADIO:--}" "${SSID:--}" "$SEGNALE" \
-    "${ROUTER:--}" "$RISPONDE" "$BUCO" \
+  printf 'vivo da %ss  radio=%s ssid=%s bssid=%s freq=%sMHz segnale=%s dBm  router=%s risponde=%s  buco=%smin  nome=%s porta%s=%s sordo=%smin  alimentazione=%s %s\n' \
+    "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo '?')" "${RADIO:--}" "${SSID:--}" "${BSSID:--}" \
+    "${FREQ:--}" "$SEGNALE" "${ROUTER:--}" "$RISPONDE" "$BUCO" "$NOME" "$PORTA_MIA" "$PORTA" "$SORDO" \
     "$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2 || true)" \
     "$(vcgencmd measure_temp 2>/dev/null | cut -d= -f2 || true)"
+
+  if [ "$SORDO" -gt 0 ]; then
+    # Gli stessi minuti della prima scala, per la stessa ragione: due minuti di porta chiusa durante un
+    # riavvio di mediamtx o un ricarico della configurazione rientrano da sé.
+    if [ "$SORDO" -eq "$RIASSOCIA" ] || [ "$SORDO" -eq "$RINNOVA" ]; then
+      if [ "$NOME" = no ]; then
+        echo "Il router risponde ma il mio nome non si risolve da $SORDO minuti: riavvio avahi."
+        systemctl restart avahi-daemon >/dev/null 2>&1 || true
+      fi
+      if [ "$PORTA" = no ]; then
+        echo "Il router risponde ma nessuno ascolta sulla porta $PORTA_MIA da $SORDO minuti: riavvio il nodo."
+        systemctl restart mirto-node >/dev/null 2>&1 || true
+      fi
+    elif [ "$SORDO" -ge "$RIAVVIA" ]; then
+      riavvia_una_volta_all_ora "Il router risponde ma nessuno può trovarmi da $SORDO minuti"
+    fi
+  fi
 
   [ "$BUCO" -eq 0 ] && return 0
 
@@ -89,21 +197,7 @@ un_giro() {
     systemctl restart NetworkManager >/dev/null 2>&1 \
       || systemctl restart wpa_supplicant >/dev/null 2>&1 || true
   elif [ "$BUCO" -ge "$RIAVVIA" ]; then
-    # **Il riavvio è l'ultima carta, e va data con parsimonia.** Se è il router di casa a essere spento,
-    # riavviarsi ogni dieci minuti non lo riaccende: consuma la microSD e tiene la casa senza camera
-    # proprio mentre non c'è nessuno. Uno all'ora: se la rete torna, il nodo c'è; se non torna, almeno il
-    # nodo non si distrugge aspettandola.
-    ORA="$(date +%s)"
-    PRIMA=0
-    [ -f "$MEMORIA" ] && PRIMA="$(cat "$MEMORIA" 2>/dev/null || echo 0)"
-    if [ "$((ORA - PRIMA))" -gt "$NON_PIU_DI_UNO" ]; then
-      echo "Niente router da $BUCO minuti: riavvio il nodo."
-      mkdir -p "$(dirname "$MEMORIA")" 2>/dev/null || true
-      echo "$ORA" > "$MEMORIA" 2>/dev/null || true
-      systemctl reboot
-    else
-      echo "Niente router da $BUCO minuti, ma ho già riavviato meno di un'ora fa: aspetto."
-    fi
+    riavvia_una_volta_all_ora "Niente router da $BUCO minuti"
   fi
 }
 

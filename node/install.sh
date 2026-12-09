@@ -26,6 +26,14 @@ sc() {
     systemctl "$@"
   fi
 }
+# **Mentre questo copione gira, la guardia della rete deve stare zitta sulle porte.** A meta' copia la
+# porta del nodo e' chiusa per forza, e dopo tre minuti la seconda scala di `rete.sh` riavvierebbe un
+# nodo fatto a meta': un rimedio che diventa il guasto, come il `device disconnect`. Il segnale sta in
+# `/run`, che si svuota al riavvio, e la guardia lo ignora se e' piu' vecchio di venti minuti: un
+# aggiornamento interrotto a meta' non puo' zittirla per sempre. Niente `trap`, perche' qui l'EXIT e'
+# gia' usato (e azzerato) dalla rete di sicurezza di MediaMTX: si toglie all'ultima riga.
+SEGNALE_INSTALLO=/run/mirto-installazione
+: > "$SEGNALE_INSTALLO" 2>/dev/null || true
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST=/opt/mirto-node
 CONF=/etc/mirto-node
@@ -48,6 +56,12 @@ if apt-get update -qq 2>/dev/null; then
   # ogni aggiornamento del nodo (N-02), anche su un nodo senza internet.
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null 2>&1 \
     || echo "     ffmpeg non installato: l'audio nelle registrazioni non sara' disponibile su questo nodo."
+  # `avahi-utils` porta `avahi-resolve`, con cui la guardia della rete chiede «il mio nome si risolve?»:
+  # e' la meta' di se' che l'8/12 nessuno guardava, mentre Mirto non trovava un nodo che vedeva il
+  # router benissimo. Best effort come ffmpeg: se non c'e', la guardia scrive «nome=-» e non dichiara
+  # guasto quello che non ha potuto misurare. Un pacchetto in piu' non deve far fallire un nodo sano.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq avahi-utils >/dev/null 2>&1 \
+    || echo "     avahi-utils non installato: la guardia non potra' controllare il nome del nodo."
 else
   # Un nodo senza internet è normale: cavo diretto al computer, rete isolata, Wi-Fi spento.
   # Si va avanti lo stesso se i programmi ci sono già; se ne manca uno, meglio fermarsi qui.
@@ -480,3 +494,6 @@ echo
 if ! grep -q '^bluetooth_mac = "..:' "$CONF/node.toml" && grep -q '^uscita = "bluetooth"' "$CONF/node.toml"; then
   echo "  Manca la cassa: scegli l'uscita della sirena con   mirto-nodo audio"
 fi
+
+# Ultima riga: la guardia della rete puo' ricominciare a guardare le porte.
+rm -f "$SEGNALE_INSTALLO" 2>/dev/null || true

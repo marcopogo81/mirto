@@ -673,13 +673,26 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         self.guardia.write_text(self.copione(), encoding="utf-8")
         self.registro = self.casa / "comandi"
         self.registro.touch()
+        (self.casa / "node.toml").write_text("porta = 8443\n", encoding="utf-8")
         self.finti = self.casa / "bin"
         self.finti.mkdir()
         self._finto("iw", f'''
             if [ "$1" = dev ] && [ -z "$2" ]; then echo "	Interface wlan0"; exit 0; fi
-            if [ "$3" = link ]; then printf 'Connected to aa:bb\\n\\tSSID: Casa\\n\\tsignal: -67 dBm\\n'; exit 0; fi
+            if [ "$3" = link ]; then
+              printf 'Connected to 34:2c:c4:1b:8e:70 (on wlan0)\\n\\tSSID: Casa\\n\\tfreq: 5180\\n\\tsignal: -67 dBm\\n'
+              exit 0
+            fi
             echo "iw $*" >> "{self.registro}"
         ''')
+        # Le due porte della seconda domanda. Rispondono «tutto bene» se non si dice il contrario:
+        # così le prove della prima scala continuano a provare solo la prima scala.
+        self._finto("hostname", "echo mirto-node-17a9")
+        self._finto("avahi-resolve", f'echo "avahi-resolve $*" >> "{self.registro}"\n'
+                                     'exit "${AVAHI_ESITO:-0}"')
+        self._finto("ss", f'echo "ss $*" >> "{self.registro}"\n'
+                          'if [ "${SS_ASCOLTA:-si}" = si ]; then\n'
+                          '  echo "LISTEN 0      5          0.0.0.0:8443      0.0.0.0:*"\n'
+                          'fi')
         self._finto("ip", f'''
             if [ "$1" = route ]; then echo "default via 192.168.1.1 dev wlan0"; exit 0; fi
             echo "ip $*" >> "{self.registro}"
@@ -697,13 +710,19 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         f.write_text("#!/bin/sh\n" + corpo + "\nexit 0\n", encoding="utf-8")
         f.chmod(0o755)
 
-    def _gira(self, *, router_risponde: bool, volte: int = 1) -> str:
+    def _gira(self, *, router_risponde: bool, volte: int = 1,
+              nome_si_risolve: bool = True, porta_ascolta: bool = True) -> str:
         import os
         import subprocess
         amb = dict(os.environ)
         amb["PATH"] = f"{self.finti}:{amb['PATH']}"
         amb["PING_ESITO"] = "0" if router_risponde else "1"
+        amb["AVAHI_ESITO"] = "0" if nome_si_risolve else "1"
+        amb["SS_ASCOLTA"] = "si" if porta_ascolta else "no"
         amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
+        amb["MIRTO_RETE_SORDINA"] = str(self.casa / "sordo")
+        amb["MIRTO_RETE_INSTALLO"] = str(self.casa / "installazione-in-corso")
+        amb["MIRTO_RETE_CONF"] = str(self.casa / "node.toml")
         amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
         detto = []
         for _ in range(volte):
@@ -792,6 +811,164 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         self.assertTrue(trovato, "la guardia non dice ogni quanto batte")
         self.assertLessEqual(int(trovato.group(1)), 60,
                              "più di un minuto fra due battiti: un buco breve non si vede")
+
+    # --- La seconda domanda: «qualcuno può trovarmi e parlarmi?» -------------------------------------
+    #
+    # L'8/12 il nodo è stato irraggiungibile venti minuti *vedendo il router per tutto il tempo*. La
+    # prima scala, da sola, in quei venti minuti ha scritto «risponde=si buco=0min»: una guardia che
+    # dichiara sano un nodo che nessuno riesce a chiamare. Queste prove salgono la seconda scala.
+
+    def test_il_battito_dice_quale_antenna_e_su_quale_banda(self):
+        """Con il solo SSID, il ripetitore «_ext» e il router scrivono la stessa riga.
+
+        La sera dell'8/12 il Mac si era messo da sé sul ripetitore: stesso nome, altra radio. Un salto
+        da un'antenna all'altra spiegherebbe un buco, ma nel registro non si vedrebbe.
+        """
+        detto = self._gira(router_risponde=True)
+        self.assertIn("bssid=34:2c:c4:1b:8e:70", detto, "non si saprà a quale antenna era attaccato")
+        self.assertIn("freq=5180MHz", detto, "non si saprà se era sulla banda che non passa i muri")
+
+    def test_con_le_porte_aperte_la_seconda_scala_non_tocca_niente(self):
+        detto = self._gira(router_risponde=True, volte=12)
+        self.assertIn("nome=si", detto)
+        self.assertIn("porta8443=si", detto)
+        self.assertIn("sordo=0min", detto)
+        self.assertNotIn("systemctl", self.comandi(),
+                         "la seconda scala si muove con il nome che si risolve e la porta aperta")
+
+    def test_due_minuti_di_porte_chiuse_non_scatenano_niente(self):
+        """Un ricarico della configurazione o un riavvio di mediamtx chiudono una porta per un minuto."""
+        self._gira(router_risponde=True, volte=2, porta_ascolta=False, nome_si_risolve=False)
+        self.assertNotIn("systemctl", self.comandi(),
+                         "bastano due minuti di porta chiusa per riavviare qualcosa")
+
+    def test_il_nome_che_non_si_risolve_fa_riavviare_chi_annuncia_il_nome(self):
+        """Mirto cerca il nodo per nome. Se avahi muore, il router risponde e il nodo è introvabile."""
+        detto = self._gira(router_risponde=True, volte=4, nome_si_risolve=False)
+        self.assertIn("nome=no", detto, "non si vede nel registro che il nome non si risolveva")
+        c = self.comandi()
+        self.assertIn("systemctl restart avahi-daemon", c, "non riavvia mai chi annuncia il nome")
+        self.assertNotIn("restart mirto-node", c,
+                         "riavvia il nodo per un guasto del nome: il rimedio non guarda la causa")
+
+    def test_la_porta_chiusa_fa_riavviare_il_nodo_non_chi_annuncia_il_nome(self):
+        """Il contrario: se il nome si risolve ma dietro la porta non c'è nessuno, è il nodo a essere giù."""
+        detto = self._gira(router_risponde=True, volte=4, porta_ascolta=False)
+        self.assertIn("porta8443=no", detto, "non si vede nel registro che la porta era chiusa")
+        c = self.comandi()
+        self.assertIn("systemctl restart mirto-node", c, "non riavvia mai il nodo con la porta chiusa")
+        self.assertNotIn("avahi-daemon", c,
+                         "riavvia avahi per una porta chiusa: il rimedio non guarda la causa")
+
+    def test_la_sordita_che_non_passa_arriva_al_riavvio_ma_uno_solo(self):
+        detto = self._gira(router_risponde=True, volte=25, porta_ascolta=False)
+        self.assertEqual(self.comandi().count("systemctl reboot"), 1,
+                         "più di un riavvio in venticinque minuti di sordità")
+        self.assertIn("nessuno può trovarmi", detto,
+                      "il nodo non dice perché si riavvia: nel registro sembrerebbe un crollo")
+
+    def test_le_due_scale_non_fanno_due_riavvii_all_ora(self):
+        """Due scale con due memorie farebbero due riavvii all'ora, e il risparmio sarebbe finto."""
+        self._gira(router_risponde=False, volte=10)                       # il router tace: riavvia
+        self.assertEqual(self.comandi().count("systemctl reboot"), 1)
+        detto = self._gira(router_risponde=True, volte=15, porta_ascolta=False)   # ora è sordo
+        self.assertEqual(self.comandi().count("systemctl reboot"), 1,
+                         "la seconda scala riavvia senza guardare la memoria della prima")
+        self.assertIn("ho già riavviato meno di un'ora fa", detto)
+
+    def test_la_sordina_si_azzera_quando_le_porte_tornano(self):
+        self._gira(router_risponde=True, volte=2, porta_ascolta=False)
+        self._gira(router_risponde=True, volte=2)
+        detto = self._gira(router_risponde=True, volte=1, porta_ascolta=False)
+        self.assertIn("sordo=1min", detto, "il conto della sordità non è ripartito da zero")
+        self.assertNotIn("systemctl", self.comandi(),
+                         "i minuti di sordità vecchi si sommano a quelli nuovi")
+
+    def test_col_router_muto_la_sordita_non_si_conta(self):
+        """Senza router non si sa niente delle proprie porte, e la prima scala sta già salendo.
+
+        Contarle entrambe sommerebbe due rimedi sullo stesso guasto.
+        """
+        detto = self._gira(router_risponde=False, volte=2, porta_ascolta=False, nome_si_risolve=False)
+        self.assertIn("sordo=0min", detto, "conta la sordità anche quando il router tace")
+        self.assertIn("nome=-", detto, "dichiara il nome rotto senza aver potuto chiedere")
+
+    def test_senza_lo_strumento_non_dichiara_il_guasto(self):
+        """«Non lo so» non è «è rotto».
+
+        Su un nodo installato senza avahi il nome non si annuncia per scelta di chi l'ha installato: una
+        guardia che lo chiama guasto riavvierebbe la casa ogni ora per sempre.
+        """
+        import shutil
+        if shutil.which("avahi-resolve"):
+            self.skipTest("qui avahi-resolve esiste davvero: non si può provarne l'assenza")
+        (self.finti / "avahi-resolve").unlink()
+        detto = self._gira(router_risponde=True, volte=25, nome_si_risolve=False)
+        self.assertIn("nome=-", detto, "senza lo strumento scrive una risposta che non ha")
+        self.assertIn("sordo=0min", detto, "conta come sordità una domanda che non ha potuto fare")
+        self.assertNotIn("systemctl", self.comandi(),
+                         "riavvia per un guasto che non ha mai potuto misurare")
+
+    def test_il_conto_della_sordita_si_azzera_al_riavvio(self):
+        self.assertRegex(self.copione(), r'SORDINA="\$\{MIRTO_RETE_SORDINA:-/run/',
+                         "il conto della sordità in corso non sta in /run: sopravviverebbe al riavvio")
+
+    def test_mentre_un_installazione_gira_la_seconda_scala_sta_zitta(self):
+        """`install.sh` ferma il nodo e lo ricopia: per qualche minuto la porta è chiusa per forza.
+
+        Riavviare il nodo lì in mezzo accenderebbe un nodo fatto a metà — un rimedio che diventa il
+        guasto, esattamente come il `device disconnect`.
+        """
+        (self.casa / "installazione-in-corso").touch()
+        detto = self._gira(router_risponde=True, volte=15, porta_ascolta=False)
+        self.assertNotIn("systemctl", self.comandi(),
+                         "riavvia il nodo mentre lo si sta installando")
+        self.assertIn("sordo=0min", detto, "conta come sordità i minuti di un aggiornamento")
+        self.assertIn("non è sordità", detto, "nel registro quei minuti sembrerebbero un guasto")
+
+    def test_un_installazione_interrotta_non_zittisce_la_guardia_per_sempre(self):
+        """Un segnale rimasto lì per un copione morto a metà spegnerebbe la guardia fino al riavvio."""
+        import os
+        import time
+        segnale = self.casa / "installazione-in-corso"
+        segnale.touch()
+        vecchio = time.time() - 3600
+        os.utime(segnale, (vecchio, vecchio))
+        self._gira(router_risponde=True, volte=4, porta_ascolta=False)
+        self.assertIn("systemctl restart mirto-node", self.comandi(),
+                      "un segnale di un'ora fa tiene ancora zitta la guardia")
+
+    def test_install_sh_accende_e_spegne_quel_segnale(self):
+        """Due posti che dicono la stessa cosa non vanno mai d'accordo: il nome del segnale è uno.
+
+        Se `install.sh` ne accendesse un altro, la guardia riavvierebbe il nodo a metà copia e nessuno
+        capirebbe perché — il copione e la guardia sembrerebbero entrambi giusti.
+        """
+        trovato = re.search(r'SEGNALE_INSTALLO="\$\{MIRTO_RETE_INSTALLO:-([^}]+)\}"', self.copione())
+        self.assertTrue(trovato, "la guardia non dice quale segnale guarda")
+        segnale = trovato.group(1)
+        self.assertTrue(segnale.startswith("/run/"),
+                        "il segnale dell'installazione non sta in /run: sopravviverebbe al riavvio")
+        self.assertIn(f"SEGNALE_INSTALLO={segnale}", self.INSTALL,
+                      f"install.sh non accende «{segnale}», che è quello che la guardia guarda")
+        self.assertRegex(self.INSTALL, r'rm -f "\$SEGNALE_INSTALLO"',
+                         "install.sh accende il segnale e non lo spegne mai")
+        self.assertLess(self.INSTALL.index('SEGNALE_INSTALLO='),
+                        self.INSTALL.index('rm -f "$SEGNALE_INSTALLO"'),
+                        "lo spegne prima di accenderlo")
+
+    def test_lo_strumento_per_la_seconda_domanda_arriva_sul_nodo(self):
+        """`avahi-resolve` sta in `avahi-utils`, non in `avahi-daemon`.
+
+        Senza quel pacchetto la guardia scriverebbe «nome=-» per sempre: metà della seconda domanda
+        morta in silenzio, e nessuno se ne accorgerebbe fino alla notte in cui serviva.
+        """
+        if "avahi-resolve" not in self.copione():
+            self.skipTest("la guardia non usa avahi-resolve")
+        self.assertIn("avahi-utils", self.INSTALL,
+                      "la guardia chiede avahi-resolve e install.sh non installa chi lo porta")
+        self.assertIn("command -v avahi-resolve", self.copione(),
+                      "se il pacchetto non si installa, la guardia deve saper dire «non lo so»")
 
     def test_batte_da_se_e_non_la_riaccende_un_timer(self):
         """**Un registro illeggibile non serve la notte in cui serve.**
