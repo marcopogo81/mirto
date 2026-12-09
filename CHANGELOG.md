@@ -66,6 +66,34 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **What the Mac leaves lying around is not a sound.** In the sound library on Marco's node, the
+  evening of 9 December: a sound called `__natale` that nobody put there — sitting next to his son's
+  piano, marked as *ours*, and therefore impossible to remove. It was the Mac's `tar`: for a file with
+  extended attributes it ships a `._name.wav` next to it, the AppleDouble holding what a plain tar
+  can't carry. It isn't a WAV — the node's own log said «file does not start with RIFF id» — but
+  `glob("*.wav")` picks it up, because unlike the shell, pathlib's `*` matches names starting with a
+  dot, and `nome_di_suono()` turned it into a plausible name. Fixed at three gates: the transfer no
+  longer ships them (`COPYFILE_DISABLE=1`), the installer no longer installs them, and the node
+  discards them itself — **a file whose name starts with a dot is not a sound**, whoever left it
+  there. The rule now lives in one place (`file_di_libreria`): it was a `glob` written in two, and the
+  two of them got it wrong together. It could only be seen on real hardware, since that file doesn't
+  exist in the repository — it is born during the transfer.
+- **An update that doesn't update the guard hasn't updated it.** After a node update that went
+  through — the din-don arrived, the junk sound was gone — the guard was still beating the old line,
+  without `nome=` or `porta8443=`. `enable --now` starts a unit that is stopped and leaves a running
+  one alone, and the guard is a `while` loop inside a bash: the new script was on disk while the old
+  one kept running in memory, and would have until the node next rebooted. Installed and switched
+  off is the worst way for a fix to exist, because the log simply looks like a node that's fine. The
+  installer now restarts it.
+- **An update you can only narrate can't be checked.** Marco ran the node update, wrote «done», and
+  nothing had arrived: the din-don was missing and the guard was still beating the old line. There was
+  no way to find out where it had stopped, because everything that happened had scrolled past in the
+  Terminal and was gone — while the guard's own check has been leaving a file since 7 December, and a
+  file can be read afterwards. The update now transcribes itself into `privato/`, with `script` rather
+  than a pipe so the password prompt still works, and it ends by writing down what the node actually
+  looks like: version, every sound with its length, the services, who is listening on which port, the
+  last beats of the guard. Asking «did it work?» and being told «done» is not an answer about a
+  machine; a file is.
 - **A doorbell that follows you around the house.** Marco, 9 December: *«I want a doorbell action in
   the library too, but playing from the Bluetooth speaker, because it's portable»*. The reason is in
   that last word: a wired speaker stays where it's plugged in, a Bluetooth one goes to the kitchen or

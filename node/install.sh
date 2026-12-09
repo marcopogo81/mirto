@@ -94,7 +94,11 @@ if [ "$HERE" != "$DEST" ]; then
   rm -rf "$DEST/suoni"
   if [ -d "$HERE/suoni" ]; then
     install -d "$DEST/suoni"
-    find "$HERE/suoni" -maxdepth 1 -name '*.wav' -exec install -m 644 {} "$DEST/suoni/" \;
+    # `! -name '._*'`: il tar del Mac spedisce un `._nome.wav` accanto a ogni file che ha attributi
+    # estesi (l'AppleDouble). Non e' un WAV, ma `*.wav` lo prende, e il 9/12 sera sul nodo era
+    # comparso un suono di nome «__natale» che nessuno aveva messo. Il nodo adesso lo scarterebbe da
+    # se' (`file_di_libreria`), ma un file che non e' un suono non deve nemmeno essere installato.
+    find "$HERE/suoni" -maxdepth 1 -name '*.wav' ! -name '.*' -exec install -m 644 {} "$DEST/suoni/" \;
   fi
   # servono anche sul nodo: primo avvio dell'immagine e reinstallazione senza la cartella del Mac
   install -m 755 "$HERE/install.sh" "$HERE/firstboot.sh" "$HERE/prepare_image.sh" "$HERE/boot-segnali.sh" "$HERE/rete.sh" "$DEST/"
@@ -412,6 +416,13 @@ WantedBy=multi-user.target
 UNIT
 sc daemon-reload
 sc enable --now mirto-rete.service >/dev/null 2>&1
+# **E si riavvia**, che non e' la stessa cosa. `enable --now` accende un servizio spento e lascia
+# **in piedi** quello che gira gia': la guardia e' un `while` dentro un bash, il copione nuovo sta su
+# disco e quello vecchio continua a girare in memoria fino al prossimo riavvio del nodo. Il 9/12
+# sera, dopo un aggiornamento andato bene, il battito era ancora quello di prima - senza `nome=` e
+# `porta8443=`, cioe' senza la seconda domanda, cioe' con la correzione installata e spenta. Un
+# aggiornamento che non aggiorna la guardia non l'ha aggiornata.
+sc restart mirto-rete.service >/dev/null 2>&1 || true
 if [ "$FIRST" = 0 ]; then
   # Sulla connessione già in piedi la riga di NetworkManager vale dal prossimo collegamento: qui si
   # spegne subito, altrimenti la prima notte utile è quella dopo.

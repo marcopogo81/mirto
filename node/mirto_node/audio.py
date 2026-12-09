@@ -498,16 +498,36 @@ def nome_di_suono(gambo: str) -> str:
     return re.sub(r"[^\w-]", "_", str(gambo).lower())[:40]
 
 
+def file_di_libreria(cartella: Path | None = None) -> list[Path]:
+    """I file della libreria, in ordine. **Un solo posto** che decide cosa è un suono e cosa no.
+
+    Esisteva come `glob("*.wav")` scritto in due punti — qui e in `load_generated` — e il 9/12 sera
+    quei due punti hanno sbagliato insieme. Sul nodo era comparso un suono di nome `__natale` che
+    nessuno aveva messo: il `tar` del Mac, per i file che hanno attributi estesi, spedisce accanto un
+    `._nome.wav`, l'AppleDouble con la roba che in un tar normale non entra. Non è un WAV — il nodo
+    scriveva «file does not start with RIFF id» — ma `glob("*.wav")` lo pesca (a differenza della
+    shell, `*` di pathlib prende anche i nomi che iniziano per punto), e `nome_di_suono()` lo
+    trasformava in un nome plausibile. Risultato: nella libreria di chi usa Mirto, accanto al
+    pianoforte di suo figlio, un suono finto che non si poteva nemmeno togliere perché risultava
+    «nostro».
+
+    **Un file che comincia per punto non è un suono.** Vale per `._`, per `.DS_Store`, e per
+    qualunque altra cosa che un sistema operativo lascia in giro: la cartella è la verità su quali
+    suoni spediamo, ma non tutto quello che ci finisce dentro l'abbiamo messo noi.
+    """
+    c = Path(cartella) if cartella is not None else CARTELLA_LIBRERIA
+    if not c.is_dir():
+        return []
+    return sorted(p for p in c.glob("*.wav") if not p.name.startswith("."))
+
+
 def suoni_di_libreria(cartella: Path | None = None) -> list[str]:
     """I nomi dei suoni che arrivano col programma: file, non matematica.
 
     Serve al nodo per due risposte: dire a Mirto che sono **nostri** (quindi non si tolgono), e
     rifiutare un caricamento che ne prenderebbe il nome.
     """
-    c = Path(cartella) if cartella is not None else CARTELLA_LIBRERIA
-    if not c.is_dir():
-        return []
-    return sorted(nome_di_suono(p.stem) for p in c.glob("*.wav"))
+    return sorted(nome_di_suono(p.stem) for p in file_di_libreria(cartella))
 
 
 def load_sounds(folder: Path | None, volume: int = 90, rate: int = RATE) -> dict[str, bytes]:
@@ -545,13 +565,11 @@ def load_generated(volume: int = 90, rate: int = RATE, libreria: Path | None = N
     — ed è esattamente il genere di cosa che si vuole sentire quando arriva qualcuno alla porta.
     """
     suoni = {name: fn(volume=volume, rate=rate) for name, fn in GENERATED_SOUNDS.items()}
-    c = Path(libreria) if libreria is not None else CARTELLA_LIBRERIA
-    if c.is_dir():
-        for p in sorted(c.glob("*.wav")):
-            try:
-                suoni[nome_di_suono(p.stem)] = wav_to_pcm(p.read_bytes(), rate)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("Suono %s ignorato: %s", p.name, exc)
+    for p in file_di_libreria(libreria):
+        try:
+            suoni[nome_di_suono(p.stem)] = wav_to_pcm(p.read_bytes(), rate)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Suono %s ignorato: %s", p.name, exc)
     return suoni
 
 

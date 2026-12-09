@@ -800,6 +800,21 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         self.assertRegex(c, r'MEMORIA="\$\{MIRTO_RETE_MEMORIA:-/var/lib/',
                          "la memoria dei riavvii sta in un posto che il riavvio cancella")
 
+    def test_un_aggiornamento_aggiorna_anche_la_guardia(self):
+        """`enable --now` accende un servizio spento e lascia in piedi quello che gira gia\u2019.
+
+        La guardia e\u2019 un `while` dentro un bash: il copione nuovo sta su disco e quello vecchio
+        continua a girare in memoria. Il 9/12 sera, dopo un aggiornamento andato a buon fine, il
+        battito era ancora quello di prima \u2014 senza `nome=` e `porta8443=`: la seconda domanda era
+        installata e spenta, che e\u2019 il modo peggiore di esserci, perche\u2019 nel registro sembra
+        semplicemente che il nodo stia bene.
+        """
+        self.assertRegex(self.INSTALL, r"sc restart mirto-rete\.service",
+                         "install.sh copia la guardia nuova e lascia girare quella vecchia")
+        self.assertLess(self.INSTALL.index("sc enable --now mirto-rete.service"),
+                        self.INSTALL.index("sc restart mirto-rete.service"),
+                        "la riavvia prima di averla accesa")
+
     def test_la_guardia_parte_da_se_al_riavvio(self):
         self.assertRegex(self.INSTALL, r"sc enable --now mirto-rete\.service",
                          "una guardia da accendere a mano non c'è la notte che serve")
@@ -1245,3 +1260,85 @@ class UnSuonoCheSpediamoNoiSiChiamaComeQuelloCheSostituisceTest(unittest.TestCas
         self.assertTrue(sostituiti,
                         "nessun file della libreria sostituisce un suono generato: se è voluto, "
                         "nessuna azione di serie suonerà mai un file nostro")
+
+
+class QuelloCheIlMacLasciaInGiroNonEUnSuonoTest(unittest.TestCase):
+    """Il 9/12 sera, nella libreria del nodo di Marco, un suono di nome «__natale» che nessuno aveva
+    messo — accanto al pianoforte di suo figlio, e marcato «nostro», quindi non si poteva togliere.
+
+    Era il `tar` del Mac: per un file con attributi estesi spedisce accanto un `._nome.wav`,
+    l'AppleDouble con quello che in un tar normale non entra. Non è un WAV (nel registro del nodo:
+    «file does not start with RIFF id»), ma `glob("*.wav")` lo pesca — a differenza della shell, il
+    `*` di pathlib prende anche i nomi che iniziano per punto — e `nome_di_suono()` lo trasformava in
+    un nome plausibile.
+
+    Il difetto si vedeva **solo sul ferro**: nel repository quel file non esiste, nasce durante il
+    trasferimento. Qui si prova quello che si può provare da questa parte, che è la cosa giusta da
+    tenere ferma comunque: *un file che comincia per punto non è un suono*, chiunque l'abbia lasciato
+    lì. La cartella dice quali suoni spediamo, ma non tutto quello che ci finisce dentro l'abbiamo
+    messo noi.
+    """
+
+    def _cartella(self) -> Path:
+        """Una libreria finta: un suono vero, il suo AppleDouble, e il solito .DS_Store."""
+        import struct
+        import wave
+
+        c = Path(tempfile.mkdtemp())
+        with wave.open(str(c / "natale.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(struct.pack("<800h", *([1000] * 800)))
+        (c / "._natale.wav").write_bytes(b"\x00\x05\x16\x07spazzatura di macOS")
+        (c / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+        # **Un AppleDouble che è anche un WAV valido.** Senza questo, la prova dei suoni suonabili
+        # passava per il motivo sbagliato: il `._natale.wav` vero non è un WAV, quindi lo scartava
+        # l'errore di lettura e non la regola del punto — e una prova tenuta in piedi da un errore
+        # non tiene niente. Questo file è leggibile, quindi solo la regola lo può lasciare fuori.
+        with wave.open(str(c / "._furbo.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(struct.pack("<800h", *([500] * 800)))
+        return c
+
+    def test_un_file_che_comincia_per_punto_non_entra_nella_libreria(self):
+        from mirto_node.audio import suoni_di_libreria  # noqa: PLC0415
+
+        self.assertEqual(suoni_di_libreria(self._cartella()), ["natale"],
+                         "la spazzatura di macOS compare fra i suoni che spediamo noi")
+
+    def test_e_non_entra_nemmeno_fra_i_suoni_che_il_nodo_offre(self):
+        """Il nome storto si vedeva qui: nella tendina dei suoni, pronto da scegliere in un'azione."""
+        from mirto_node.audio import GENERATED_SOUNDS, load_generated  # noqa: PLC0415
+
+        suoni = load_generated(90, 8000, libreria=self._cartella())
+        intrusi = sorted(set(suoni) - set(GENERATED_SOUNDS) - {"natale"})
+        self.assertEqual(intrusi, [], f"il nodo offre suoni che non ha nessuno messo: {intrusi}")
+
+    def test_la_regola_sta_in_un_posto_solo(self):
+        """Era un `glob("*.wav")` scritto in due punti, e il 9/12 i due punti hanno sbagliato insieme.
+
+        Due posti che dicono la stessa cosa non vanno mai d'accordo: chi avesse corretto solo l'elenco
+        dei nomi avrebbe lasciato il file finto dentro ai suoni suonabili, e viceversa — con la
+        scheda Suoni e la tendina dell'azione che mostrano due liste diverse.
+        """
+        import inspect
+
+        from mirto_node import audio as node_audio  # noqa: PLC0415
+
+        for funzione in (node_audio.suoni_di_libreria, node_audio.load_generated):
+            sorgente = inspect.getsource(funzione)
+            with self.subTest(funzione.__name__):
+                self.assertNotIn('glob("*.wav")', sorgente,
+                                 "cerca i file da sé invece di chiedere a file_di_libreria")
+                self.assertIn("file_di_libreria", sorgente)
+
+    def test_e_non_viene_nemmeno_installato_sul_nodo(self):
+        """Il nodo lo scarterebbe da sé, ma un file che non è un suono non deve nemmeno arrivare in /opt."""
+        installa = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+        riga = next((r for r in installa.splitlines() if "suoni" in r and "-name" in r), "")
+        self.assertTrue(riga, "install.sh non copia più i suoni della libreria")
+        self.assertIn("! -name '.*'", riga,
+                      "installa anche i file che il Mac lascia in giro accanto ai suoni")
