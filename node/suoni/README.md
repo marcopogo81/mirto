@@ -22,6 +22,14 @@ mono, 22050 Hz, 16 bit. Si prepara così:
 
     ffmpeg -i partenza.m4a -vn -ac 1 -ar 22050 -c:a pcm_s16le -af "volume=-1.8dB" -t 30 nome.wav
 
+**Il nome del file è il collegamento, e conta più di quanto sembri.** Un file che serve a *sostituire*
+un suono che il nodo si compone da sé deve chiamarsi **come quello**: la libreria si carica dopo la
+matematica, quindi a nome uguale il file prende il posto della sintesi. Con un nome diverso non la
+sostituisce — gli si siede accanto, e le azioni di serie continuano a suonare la sintesi. È andata
+così il 9/12: il pianoforte si chiamava `jingle_bells`, l'azione «🎄 Christmas is coming» chiede
+`natale`, e per mezza giornata il file c'era, compariva nella tendina, durava quel che doveva durare —
+e non suonava mai. Adesso lo tiene una prova, che guarda la libreria e le azioni **insieme**.
+
 | file | cos'è | di chi è | note |
 |---|---|---|---|
-| `jingle_bells.wav` | il ritornello di *Jingle Bells* al pianoforte, 7,5 s | registrato dal figlio di Marco Dalicco l'8/12/2026, e distribuito con Mirto sotto la licenza del progetto (Apache-2.0) | la melodia di J. L. Pierpont (1857) è di pubblico dominio. Dal file originale: 1,8 dB di margine sotto il fondo scala, perché i picchi erano incollati al soffitto e una cassa piccola su un picco schiacciato fa un crepitio invece di una nota |
+| `natale.wav` | il ritornello di *Jingle Bells* al pianoforte, 7,5 s | registrato dal figlio di Marco Dalicco l'8/12/2026, e distribuito con Mirto sotto la licenza del progetto (Apache-2.0) | la melodia di J. L. Pierpont (1857) è di pubblico dominio. Dal file originale: 1,8 dB di margine sotto il fondo scala, perché i picchi erano incollati al soffitto e una cassa piccola su un picco schiacciato fa un crepitio invece di una nota. Si chiama `natale` perché **prende il posto** del `natale` che il nodo si componeva da sé: è il suono che chiede l'azione «🎄 Christmas is coming» |

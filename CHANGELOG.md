@@ -66,6 +66,18 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **A sound we ship has to be named after the one it replaces.** Marco, the evening of 9 December:
+  *«are you sure it's playing the file I gave you? it doesn't sound like it to me»*. It wasn't. The
+  morning's fix had put the piano recording in the right command, under the wrong **name**:
+  `jingle_bells`, while the «🎄 Christmas is coming» action asks for the sound called `natale` — which
+  the node synthesizes from a few lines of maths. Two different sounds living side by side. The file
+  was there, it showed up in the list as ours, it reported the right length, and the action went on
+  playing the synthesizer. Everything green, everything wrong, and half a day lost on a rename.
+  The library loads **after** the synthesized sounds precisely so that a file can take a name's place;
+  with a different name it takes nothing. Two tests now look at the library and the actions
+  **together** — the one place where this defect could live, and the one place nothing was looking:
+  every sound a shipped action asks for must exist on the node, and where we ship a file it must be
+  the file that plays, not the maths. Both red against this morning's state.
 - **A sound of the house is not a deterrent.** Marco, 9 December: *«I reopened Mirto but the Christmas
   sound in the action is still the old one»*. Not a cache to clear: the library had been hooked onto
   `load_sounds`, which is the **deterrent's** function and nothing else's — so the piano recording

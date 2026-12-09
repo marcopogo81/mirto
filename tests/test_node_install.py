@@ -1179,3 +1179,69 @@ class IlSuonoDiCasaNonEUnDissuasoreTest(unittest.TestCase):
         self.assertIn("suoni_di_libreria()", pezzo, "l'elenco non guarda più la libreria")
         self.assertIn("GeneratedAudioDevice", pezzo,
                       "l'elenco non sa dove vivono adesso i suoni della libreria")
+
+
+class UnSuonoCheSpediamoNoiSiChiamaComeQuelloCheSostituisceTest(unittest.TestCase):
+    """Marco, 9/12 sera: *«sei sicuro che sta suonando il file che ti ho dato? a me non sembra»*.
+
+    Non suonava. Il file l'avevo messo nel comando giusto, ma col **nome sbagliato**:
+    `jingle_bells`, mentre l'azione «🎄 Christmas is coming» chiede il suono di nome `natale` — che
+    il nodo si compone da sé con la matematica. Due suoni diversi che convivono: il file c'era, era
+    offerto nella tendina, durava quel che doveva durare, e l'azione continuava a suonare la sua
+    sintesi. Tutto verde, tutto sbagliato.
+
+    **Il nome è il collegamento.** Un file che spediamo per *sostituire* un suono generato deve
+    chiamarsi come quello, altrimenti non lo sostituisce: gli si siede accanto. E nessuna prova lo
+    vedeva, perché tutte guardavano la libreria per conto suo e le azioni per conto loro. Queste due
+    le guardano insieme, che è il punto dove il difetto viveva.
+    """
+
+    def test_ogni_suono_chiesto_da_unazione_nostra_esiste_davvero_sul_nodo(self):
+        """Un'azione che chiede un suono che il nodo non ha è un'azione che non suona.
+
+        L'elenco non è scritto a mano qui: è quello delle proposte, così un'azione nuova che chiede
+        un suono nuovo porta con sé la sua prova invece di aggirarla.
+        """
+        from mirto.actions.presets import SUONO_RICHIESTO  # noqa: PLC0415
+        from mirto_node.audio import load_generated, load_sounds  # noqa: PLC0415
+
+        self.assertTrue(SUONO_RICHIESTO, "nessuna azione chiede un suono: la prova non prova niente")
+        offerti = set(load_generated()) | set(load_sounds(None))
+        for scopo, suono in SUONO_RICHIESTO.items():
+            with self.subTest(scopo):
+                self.assertIn(suono, offerti,
+                              f"l'azione «{scopo}» chiede «{suono}», che il nodo non sa fare")
+
+    def test_dove_c_e_un_nostro_file_suona_il_file_e_non_la_matematica(self):
+        """Il file deve **vincere** sulla sintesi, non convivere con lei.
+
+        La libreria si carica dopo i suoni composti proprio per questo: a nome uguale, il file prende
+        il posto della matematica. Se un giorno l'ordine si invertisse, il nodo tornerebbe a suonare
+        la sintesi senza che nessuno veda cambiare niente — tranne chi ascolta.
+        """
+        from mirto_node.audio import (  # noqa: PLC0415
+            GENERATED_SOUNDS,
+            RATE,
+            CARTELLA_LIBRERIA,
+            load_generated,
+            nome_di_suono,
+            wav_to_pcm,
+        )
+
+        file_nostri = sorted(CARTELLA_LIBRERIA.glob("*.wav"))
+        self.assertTrue(file_nostri, "la libreria è vuota: la prova non prova niente")
+        servito = load_generated(90, RATE)
+        sostituiti = 0
+        for p in file_nostri:
+            nome = nome_di_suono(p.stem)
+            with self.subTest(nome):
+                self.assertEqual(servito[nome], wav_to_pcm(p.read_bytes(), RATE),
+                                 f"«{nome}» non è il file che spediamo noi")
+                if nome in GENERATED_SOUNDS:
+                    sostituiti += 1
+                    self.assertNotEqual(
+                        servito[nome], GENERATED_SOUNDS[nome](volume=90, rate=RATE),
+                        f"«{nome}» suona ancora la matematica: il file gli si è seduto accanto")
+        self.assertTrue(sostituiti,
+                        "nessun file della libreria sostituisce un suono generato: se è voluto, "
+                        "nessuna azione di serie suonerà mai un file nostro")
