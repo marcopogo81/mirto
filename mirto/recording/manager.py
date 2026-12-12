@@ -28,6 +28,7 @@ from typing import Callable
 from ..i18n import _
 from .ffmpeg import FFmpegInfo, detect, popen_flags
 from .recorder import STATE_ERROR, STATE_RECORDING, CameraRecorder
+from ..cameras.source import STATUS_ONLINE
 from .store import RecordingStore, Segment
 
 log = logging.getLogger(__name__)
@@ -90,6 +91,10 @@ SPECCHIO_MIN_LIBERO = 3_000_000_000
 # chiesto al nodo invecchierebbe in mano (e si chiederebbero file cancellati nel frattempo) e le altre
 # camere starebbero in fila. Scaduto il tempo si torna con un elenco fresco.
 SPECCHIO_GIRO_MAX = 600.0
+# Quando lo specchio cede il passo alla diretta, tanto sta fermo prima di riprovare. Senza questo
+# riposo ritenterebbe a ogni giro: trenta tentativi al minuto su un collegamento che non ce la fa,
+# cioe' il litigio che stiamo cercando di evitare, piu' una riga nel registro ogni due secondi.
+SPECCHIO_RIPOSO = 120.0
 
 
 def spezzone_svanito(exc: Exception) -> bool:
@@ -101,6 +106,27 @@ def spezzone_svanito(exc: Exception) -> bool:
     tutti gli altri: il 12/12/2026 il nodo aveva 172 spezzoni e il Mac ne ha copiati 2.
     """
     return int((getattr(exc, "dati", None) or {}).get("stato_http") or 0) in (404, 410)
+
+
+class FinoACheLaCameraVive:
+    """Lo ``stop`` da passare a uno scaricamento: si accende anche quando la camera va offline.
+
+    ``download_recording`` lo consulta ogni 256 KB, quindi uno spezzone da 5 MB si molla **a metà** e
+    il collegamento torna libero in un attimo invece che fra un minuto. Il pezzo scaricato resta nel
+    file temporaneo, che viene buttato: nell'archivio non entra niente di troncato.
+    """
+
+    def __init__(self, mgr, cam_id: str):
+        self.mgr, self.cam_id = mgr, cam_id
+        self.ceduto = False      # ha ceduto il passo alla diretta, non è un guasto del nodo
+
+    def is_set(self) -> bool:
+        if self.mgr._stop.is_set():
+            return True
+        if not self.mgr.camera_in_linea(self.cam_id):
+            self.ceduto = True
+            return True
+        return False
 
 
 @dataclass
@@ -206,6 +232,8 @@ class RecordingManager:
         # conservazione ha appena potato, e di richiedere un minuto che sul nodo non c'è più
         # (vedi `specchia_una`). Si pota da sé alla finestra.
         self._specchio_fatti: dict[str, dict[str, float]] = {}
+        # Fino a quando lo specchio di quella camera sta fermo, per aver ceduto il passo alla diretta.
+        self._specchio_riposo: dict[str, float] = {}
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -798,6 +826,17 @@ class RecordingManager:
         libero = float(usage.get("free") or 0)
         return libero <= 0 or libero >= SPECCHIO_MIN_LIBERO  # 0 = non misurabile: non si decide sul nulla
 
+    def camera_in_linea(self, cam_id: str) -> bool:
+        """La camera sta dando immagini adesso? Stato sconosciuto = sì: non si decide sul nulla."""
+        src = (dict(getattr(self.cameras, "sources", {}) or {})).get(cam_id)
+        stato = str(getattr(src, "status", "") or "")
+        return stato in ("", STATUS_ONLINE)
+
+    def _cedi_il_passo(self, cam_id: str, perche: str) -> None:
+        """Lo specchio si tira indietro e si riposa, invece di litigare col flusso dal vivo."""
+        self._specchio_riposo[cam_id] = self.clock() + SPECCHIO_RIPOSO
+        log.info("Specchio di %s in pausa: %s", cam_id, perche)
+
     def specchia_una(self, cam_id: str, nome: str = "") -> int:
         """Copia gli spezzoni del nodo che qui mancano. Restituisce quanti ne ha portati a casa.
 
@@ -817,6 +856,22 @@ class RecordingManager:
         sempre lo stesso file appena cancellato.
         """
         ora = self.clock()
+        # **La diretta ha la precedenza, e qui si decide chi tira.** Il 12/12 alle 22:55, sul
+        # collegamento di Marco, questa copia ha fatto sparire la camera: appena riaperto Mirto la
+        # memoria dei nomi era vuota, lo specchio si è trovato davanti 170 spezzoni da recuperare e
+        # li ha tirati senza una pausa. Quel collegamento porta **un flusso solo** (116 KB/s
+        # misurati, 90 ne costa uno), e il flusso se l'è preso la copia: «Camera Porta: impossibile
+        # aprire la camera», ogni trenta secondi, per cinque minuti di fila.
+        #
+        # Il rimedio non è un acceleratore più piccolo: con un flusso solo disponibile, qualunque
+        # limite lasci uno dei due a secco. È una precedenza, e ce l'ha **l'immagine che l'utente
+        # sta guardando adesso** — non una copia di tre ore fa. Il fatto su cui si decide c'è già:
+        # lo stato che la camera pubblica da sé.
+        if self._specchio_riposo.get(cam_id, 0.0) > ora:
+            return 0
+        if not self.camera_in_linea(cam_id):
+            self._cedi_il_passo(cam_id, "la camera non è in linea: prima la diretta")
+            return 0
         # **Quello che è già stato preso si ricorda per nome.** Prima c'era un segno solo («ho tutto
         # fino a qui»), che funziona se si cammina in avanti e non funziona più andando a rovescio.
         # Il nome è esatto e non ha versi: serve a non riscaricare in eterno quello che `cleanup()`
@@ -831,8 +886,12 @@ class RecordingManager:
         if remoti is None:
             return 0  # nodo spento o irraggiungibile: si riprova al giro dopo, senza perdere niente
         presi = 0
+        fermati = FinoACheLaCameraVive(self, cam_id)
         for s in sorted(remoti, key=lambda x: x.start, reverse=True):
             if self._stop.is_set():
+                break
+            if not self.camera_in_linea(cam_id):
+                self._cedi_il_passo(cam_id, "la camera è andata offline mentre copiavo")
                 break
             # **Un giro non dura più di così.** Su un collegamento lento 172 file sono ore: l'elenco
             # invecchierebbe in mano, e si finirebbe a chiedere file cancellati nel frattempo mentre
@@ -852,8 +911,13 @@ class RecordingManager:
                 break
             try:
                 cartella.mkdir(parents=True, exist_ok=True)
-                self.fetch(cam_id, s, stop=self._stop)
+                self.fetch(cam_id, s, stop=fermati)
             except Exception as exc:  # noqa: BLE001  (nodo che cade a metà, collegamento che singhiozza)
+                if fermati.ceduto:
+                    # La camera è caduta mentre scaricavo, e il file è stato mollato a metà: il pezzo
+                    # scaricato è rimasto nel temporaneo e l'archivio è pulito.
+                    self._cedi_il_passo(cam_id, "la camera è andata offline a metà spezzone")
+                    break
                 if spezzone_svanito(exc):
                     # Il nodo dice «questo file non ce l'ho»: non è un collegamento che annaspa, è un
                     # minuto che l'anello ha cancellato. Non tornerà: si segna come fatto e si va
