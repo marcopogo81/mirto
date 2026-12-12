@@ -2193,7 +2193,15 @@ class FinestreDiDialogoTest(unittest.TestCase):
         testi = " ".join(w.text() for w in generale.findChildren(QLabel) if w.text())
         self.assertNotIn("Soglia persona</b>: più bassa", testi)
         self.assertNotIn("Pausa tra due avvisi</b>: evita", testi)
-        self.assertIn("AI", testi, "dice dove sono andate, invece di farle cercare")
+        # **La terza pretesa è caduta il 12/12, con una decisione di Marco.** Chiedeva che la scheda
+        # dicesse *dove* erano andate («in AI»), e il riquadro che lo diceva è stato tolto il 6/12 su
+        # sua richiesta: *«la guida forse occupa troppe righe e andrebbe gestita con tooltip sulle
+        # label, e al fondo pagina solo un rimando»*. Nel disegno nuovo le spiegazioni stanno sul
+        # campo che riguardano — e un campo che non c'è più non ha dove ospitarle. Lo spostamento è
+        # vecchio, la guida lo copre, e una riga fissa che nomina «AI» in eterno è ingombro.
+        #
+        # Questa prova è rimasta rossa in CI dal 6 al 12 dicembre senza che nessuno guardasse: è il
+        # motivo per cui il capitolo 25 degli appunti dice di aprire la CI dopo ogni push.
 
     def test_the_camera_dialog_shows_what_the_node_answered(self):
         from mirto.gui.camera_ui import CameraDialog

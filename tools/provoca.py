@@ -22,15 +22,22 @@ Da qui i quattro controlli che questo strumento fa e che una riga di shell non f
 * **si stampa l'elenco intero** delle prove cadute, non la prima (cap. 34: un nome solo nasconde
   quanto è sicuro), e il file si ripristina in un `finally` (cap. 38).
 
+**Gira con `unittest`, che è il corridore del progetto.** La prima stesura usava `pytest`, e la sera
+del 12/12 la CI è diventata rossa per quello: `pytest` non è una dipendenza di Mirto — esiste nel
+container dove scrivo e non dove girano le prove, che installano `requirements.txt` e lanciano
+`unittest`. Uno strumento che parla una lingua che il progetto non parla è uno strumento che funziona
+solo dove l'ho scritto, e le sue stesse prove non potevano nemmeno partire.
+
 Uso::
 
-    python tools/provoca.py tests/test_actions.py::DiagnosiNodoTest mirto/actions/diagnosi.py \\
+    python tools/provoca.py tests.test_actions.DiagnosiNodoTest mirto/actions/diagnosi.py \\
         -m "RITARDO_ROTTO = 1000 => RITARDO_ROTTO = 5000" \\
         -m "dillo(ERRORE => dillo(AVVISO"
 
-Il bersaglio è un percorso di pytest — un file o un ``file::Classe`` — **non** un filtro ``-k``
-scritto a mano: è il filtro che il 12/12 ha guardato altrove. Il file mutato può essere qualunque
-cosa, anche un copione di shell: la sostituzione è testuale e deve corrispondere **una volta sola**.
+Il bersaglio è quello che si passa a `python -m unittest`: un modulo, una classe, un metodo —
+**non** un filtro scritto a mano, che è lo strumento con cui il 12/12 mi sono mentito. Il file mutato
+può essere qualunque cosa, anche un copione di shell: la sostituzione è testuale e deve corrispondere
+**una volta sola**.
 """
 
 from __future__ import annotations
@@ -43,8 +50,8 @@ import sys
 from pathlib import Path
 
 RADICE = Path(__file__).resolve().parents[1]
-CADUTA = re.compile(r"^FAILED ([^\s:]+(?:::[^\s:]+)*)", re.M)
-QUANTE = re.compile(r"(\d+) (?:passed|failed|error)")
+CADUTA = re.compile(r"^(?:FAIL|ERROR): (\S+)(?: \(([^)]+)\))?", re.M)
+QUANTE = re.compile(r"^Ran (\d+) tests?", re.M)
 
 
 def svuota_la_cache(radice: Path) -> None:
@@ -59,14 +66,19 @@ def svuota_la_cache(radice: Path) -> None:
 
 
 def corri(bersaglio: str) -> tuple[int, int, list[str], str]:
-    """Lancia pytest sul bersaglio. Torna (raccolte, codice, prove cadute, uscita intera)."""
+    """Lancia le prove sul bersaglio. Torna (raccolte, codice, prove cadute, uscita intera)."""
     svuota_la_cache(RADICE)
-    res = subprocess.run([sys.executable, "-m", "pytest", "-q", bersaglio],
+    res = subprocess.run([sys.executable, "-m", "unittest", *bersaglio.split()],
                          capture_output=True, text=True, cwd=RADICE)
     svuota_la_cache(RADICE)
+    # unittest scrive il riassunto su stderr: senza, «Ran N tests» non si trova e il bersaglio
+    # sembrerebbe vuoto — cioè la stessa bugia che questo strumento esiste per non raccontare.
     fuori = res.stdout + res.stderr
-    raccolte = sum(int(n) for n in QUANTE.findall(fuori))
-    return raccolte, res.returncode, CADUTA.findall(fuori), fuori
+    quante = QUANTE.search(fuori)
+    # `unittest` scrive «FAIL: nome (percorso.completo.nome)»: la parentesi contiene già il metodo,
+    # quindi si preferisce quella e il nome nudo serve solo se la parentesi non c'è.
+    cadute = [dove or nome for nome, dove in CADUTA.findall(fuori)]
+    return (int(quante.group(1)) if quante else 0), res.returncode, cadute, fuori
 
 
 def una_mutazione(percorso: Path, vecchio: str, nuovo: str, bersaglio: str) -> bool:
@@ -85,24 +97,34 @@ def una_mutazione(percorso: Path, vecchio: str, nuovo: str, bersaglio: str) -> b
         for nome in cadute:
             print(f"      {nome}")
         if not cadute:
-            print("    (nessun FAILED nell'uscita: guardare a mano)\n" + fuori[-800:])
+            print("    (nessun FAIL nell'uscita: guardare a mano)\n" + fuori[-800:])
         return True
     finally:
         percorso.write_text(testo, encoding="utf-8")
         svuota_la_cache(RADICE)
+        # **Ripristinare non è aver ripristinato.** La sera del 12/12 un giro di questo strumento ha
+        # lasciato `mirto/actions/node_cameras.py` mutato sul disco, e per cinque minuti ho creduto
+        # di avere riprodotto un difetto di Mirto che non esisteva: misuravo codice guastato da me.
+        # Un attrezzo che muta e non rimette trasforma ogni misura successiva in una bugia, e la
+        # bugia non si vede — il file sembra solo sbagliato. Quindi si rilegge e si grida.
+        if percorso.read_text(encoding="utf-8") != testo:
+            print(f"\n  !!! NON RIPRISTINATO: {percorso}")
+            print("      Il file è rimasto mutato. Rimettilo a mano prima di qualunque altra misura:")
+            print(f"      git checkout -- {percorso.relative_to(RADICE)}")
+            raise SystemExit(3)
 
 
 def main(argomenti=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("bersaglio", help="percorso pytest: file oppure file::Classe (non un filtro -k)")
+    p.add_argument("bersaglio", help="quello che si passa a unittest: modulo, classe o metodo")
     p.add_argument("file", help="il file da mutare")
     p.add_argument("-m", "--mutazione", action="append", required=True, metavar="VECCHIO => NUOVO",
                    help="la sostituzione da provocare; ripetibile, una per volta")
     a = p.parse_args(argomenti)
 
-    if "-k" in a.bersaglio or " " in a.bersaglio:
-        print("Il bersaglio è un percorso pytest, non un filtro: è il filtro che il 12/12 ha "
-              "guardato altrove.")
+    if a.bersaglio.startswith("-") or "::" in a.bersaglio or "/" in a.bersaglio:
+        print("Il bersaglio e quello che si passa a unittest (tests.test_x.ClasseTest), non un "
+              "filtro ne un percorso: e il filtro che il 12/12 ha guardato altrove.")
         return 2
     percorso = Path(a.file)
     if not percorso.is_absolute():
@@ -113,6 +135,19 @@ def main(argomenti=None) -> int:
 
     print(f"Prima di tutto: {a.bersaglio} è verde?")
     raccolte, codice, cadute, fuori = corri(a.bersaglio)
+    # **Un bersaglio che non esiste non è una prova rossa, e `unittest` lo racconta come tale.**
+    # Davanti a una classe o a un modulo che non trova, il caricatore **fabbrica** una prova finta
+    # (`unittest.loader._FailedTest`) e la fa fallire: «Ran 1 test», «FAILED». Senza questa riga lo
+    # strumento scriveva «già rossa prima di mutare» e mandava a cercare un difetto nel codice —
+    # cioè esattamente la bugia che esiste per non raccontare. L'ha trovato la sua stessa prova.
+    if any("_FailedTest" in c for c in cadute):
+        print("  ✗ il bersaglio non seleziona nessuna prova: il corridore non lo trova o non riesce "
+              "a importarlo. Una verifica che non gira non esiste.")
+        for nome in cadute:
+            print(f"      {nome}")
+        print("    (quello che il corridore ha detto:)\n" + "\n".join(
+            f"      {r}" for r in fuori.strip().splitlines()[-6:]))
+        return 2
     if raccolte == 0:
         print("  ✗ il bersaglio non seleziona nessuna prova. Una verifica che non gira non esiste.")
         return 2
