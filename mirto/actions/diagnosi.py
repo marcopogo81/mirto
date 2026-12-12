@@ -159,6 +159,13 @@ def rete_in_parole(rete) -> str:
         return ""
     nome = str(rete.get("rete") or "")
     pezzi = [_('Wi-Fi «{nome}»', nome=nome) if nome else _('Wi-Fi')]
+    # **La banda, subito dopo il nome.** Il 12/12 è stata il legame più forte di tutta la giornata:
+    # tutti i 184 minuti di buco sui 2,4 GHz, **zero** sui 5 — e il router sposta il nodo da sé fra
+    # le due, stesso nome di rete. Chi guardava questa riga vedeva «Wi-Fi «Casa» · segnale 47 %»,
+    # cioè la metà che non serviva. Si scrive e non si giudica: su questo ferro i 2,4 GHz erano
+    # peggiori perché affollati, ma attraversano i muri, e quale sia la banda buona lo dice la casa.
+    if rete.get("banda"):
+        pezzi.append(str(rete["banda"]))
     if rete.get("segnale") is not None:
         pezzi.append(_('segnale {per_cento} %', per_cento=int(_n(rete["segnale"]))))
     return " · ".join(pezzi + coda)
@@ -171,6 +178,34 @@ def rete_debole(rete) -> int | None:
         return None
     quanto = int(_n(rete["segnale"]))
     return quanto if quanto < SEGNALE_DEBOLE else None
+
+
+def dettagli_radio(rete) -> str:
+    """«5560 MHz · antenna 08:16:05:ea:67:dc · rumore −92 dBm · SNR 18 dB», o "" se il nodo non lo dice.
+
+    Sta in una riga a parte perché non serve a chi guarda se tutto va: serve quando qualcosa non
+    torna, ed è il paio di informazioni che il 12/12 abbiamo cercato per sei ore nel registro del
+    nodo invece di leggerle a schermo.
+
+    * **l'antenna (BSSID)** — l'8/12 il Mac era finito da sé sulla radio di un ripetitore: stesso
+      nome di rete, un'altra antenna. Un salto fra le due spiegherebbe venti minuti di buco e con il
+      solo nome della rete resterebbe invisibile;
+    * **il rumore e l'SNR** — il segnale dice quanto forte si sente il router, non quanta aria libera
+      c'è per rispondergli. Segnale −75 con rumore −95 è un canale sgombro; −75 con −80 è un canale
+      occupato da qualcun altro, e i pacchetti che cadono non sono colpa nostra. (Sul Raspberry la
+      radio Broadcom non lo riporta: lì questa metà resta vuota, e vuota è la verità.)
+    """
+    rete = dict(rete or {})
+    pezzi = []
+    if rete.get("freq"):
+        pezzi.append(_('{mhz} MHz', mhz=int(_n(rete["freq"]))))
+    if rete.get("bssid"):
+        pezzi.append(_('antenna {bssid}', bssid=str(rete["bssid"])))
+    if rete.get("rumore") is not None:
+        pezzi.append(_('rumore {dbm} dBm', dbm=int(_n(rete["rumore"]))))
+    if rete.get("snr") is not None:
+        pezzi.append(_('SNR {db} dB', db=int(_n(rete["snr"]))))
+    return " · ".join(pezzi)
 
 
 def ritardo_del_router(rete) -> int | None:
@@ -341,6 +376,9 @@ def righe_stato(info: dict, stato: dict, camera: dict | None = None) -> list[tup
                                   + [p for p in [rete_in_parole(stato.get("rete"))] if p])),
         (_('Acceso da'), da_quanto(stato.get("attivo_da_s"))),
     ]
+    radio = dettagli_radio(stato.get("rete"))
+    if radio:
+        righe.append((_('Radio'), radio))
     if _n(stato.get("temperatura_c"), -1) >= 0:
         righe.append((_('Temperatura'), _('{temp:.0f} °C', temp=_n(stato.get("temperatura_c")))))
     if camera:

@@ -977,6 +977,40 @@ class DiagnosiNodoTest(unittest.TestCase):
         self.assertEqual(
             self.guai(dict(self.STATO, rete={"tipo": "wifi", "rete": "CasaMia", "segnale": 74})), [])
 
+    def test_la_riga_dice_anche_su_quale_banda_sta_il_nodo(self):
+        """Il 12/12 la banda era il legame piu forte: 184 minuti di buco sui 2,4 GHz, zero sui 5.
+
+        E il router sposta il nodo da se fra le due, con lo stesso nome di rete. Chi guardava questa
+        riga vedeva «Wi-Fi «Casa» · segnale 47 %», cioe la meta che non serviva.
+        """
+        from mirto.actions.diagnosi import rete_in_parole
+
+        self.assertEqual(rete_in_parole({"tipo": "wifi", "rete": "Casa", "banda": "5 GHz",
+                                         "segnale": 47, "ritardo": 2}),
+                         "Wi-Fi «Casa» · 5 GHz · segnale 47 % · router a 2 ms")
+        self.assertEqual(rete_in_parole({"tipo": "wifi", "rete": "Casa", "segnale": 47}),
+                         "Wi-Fi «Casa» · segnale 47 %",
+                         "un nodo che non dice la banda non deve guadagnarsi una coda vuota")
+
+    def test_la_radio_in_dettaglio_sta_in_una_riga_a_parte(self):
+        """Antenna e rumore: il paio che il 12/12 abbiamo cercato per sei ore nel registro del nodo."""
+        from mirto.actions.diagnosi import dettagli_radio, righe_stato
+
+        self.assertEqual(
+            dettagli_radio({"freq": 5560, "bssid": "08:16:05:ea:67:dc", "rumore": -92, "snr": 18}),
+            "5560 MHz · antenna 08:16:05:ea:67:dc · rumore -92 dBm · SNR 18 dB")
+        # Sul Raspberry la radio Broadcom non riporta il rumore: quella meta resta vuota, e vuota e
+        # la verita — uno zero vorrebbe dire «canale distrutto».
+        self.assertEqual(dettagli_radio({"freq": 2437, "bssid": "aa:bb"}),
+                         "2437 MHz · antenna aa:bb")
+        self.assertEqual(dettagli_radio({}), "")
+        self.assertEqual(dettagli_radio(None), "")
+        # e la riga compare nello stato solo quando c'e qualcosa da dire
+        etichette = [e for e, _v in righe_stato({}, {"nome": "N", "rete": {"tipo": "wifi"}})]
+        self.assertNotIn("Radio", etichette)
+        etichette = [e for e, _v in righe_stato({}, {"nome": "N", "rete": {"tipo": "wifi", "freq": 5560}})]
+        self.assertIn("Radio", etichette)
+
     def test_la_riga_in_rete_porta_il_ritardo_quando_il_nodo_lo_sa(self):
         """La riga che si legge in Nodi: il numero va dove si guarda, non solo nel registro del nodo."""
         from mirto.actions.diagnosi import rete_in_parole

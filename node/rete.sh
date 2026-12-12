@@ -47,6 +47,13 @@ PAZIENZA=5
 # faceva già — due posti che misurano la stessa cosa non vanno mai d'accordo. In /run perché un numero
 # vecchio è una bugia: al riavvio deve sparire, e chi lo legge ne guarda comunque l'età.
 RITARDO="${MIRTO_RETE_RITARDO:-/run/mirto-rete-ritardo}"
+# Gli altri fatti della radio, per gli stessi lettori e per la stessa ragione: **vivevano solo nel
+# registro del nodo.** Il 12/12 la banda è stata il legame più forte di tutta la giornata (tutti i
+# 184 buchi sui 2,4 GHz, zero sui 5) e l'8/12 il Mac era finito da sé sulla radio di un ripetitore —
+# stesso nome di rete, un'altra antenna. Chi guardava Mirto non poteva vedere né l'una né l'altra
+# cosa: vedeva «Wi-Fi, 47 %». Un file a parte dal ritardo perché è un'altra misura, e perché quello
+# è già in mano a chi lo legge: non si cambia la forma di una cosa appena verificata sul ferro.
+RADIO_FATTI="${MIRTO_RETE_RADIO:-/run/mirto-rete-radio}"
 NON_PIU_DI_UNO=3600   # secondi fra due riavvii della macchina decisi da qui
 OGNI="${MIRTO_RETE_OGNI:-60}"   # secondi fra due battiti
 
@@ -137,6 +144,13 @@ un_giro() {
   [ -n "$MS" ] && RISPONDE=si
   MS="${MS:--}"
   echo "$MS" > "$RITARDO" 2>/dev/null || true
+  # La radio, per chi legge lo stato: chi la scrive è già qui e l'ha appena misurata.
+  { echo "bssid=${BSSID:--}"
+    echo "freq=${FREQ:--}"
+    echo "segnale=${SEGNALE:--}"
+    echo "rumore=${RUMORE:--}"
+    echo "snr=${SNR:--}"
+  } > "$RADIO_FATTI" 2>/dev/null || true
 
   BUCO=0
   if [ "$RISPONDE" = si ]; then

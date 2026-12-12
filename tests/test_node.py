@@ -2244,6 +2244,91 @@ class ReteDelNodoTest(unittest.TestCase):
                                             nome_rete=lambda _s: ""),
                       "anche quando non c'è nessuna scheda su, il campo deve esserci")
 
+    # --- i fatti della radio: banda, antenna, rumore ------------------------------------------
+    #
+    # Vivevano solo nel registro del nodo. Il 12/12 la banda e stata il legame piu forte della
+    # giornata (tutti i 184 minuti di buco sui 2,4 GHz, zero sui 5) e l'8/12 il Mac era finito da se
+    # sulla radio di un ripetitore: stesso nome di rete, un'altra antenna. Chi guardava Mirto vedeva
+    # «Wi-Fi · 47 %», cioe nessuna delle due cose.
+
+    def radio(self, testo: str, vecchio_di: float = 0.0):
+        import os
+
+        f = Path(self.enterContext(tempfile.TemporaryDirectory())) / "radio"
+        f.write_text(testo, encoding="utf-8")
+        if vecchio_di:
+            quando = f.stat().st_mtime - vecchio_di
+            os.utime(f, (quando, quando))
+        return f
+
+    def test_la_banda_si_ricava_dalla_frequenza_in_un_posto_solo(self):
+        from mirto_node.rete import banda_di
+
+        self.assertEqual(banda_di(2437), "2,4 GHz")
+        self.assertEqual(banda_di(5560), "5 GHz")      # il canale 112, quello del nodo di Marco
+        self.assertEqual(banda_di(6215), "6 GHz")
+        for niente in (None, "", "-", "pippo", 1000):
+            self.assertEqual(banda_di(niente), "", niente)
+
+    def test_i_fatti_della_radio_arrivano_dalla_guardia(self):
+        from mirto_node.rete import radio_dal_battito
+
+        letto = radio_dal_battito(self.radio(
+            "bssid=08:16:05:ea:67:dc\nfreq=5560\nsegnale=-77\nrumore=-92\nsnr=15\n"))
+        self.assertEqual(letto["bssid"], "08:16:05:ea:67:dc")
+        self.assertEqual(letto["freq"], 5560)
+        self.assertEqual(letto["banda"], "5 GHz")
+        self.assertEqual(letto["rumore"], -92)
+        self.assertEqual(letto["snr"], 15)
+
+    def test_un_trattino_vuol_dire_non_lo_so_e_non_zero(self):
+        """La radio Broadcom del Raspberry non riporta il rumore: la guardia scrive «-».
+
+        Uno zero vorrebbe dire «rumore a 0 dBm», che e un canale distrutto: il contrario della
+        verita. Vuoto e la verita.
+        """
+        from mirto_node.rete import radio_dal_battito
+
+        letto = radio_dal_battito(self.radio("bssid=-\nfreq=2437\nrumore=-\nsnr=-\n"))
+        self.assertNotIn("rumore", letto)
+        self.assertNotIn("snr", letto)
+        self.assertNotIn("bssid", letto)
+        self.assertEqual(letto["banda"], "2,4 GHz", "la banda c'era e si e persa")
+
+    def test_un_file_vecchio_non_racconta_una_radio_che_non_c_e_piu(self):
+        from mirto_node.rete import radio_dal_battito
+
+        self.assertEqual(radio_dal_battito(self.radio("freq=5560\n", vecchio_di=3600)), {})
+        self.assertEqual(radio_dal_battito(Path("/non/ci/sono")), {})
+
+    def test_su_un_nodo_sul_cavo_non_si_racconta_una_banda(self):
+        """Dire «5 GHz» di un collegamento che passa dal cavo manda a cercare nel posto sbagliato.
+
+        La guardia potrebbe aver lasciato quel file da quando il Wi-Fi era su, e il file e giovane:
+        scade col tempo, non col cavo. Lo decide chi legge.
+        """
+        from mirto_node.rete import stato_rete
+
+        radice = self.finto_sys({"eth0": ("up", False), "wlan0": ("up", True)})
+        proc = radice / "wireless"
+        proc.write_text(self.PROC)
+        st = stato_rete(radice=radice, wireless=proc, nome_rete=lambda _s: "CasaMia",
+                        radio=self.radio("freq=5560\nbssid=aa:bb\n"))
+        self.assertEqual(st["tipo"], "cavo")
+        self.assertNotIn("banda", st, "racconta la banda di un nodo che e sul cavo")
+
+    def test_lo_stato_di_un_nodo_in_wifi_porta_la_radio(self):
+        from mirto_node.rete import stato_rete
+
+        radice = self.finto_sys({"wlan0": ("up", True)})
+        proc = radice / "wireless"
+        proc.write_text(self.PROC)
+        st = stato_rete(radice=radice, wireless=proc, nome_rete=lambda _s: "CasaMia",
+                        radio=self.radio("freq=2437\nbssid=aa:bb:cc\nsnr=9\n"))
+        self.assertEqual(st["banda"], "2,4 GHz")
+        self.assertEqual(st["bssid"], "aa:bb:cc")
+        self.assertEqual(st["snr"], 9)
+
     def test_the_words_a_person_reads_in_the_stato_command(self):
         from mirto_node.rete import in_parole
 

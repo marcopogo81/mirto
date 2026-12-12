@@ -761,6 +761,7 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         amb["MIRTO_RETE_CONF"] = str(self.casa / "node.toml")
         amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
         amb["MIRTO_RETE_RITARDO"] = str(self.ritardo)
+        amb["MIRTO_RETE_RADIO"] = str(self.casa / "radio")
         return amb
 
     def _gira(self, *, router_risponde: bool, volte: int = 1,
@@ -1284,6 +1285,24 @@ class ChiMisuraEChiLeggeDevonoGuardareLoStessoFileTest(unittest.TestCase):
     da versione vecchia. Questa prova legge il percorso dal copione e pretende che il modulo dica
     quello, invece di ripeterlo a mano: una terza copia sarebbe lo stesso difetto travestito da prova.
     """
+
+    def test_anche_il_percorso_della_radio_e_lo_stesso_dai_due_lati(self):
+        """Lo stesso difetto muto del ritardo, per i fatti della radio: banda, antenna, rumore.
+
+        Se uno dei due si sposta, la guardia continua a scrivere e il nodo legge un file che non
+        c'e: la banda diventa «non lo so» per sempre, e sembra un nodo troppo vecchio per dirla.
+        """
+        import re
+
+        copione = (ROOT / "node" / "rete.sh").read_text(encoding="utf-8")
+        modulo = (ROOT / "node" / "mirto_node" / "rete.py").read_text(encoding="utf-8")
+        scritto = re.search(r'^RADIO_FATTI="\$\{MIRTO_RETE_RADIO:-([^}]+)\}"', copione, re.M)
+        self.assertIsNotNone(scritto, "la guardia non dichiara piu dove lascia i fatti della radio")
+        letto = re.search(r'^RADIO = Path\("([^"]+)"\)', modulo, re.M)
+        self.assertIsNotNone(letto, "il modulo non dichiara piu dove li va a leggere")
+        self.assertEqual(letto.group(1), scritto.group(1),
+                         "chi scrive e chi legge guardano due file diversi: la banda diventa "
+                         "«non lo so» per sempre, e sembra un nodo vecchio")
 
     def test_le_prove_della_guardia_non_scrivono_fuori_dalla_loro_cartella(self):
         """Ogni posto dove la guardia tiene il conto deve essere dirottabile, e le prove li dirottano tutti.

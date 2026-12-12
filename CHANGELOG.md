@@ -7,6 +7,46 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **A computer now copies a node's recordings instead of pulling its live stream.** The second copy
+  that makes Mirto worth having without a cloud — steal the node and the video is on the computer,
+  steal the computer and it is on the node — was built by recording the node's **live stream** over
+  the house Wi-Fi, 24 hours a day. On a weak link that breaks every two minutes, and trying to make
+  the video *smaller* instead broke the node's encoder outright. The answer was in the question
+  Marco asked that evening: the node already writes those minutes to its own disk, so copy the
+  **files**. A live stream must be punctual; a copy only has to be complete eventually — it slows
+  down and resumes instead of snapping, recovers a gap instead of losing it, and asks the camera's
+  encoder for nothing at all. The link does not need to be fast, it needs to be fast *on average*:
+  1.5 Mbit/s of video over a link that measured 45 is 3% of it. And what lands on the computer is
+  **full quality**, not the 640×360 the small stream would have given.
+- It needed no new concept, which is how you know it was the right shape: the node names its
+  segments `%Y%m%d-%H%M%S` and the computer's own recordings use exactly that name, and segments are
+  discovered *from the filenames in a folder*. Written into the camera's folder, a node's segment
+  simply **is** a local recording — counted against disk usage, pruned by the retention you set,
+  visible on the timeline, cut by the export. What it was missing was that the existing downloader
+  wrote into a **cache** pruned after two days, so the second copy quietly deleted itself; and that
+  nothing ever ran it except a person scrubbing a timeline.
+- The rules it follows, each one from a defect: it runs in its own thread, because a download over a
+  bad link takes minutes and the heartbeat it would otherwise sit in is where the health warnings
+  live — Mirto would fall silent about its own faults while copying. It keeps a mark of how far it
+  got, so it never re-downloads what the retention just deleted (and never asks the node for minutes
+  it already has). It leaves alone the segment the node is still writing, because a truncated file in
+  an archive stays truncated forever. It stops when the disk is nearly full, rather than making the
+  cleanup delete older recordings to make room for it. It respects the recording switch, because a
+  switch that doesn't switch off isn't one. And it only copies for cameras set to «record
+  everything»: with «event clips only» you asked *not* to keep a continuous archive here.
+- **…and what the node knows about its Wi-Fi now reaches the screen.** Band, antenna, noise and SNR
+  were measured every minute and lived only in the node's own log — on screen you got «Wi-Fi
+  «Home» · 47%», which is the half that doesn't explain anything. The band is the single strongest
+  thing we learned in a day of chasing dropouts (every one of 184 lost minutes on 2.4 GHz, none on
+  5 GHz, with the router moving the node between them under one network name), and the antenna
+  identifies *which* access point — a laptop had silently moved onto a repeater's radio, same name,
+  different radio, which would explain twenty minutes of silence while staying invisible. The
+  network line now reads «Wi-Fi «Home» · 5 GHz · signal 47% · router at 2 ms», and the node's status
+  has a **Radio** row with the frequency, the access point, the noise and the SNR. On a node on
+  cable no band is shown, because naming one for a wired link points you somewhere there is nothing
+  to find; and where the radio cannot report noise, that half stays empty — a zero would read as a
+  destroyed channel, which is the opposite of the truth.
+
 ## [0.4.0] – 2026-12-12
 
 ### Found by using it

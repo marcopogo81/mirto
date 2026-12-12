@@ -41,6 +41,18 @@ WIRELESS = Path("/proc/net/wireless")
 RITARDO = Path("/run/mirto-rete-ritardo")
 RITARDO_SCADE = 300    # secondi: cinque battiti mancati e il numero non vale più
 
+# Gli altri fatti della radio, scritti dalla stessa guardia e letti allo stesso modo.
+#
+# **Perché servono fuori dal nodo.** Il 12/12 la banda è stata il legame più forte di tutta la
+# giornata — tutti i 184 buchi sui 2,4 GHz, **zero** sui 5 — e l'8/12 il Mac era finito da sé sulla
+# radio di un ripetitore: stesso nome di rete, un'altra antenna, e un salto fra le due spiegherebbe
+# venti minuti di buco restando invisibile. Chi guardava Mirto vedeva «Wi-Fi · 47 %», cioè né l'una
+# né l'altra cosa. Il BSSID dice *quale* antenna, la frequenza dice *quale banda*.
+RADIO = Path("/run/mirto-rete-radio")
+
+# Da MHz a banda, in un posto solo: 2437 → «2,4 GHz», 5560 → «5 GHz», 6215 → «6 GHz».
+BANDE = ((2400, 2500, "2,4 GHz"), (5000, 5900, "5 GHz"), (5925, 7125, "6 GHz"))
+
 # Schede che non sono «la rete di casa»: il loopback e i ponti che si tirano su da sé (Docker, VPN,
 # reti virtuali). Dire «sei su wg0» a chi cerca il nodo non aiuta nessuno.
 FINTE = ("lo", "docker", "veth", "br-", "virbr", "tailscale", "wg", "zt", "tun", "tap", "ap0")
@@ -142,8 +154,12 @@ def in_parole(rete: dict) -> str:
     if tipo != "wifi":
         return "nessuna scheda di rete è su"
     pezzi = [f"Wi-Fi «{rete['rete']}»" if rete.get("rete") else "Wi-Fi"]
+    if rete.get("banda"):
+        pezzi.append(str(rete["banda"]))
     if rete.get("segnale") is not None:
         pezzi.append(f"{int(rete['segnale'])} %" + ("  (debole: spostalo)" if int(rete["segnale"]) < 40 else ""))
+    if rete.get("snr") is not None:
+        pezzi.append(f"SNR {int(rete['snr'])} dB")
     return " · ".join(pezzi) + dove + _quanto_ritarda(rete)
 
 
@@ -172,6 +188,52 @@ def ritardo_al_router(percorso: Path | None = None, adesso: float | None = None)
         return None
 
 
+def banda_di(mhz) -> str:
+    """«2,4 GHz» / «5 GHz» / «6 GHz» da una frequenza in MHz, o "" se non si sa."""
+    try:
+        f = int(float(mhz))
+    except (TypeError, ValueError):
+        return ""
+    return next((nome for da, a, nome in BANDE if da <= f <= a), "")
+
+
+def radio_dal_battito(percorso: Path | None = None, adesso: float | None = None) -> dict:
+    """I fatti della radio che la guardia ha appena misurato: ``{bssid, freq, banda, rumore, snr}``.
+
+    **Si leggono, non si misurano**, per la stessa ragione del ritardo: questo modulo risponde a
+    Mirto a ogni battito e non può restare appeso dietro un comando. La guardia quei numeri li ha
+    già in mano — li usa per decidere se salire la scala dei rimedi — e li lascia lì.
+
+    Un file vecchio vale meno di nessun file: scaduto, si risponde ``{}``. E «-» vuol dire «non lo
+    so», che non è zero: la radio Broadcom del Raspberry, per esempio, non riporta il rumore.
+    """
+    percorso = percorso or RADIO
+    fuori: dict = {}
+    try:
+        testo = percorso.read_text(encoding="utf-8")
+        eta = (adesso if adesso is not None else time.time()) - percorso.stat().st_mtime
+    except (OSError, ValueError):
+        return {}
+    if eta > RITARDO_SCADE or eta < -RITARDO_SCADE:
+        return {}
+    for riga in testo.splitlines():
+        chiave, _, valore = riga.partition("=")
+        chiave, valore = chiave.strip(), valore.strip()
+        if not chiave or valore in ("", "-"):
+            continue
+        if chiave in ("freq", "rumore", "snr", "segnale"):
+            try:
+                fuori[chiave] = int(float(valore))
+            except ValueError:
+                continue
+        elif chiave == "bssid":
+            fuori[chiave] = valore
+    banda = banda_di(fuori.get("freq"))
+    if banda:
+        fuori["banda"] = banda
+    return fuori
+
+
 def _nome_rete(scheda: str) -> str:
     """Il nome della rete Wi-Fi. Un processo piccolo, chiamato solo quando c'è un Wi-Fi su."""
     try:
@@ -182,7 +244,7 @@ def _nome_rete(scheda: str) -> str:
 
 
 def stato_rete(radice: Path | None = None, wireless: Path | None = None, nome_rete=None,
-               ritardo: Path | None = None) -> dict:
+               ritardo: Path | None = None, radio: Path | None = None) -> dict:
     """Com'è attaccato il nodo, pronto da mettere nello stato. Non solleva mai: al peggio dice "" .
 
     Il ritardo verso il router viaggia qui dentro perché è la stessa domanda — «da dove arrivava?» —
@@ -201,6 +263,11 @@ def stato_rete(radice: Path | None = None, wireless: Path | None = None, nome_re
             cerca = nome_rete or _nome_rete
             prima = come_e_attaccato(schede, segnali, cerca(prima["scheda"]))
         prima["ritardo"] = ritardo_al_router(ritardo)
+        # I fatti della radio solo per un nodo in Wi-Fi: su un nodo sul cavo la guardia potrebbe
+        # averli lasciati da prima, e dire «5 GHz» di un collegamento che passa dal cavo sarebbe una
+        # bugia precisa — il tipo di bugia che manda a cercare nel posto sbagliato.
+        if prima.get("tipo") == "wifi":
+            prima.update(radio_dal_battito(radio))
         return prima
     except Exception:  # noqa: BLE001
         return {"tipo": "", "scheda": "", "rete": "", "segnale": None, "riserva": "", "ritardo": None}

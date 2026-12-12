@@ -53,6 +53,40 @@ class RemoteSegment(Segment):
 NODE_CACHE_BYTES = 2_000_000_000   # copie locali degli spezzoni dei nodi: al massimo 2 GB…
 NODE_CACHE_SECONDS = 2 * 86400     # …e non più vecchie di 2 giorni
 
+# --- lo specchio: la copia degli spezzoni del nodo, in sottofondo ------------------------------------
+#
+# **Una copia di file non è un flusso in diretta, ed è tutta la differenza.** Il 12/12/2026 la
+# registrazione del Mac dalla camera di un nodo si rompeva ogni due minuti: a −75 dBm il Mac non stava
+# al passo, MediaMTX scollegava il lettore lento, ffmpeg usciva pulito e Mirto ripartiva. La cura
+# tentata la mattina — un secondo flusso piccolo dal sensore — ha mandato in ginocchio il codificatore
+# hardware del Raspberry (600 errori al minuto) e tolto la camera a tutti.
+#
+# Marco, quella sera: *«però esiste la sincronizzazione in parallelo che manda gli spezzoni, no?»*.
+# Esiste, ed è migliore, perché cercavamo di rendere il video **più piccolo** quando il problema era
+# farlo **in tempo reale**:
+#
+#   latenza di 3 s        un flusso si spezza e riparte da zero · una copia rallenta e riprende
+#   un buco di 2 minuti   un flusso perde quel pezzo           · una copia lo recupera dopo
+#   il codificatore       un secondo flusso glielo chiede      · una copia non gli chiede niente
+#   qualità sul Mac       640×360                              · piena
+#
+# *Un collegamento non deve essere veloce: deve essere veloce **in media**.*
+#
+# E la copia non ha bisogno di nessun concetto nuovo: il nodo nomina i suoi spezzoni `%Y%m%d-%H%M%S`
+# e `store.NAME_RE` è esattamente quel nome, e `segments_in` li scopre **dai nomi dei file in una
+# cartella**. Scritto nella cartella della camera, uno spezzone del nodo *è* uno spezzone locale: lo
+# conta `usage()`, lo pota `cleanup()`, lo vede Rivedi, lo usa `export()`.
+SPECCHIO_OGNI = 60.0              # un giro al minuto: gli spezzoni del nodo durano 60 s
+# Non si chiede più indietro di così: l'anello del nodo tiene ~3 ore sulla microSD (2 GB), e oltre
+# quello il nodo non ce li ha più — chiedere sarebbe solo traffico su un collegamento stretto.
+SPECCHIO_FINESTRA = 3 * 3600
+# Lo spezzone che il nodo sta ancora scrivendo si lascia stare: si copia al giro dopo, chiuso. Un
+# file troncato nell'archivio resterebbe troncato per sempre, perché nessuno lo riscarica.
+SPECCHIO_CHIUSO_DA = 90.0
+# Sotto questo spazio libero lo specchio si ferma: altrimenti riempie il disco e `cleanup()` cancella
+# le registrazioni locali per fargli posto, cioè la copia nuova mangia quella che c'era.
+SPECCHIO_MIN_LIBERO = 3_000_000_000
+
 
 @dataclass
 class ClipJob:
@@ -152,6 +186,10 @@ class RecordingManager:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
+        # Fin dove lo specchio è arrivato, per camera: il segno che gli impedisce di tornare indietro
+        # a riprendere quello che la conservazione ha appena potato (vedi `specchia_una`).
+        self._specchio_fino: dict[str, float] = {}
+        self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
         # Camera del nodo → indirizzo del flusso **con l'audio**, se quel nodo lo sta pubblicando.
@@ -206,6 +244,10 @@ class RecordingManager:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="registrazione", daemon=True)
         self._thread.start()
+        # Lo specchio ha un filo suo: uno scaricamento di minuti non deve poter tacere gli avvisi
+        # di salute che vivono nel ciclo qui sopra.
+        self._filo_specchio = threading.Thread(target=self._specchio, name="specchio-nodi", daemon=True)
+        self._filo_specchio.start()
 
     def stop(self, timeout: float = 8.0) -> None:
         """Ferma tutti i registratori in parallelo, entro ``timeout`` secondi in totale."""
@@ -217,6 +259,10 @@ class RecordingManager:
         self._stop_all(recs, timeout)
         if self._thread:
             self._thread.join(2)
+        if self._filo_specchio:
+            # `download_recording` guarda questo Event a ogni blocco di 256 KB, quindi si ferma in
+            # mezzo a un file invece di tenere chiuso Mirto fino alla fine dello scaricamento.
+            self._filo_specchio.join(3)
 
     @staticmethod
     def _stop_all(recs: list, timeout: float = 8.0) -> None:
@@ -650,10 +696,19 @@ class RecordingManager:
     def node_cache_dir(self, cam_id: str) -> Path:
         return self.root / ".node-cache" / self.store.cam_dir(cam_id).name
 
-    def node_segments(self, cam_id: str, t0: float, t1: float) -> list[RemoteSegment] | None:
+    def node_segments(self, cam_id: str, t0: float, t1: float,
+                      cartella: Path | None = None) -> list[RemoteSegment] | None:
         """Spezzoni che il nodo di questa camera ha registrato tra ``t0`` e ``t1`` (chiamata di rete: mai dal
         thread dell'interfaccia). Lista vuota se la camera non è di un nodo; None se il nodo non risponde (così chi
-        chiama tiene quello che sapeva già)."""
+        chiama tiene quello che sapeva già).
+
+        ``cartella`` è **dove finirà la copia**, e decide se quello spezzone è un comodo o un archivio:
+        di serie la cache (`.node-cache/`, potata dopo due giorni o due gigabyte), che è quello che
+        serve a chi scorre la linea del tempo in Rivedi. Lo specchio passa invece la cartella della
+        camera, e da lì la copia **è** una registrazione come le altre. Prima del 12/12 la
+        destinazione era inchiodata alla cache, e quindi la seconda copia promessa da R5 — «se rubano
+        il Raspberry il video è sul Mac» — in realtà si cancellava da sola dopo due giorni.
+        """
         client = self.node_client_for(cam_id)
         if client is None:
             return []
@@ -662,7 +717,7 @@ class RecordingManager:
         except Exception as exc:  # noqa: BLE001  (nodo spento, versione vecchia senza registrazione…)
             log.info("Registrazioni del nodo per %s non disponibili: %s", cam_id, exc)
             return None
-        cache = self.node_cache_dir(cam_id)
+        cache = cartella if cartella is not None else self.node_cache_dir(cam_id)
         node = getattr(getattr(client, "node", None), "name", "")
         out = []
         for s in (res or {}).get("spezzoni") or []:
@@ -686,6 +741,98 @@ class RecordingManager:
         # lo spezzone che il nodo sta ancora scrivendo cresce: la copia vale per quello che è stato scaricato
         seg.size = client.download_recording(seg.name, seg.path, stop=stop)
         return seg.path
+
+    # --- lo specchio: in sottofondo, un giro al minuto -----------------------------------------
+    #
+    # **Un filo suo, non il battito.** Nel ciclo del gestore ci sono `sync`, `_check_alerts` e
+    # `_watchdog`, cioè gli avvisi di salute sistemati il 12/12. Uno scaricamento su un collegamento
+    # stretto può durare minuti: metterlo lì vorrebbe dire **tacere i guasti mentre si copia**, cioè
+    # un rimedio che diventa il guasto. Qui lo `stop` è l'Event del gestore, che `download_recording`
+    # consulta a ogni blocco di 256 KB: chiudere Mirto non aspetta la fine di un file.
+
+    def _camere_da_specchiare(self) -> list[tuple[str, str]]:
+        """(id, nome) delle camere di cui vale la pena copiare gli spezzoni dal nodo.
+
+        Due condizioni, entrambe con una ragione:
+
+        * **è una camera di un nodo** — altrove non c'è niente da copiare, il flusso lo registra già
+          questo computer;
+        * **la modalità è «registra tutto»** — in «solo le clip degli eventi» l'utente ha chiesto di
+          *non* tenere un archivio continuo sul Mac, e riempirglielo sarebbe una sorpresa, non una
+          funzione. Lì il nodo registra comunque e Rivedi scarica a richiesta, come prima.
+
+        E prima di tutto l'interruttore generale: a registrazione spenta non si copia niente. Se non
+        ci fosse, spegnere la registrazione fermerebbe i registratori e lascerebbe lo specchio a
+        riempire il disco — cioè un interruttore che non spegne.
+        """
+        if not self.enabled or self.paused_disk:
+            return []
+        fuori = []
+        for cid, src in dict(getattr(self.cameras, "sources", {}) or {}).items():
+            if self.mode_for(cid) != "continuous" or not self.active_for(cid):
+                continue
+            if self.node_client_for(cid) is None:
+                continue
+            fuori.append((cid, getattr(getattr(src, "info", None), "name", "") or cid))
+        return fuori
+
+    def _c_e_spazio(self) -> bool:
+        usage = self.last_usage or self.store.usage()
+        libero = float(usage.get("free") or 0)
+        return libero <= 0 or libero >= SPECCHIO_MIN_LIBERO  # 0 = non misurabile: non si decide sul nulla
+
+    def specchia_una(self, cam_id: str, nome: str = "") -> int:
+        """Copia gli spezzoni nuovi di una camera di nodo. Restituisce quanti ne ha portati a casa."""
+        ora = self.clock()
+        fino = self._specchio_fino.get(cam_id, 0.0)
+        # **Non si torna indietro.** Senza questo segno lo specchio riscarica quello che `cleanup()`
+        # ha appena potato per conservazione o per spazio, e i due si combattono in eterno — un giro
+        # di rete che non finisce mai e che guardando un solo minuto sembra normale.
+        da = max(fino, ora - SPECCHIO_FINESTRA)
+        cartella = self.store.cam_dir(cam_id, nome or None)
+        remoti = self.node_segments(cam_id, da, ora, cartella=cartella)
+        if remoti is None:
+            return 0  # nodo spento o irraggiungibile: si riprova al giro dopo, senza perdere il segno
+        presi = 0
+        for s in sorted(remoti, key=lambda x: x.start):
+            if self._stop.is_set():
+                break
+            if s.end <= fino or s.end > ora - SPECCHIO_CHIUSO_DA:
+                continue  # già nostro, oppure il nodo lo sta ancora scrivendo
+            if not self._c_e_spazio():
+                log.info("Specchio di %s in pausa: spazio quasi finito", cam_id)
+                break
+            try:
+                cartella.mkdir(parents=True, exist_ok=True)
+                self.fetch(cam_id, s, stop=self._stop)
+            except Exception as exc:  # noqa: BLE001  (nodo che cade a metà, collegamento che singhiozza)
+                log.info("Spezzone %s del nodo non copiato: %s", s.name, exc)
+                break  # si molla il giro: su un collegamento che fatica insistere peggiora le cose
+            fino = max(fino, s.end)
+            self._specchio_fino[cam_id] = fino
+            presi += 1
+        return presi
+
+    def un_giro_di_specchio(self) -> int:
+        quanti = 0
+        for cid, nome in self._camere_da_specchiare():
+            if self._stop.is_set():
+                break
+            try:
+                quanti += self.specchia_una(cid, nome)
+            except Exception:
+                log.exception("Errore copiando gli spezzoni di %s", cid)
+        return quanti
+
+    def _specchio(self) -> None:
+        while not self._stop.is_set():
+            try:
+                presi = self.un_giro_di_specchio()
+                if presi:
+                    log.info("Specchio: %d spezzoni copiati dai nodi", presi)
+            except Exception:
+                log.exception("Errore nella copia degli spezzoni dai nodi")
+            self._stop.wait(SPECCHIO_OGNI)
 
     def _prune_node_cache(self) -> None:
         base = self.root / ".node-cache"

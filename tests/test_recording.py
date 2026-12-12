@@ -94,6 +94,12 @@ class FakeRecorder:
     def status(self):
         return {"id": self.cam_id, "state": self.state}
 
+    def stalled(self, now=None):
+        """Lo chiede `_watchdog` nel ciclo del gestore: un finto imita il contratto intero, non la
+        metà che serve alla prova di adesso (12/12: senza, la prova dello specchio riempiva il
+        registro di AttributeError e il rumore nasconde i difetti veri)."""
+        return False
+
 
 def make_manager(tmp, clock, **cfg):
     sources = {}
@@ -1252,3 +1258,241 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
         r._copy_once()
         self.assertFalse(r._kick.is_set(),
                          "si crede davanti a una camera che cambia indirizzo e si riavvia a vuoto")
+
+
+class NodoFinto:
+    """Un nodo che tiene spezzoni in memoria e li «scarica» scrivendo byte finti."""
+
+    def __init__(self, spezzoni: list[tuple[float, float, int]], nome: str = "Porta"):
+        # (inizio, fine, byte)
+        self.spezzoni = spezzoni
+        self.node = N(name=nome)
+        self.chiesti: list[tuple[float, float]] = []
+        self.scaricati: list[str] = []
+        self.esplode = False
+        self.prima_del_download = None   # per provare che un download lento non blocca il battito
+
+    def recordings(self, t0=None, t1=None):
+        if self.esplode:
+            raise RuntimeError("nodo spento")
+        self.chiesti.append((t0, t1))
+        return {"spezzoni": [{"nome": name_at(a), "inizio": a, "fine": b, "byte": n}
+                             for a, b, n in self.spezzoni
+                             if (t0 is None or b >= t0) and (t1 is None or a <= t1)]}
+
+    def download_recording(self, name, dest, stop=None):
+        if self.prima_del_download is not None:
+            self.prima_del_download(stop)
+        byte = next((n for a, b, n in self.spezzoni if name_at(a) == name), 0)
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        Path(dest).write_bytes(b"x" * byte)
+        self.scaricati.append(name)
+        return byte
+
+
+class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
+    """**Una copia di file non è un flusso in diretta, ed è tutta la differenza.**
+
+    Il 12/12/2026 la registrazione del Mac dalla camera di un nodo si rompeva ogni due minuti: a
+    −75 dBm il Mac non stava al passo, MediaMTX scollegava il lettore lento, ffmpeg usciva con codice
+    0 e Mirto ripartiva — ventisei volte in novanta minuti. La cura tentata quella mattina, un secondo
+    flusso piccolo dal sensore, ha mandato in ginocchio il codificatore hardware del Raspberry (600
+    errori al minuto) e tolto la camera a tutti, Mirto e nodo compresi.
+
+    Marco, quella sera: *«però esiste la sincronizzazione in parallelo che manda gli spezzoni, no?»*.
+    Esiste dal 17/10 e nessuno la faceva girare da sé. Ed è migliore, perché il flusso piccolo
+    cercava di rendere il video **più piccolo** quando il problema era farlo **in tempo reale**: una
+    copia di file rallenta e riprende invece di spezzarsi, recupera un buco invece di perderlo, e non
+    chiede niente al codificatore. *Un collegamento non deve essere veloce: deve essere veloce in
+    media.*
+    """
+
+    T = 1_800_000_000.0
+
+    def banco(self, tmp, ora, spezzoni, **cfg):
+        mgr, sources = make_manager(tmp, lambda: ora[0], **{"mode": "continuous", **cfg})
+        sources["cam"] = N(info=N(name="Porta"))
+        nodo = NodoFinto(spezzoni)
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        return mgr, nodo
+
+    def test_uno_spezzone_copiato_e_uno_spezzone_normale(self):
+        """Il punto di tutto: non serve nessun concetto nuovo.
+
+        Il nodo nomina i suoi spezzoni `%Y%m%d-%H%M%S` e `store.NAME_RE` è esattamente quel nome;
+        `segments_in` li scopre **dai nomi dei file in una cartella**. Scritto nella cartella della
+        camera, uno spezzone del nodo *è* una registrazione come le altre: la vede Rivedi, la conta
+        lo spazio, la pota la conservazione, la taglia `export`.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096)])
+            self.assertEqual(mgr.un_giro_di_specchio(), 2)
+            segs = mgr.store.segments("cam")
+            self.assertEqual([s.start for s in segs], [self.T, self.T + 60],
+                             "la copia non è finita fra le registrazioni: è una cache travestita")
+            self.assertGreaterEqual(mgr.store.usage()["used"], 8192, "non viene contata nello spazio")
+            self.assertEqual(len(nodo.scaricati), 2)
+
+    def test_non_riscarica_quello_che_la_conservazione_ha_potato(self):
+        """Il difetto che fa girare la rete per sempre, e che guardando un solo giro sembra normale.
+
+        `cleanup()` pota per conservazione e per spazio; se lo specchio non tenesse un segno di dove
+        è arrivato, al giro dopo ritroverebbe quegli spezzoni sul nodo e li riscaricherebbe, e i due
+        si combatterebbero in eterno su un collegamento stretto.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+            for s in mgr.store.segments("cam"):   # come farebbe la conservazione
+                mgr.store.delete(s)
+            self.assertEqual(mgr.store.segments("cam"), [])
+            self.assertEqual(mgr.un_giro_di_specchio(), 0,
+                             "riscarica quello che la conservazione ha appena cancellato")
+            self.assertEqual(len(nodo.scaricati), 1)
+            # **E il segno serve anche prima di scaricare: la domanda al nodo parte da lì.** Senza,
+            # ogni minuto Mirto si farebbe elencare tre ore di spezzoni per scartarli uno per uno —
+            # traffico inutile proprio sul collegamento che stiamo cercando di non riempire. Lo
+            # scoperto falsificando: il filtro dentro il ciclo da solo lasciava passare questa.
+            da_secondo_giro, _a = nodo.chiesti[-1]
+            self.assertGreaterEqual(da_secondo_giro, self.T + 60,
+                                    "richiede al nodo anche gli spezzoni che ha già avuto")
+
+    def test_lo_spezzone_che_il_nodo_sta_ancora_scrivendo_si_lascia_stare(self):
+        """Un file troncato nell'archivio resterebbe troncato per sempre: nessuno lo riscarica."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 90]            # l'ultimo spezzone è finito 30 s fa: il nodo lo sta chiudendo
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "copia uno spezzone ancora aperto")
+            self.assertEqual(mgr.store.segments("cam"), [])
+            ora[0] = self.T + 200          # adesso è chiuso da un pezzo
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+
+    def test_un_nodo_spento_non_sporca_niente_e_si_riprova(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            nodo.esplode = True
+            # **Un nodo spento e una condizione normale, non un errore.** Falsificando si scopre che
+            # togliere il controllo su «il nodo non risponde» lascia tutto verde — l'isolamento fra
+            # camere c'e gia, per via del `try` per camera. Il valore di quella riga e questo: non
+            # scrivere un traceback nel registro **ogni minuto** per un nodo staccato. E la lezione
+            # dei 171 MB del 12/12: un registro pieno di rumore nasconde i guasti veri.
+            with self.assertNoLogs("mirto.recording.manager", level="ERROR"):
+                self.assertEqual(mgr.un_giro_di_specchio(), 0)
+            self.assertEqual(list(mgr.store.cam_dir("cam").glob("*.mp4")), [],
+                             "un nodo che non risponde lascia file nell'archivio")
+            nodo.esplode = False
+            self.assertEqual(mgr.un_giro_di_specchio(), 1, "non riprova quando il nodo torna")
+
+    def test_un_nodo_spento_non_ferma_lo_specchio_degli_altri(self):
+        """Un nodo spento e una **condizione normale**, non un errore.
+
+        Scoperto falsificando: togliendo il controllo su «il nodo non risponde», `sorted(None)`
+        solleva, l'eccezione viene catturata un livello piu su e la prova vedeva comunque zero — cioe
+        il codice sembrava difeso e non lo era. Il valore vero di quella riga e questo: con due nodi,
+        uno spento non deve portarsi dietro l'altro. In una casa con tre nodi, un nodo staccato
+        altrimenti spegnerebbe la seconda copia di tutti.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, _sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+            _sources["morto"] = N(info=N(name="Garage"))
+            _sources["vivo"] = N(info=N(name="Porta"))
+            morto = NodoFinto([(self.T, self.T + 60, 4096)], nome="Garage")
+            morto.esplode = True
+            vivo = NodoFinto([(self.T, self.T + 60, 4096)], nome="Porta")
+            mgr.node_client_for = lambda cid: {"morto": morto, "vivo": vivo}.get(cid)
+            self.assertEqual(mgr.un_giro_di_specchio(), 1,
+                             "il nodo spento si e portato dietro quello sano")
+            self.assertEqual(vivo.scaricati, [name_at(self.T)])
+            self.assertEqual(mgr.store.segments("morto"), [])
+
+    def test_solo_le_camere_dei_nodi_e_solo_se_registra_tutto(self):
+        """In «solo le clip degli eventi» l'utente ha chiesto di non tenere un archivio continuo qui.
+
+        Riempirglielo sarebbe una sorpresa, non una funzione: lì il nodo registra comunque e Rivedi
+        scarica a richiesta, come prima.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)], mode="events")
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "copia anche in modalità eventi")
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            mgr.node_client_for = lambda cid: None     # camera locale, non di un nodo
+            self.assertEqual(mgr.un_giro_di_specchio(), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)], mode="off")
+            self.assertEqual(mgr.un_giro_di_specchio(), 0)
+
+    def test_a_registrazione_spenta_non_si_copia_niente(self):
+        """Un interruttore che non spegne non e un interruttore.
+
+        Senza questo, spegnere la registrazione fermerebbe i registratori e lascerebbe lo specchio a
+        riempire il disco: il contrario di quello che l'utente ha chiesto premendolo.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            mgr.config.d["recording.enabled"] = False
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "copia a registrazione spenta")
+            mgr.config.d["recording.enabled"] = True
+            mgr.paused_disk = True
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "copia con la registrazione sospesa per spazio")
+            mgr.paused_disk = False
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+
+    def test_col_disco_quasi_pieno_lo_specchio_si_ferma(self):
+        """Altrimenti la copia nuova fa cancellare a `cleanup()` le registrazioni che c'erano già."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            mgr.last_usage = {"used": 1, "free": M.SPECCHIO_MIN_LIBERO - 1, "total": 10}
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "riempie il disco invece di fermarsi")
+            mgr.last_usage = {"used": 1, "free": M.SPECCHIO_MIN_LIBERO + 1, "total": 10}
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+
+    def test_non_si_chiede_piu_indietro_dell_anello_del_nodo(self):
+        """Tre ore: oltre, la microSD del nodo non ce li ha più e chiedere è solo traffico."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10 * 3600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            mgr.un_giro_di_specchio()
+            da, a = nodo.chiesti[0]
+            self.assertAlmostEqual(da, ora[0] - M.SPECCHIO_FINESTRA, delta=1)
+            self.assertEqual(len(nodo.scaricati), 0, "ha scaricato uno spezzone di dieci ore fa")
+
+    def test_uno_scaricamento_lento_non_tace_gli_avvisi_di_salute(self):
+        """**Il filo separato, e il motivo per cui non è un dettaglio di stile.**
+
+        Nel ciclo del gestore vivono `sync`, `_check_alerts` e `_watchdog`, cioè gli avvisi di salute
+        sistemati il 12/12 — quelli che per otto ore Mirto si era tenuti per sé. Uno scaricamento su
+        un collegamento stretto può durare minuti: se lo specchio girasse lì, Mirto **tacerebbe i
+        guasti mentre copia**, cioè un rimedio che diventa il guasto.
+
+        Qui lo scaricamento si blocca e si pretende che il battito continui: `cleanup()` gira ogni
+        minuto e aggiorna `last_cleanup`, quindi è la prova che il ciclo non è appeso.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            appeso, partito = threading.Event(), threading.Event()
+            nodo.prima_del_download = lambda stop: (partito.set(), appeso.wait(10))
+            self.enterContext(mock.patch.object(M, "CameraRecorder", FakeRecorder))
+            mgr.start()
+            try:
+                self.assertTrue(partito.wait(5), "lo specchio non è mai partito")
+                fine = time.monotonic() + 5
+                while mgr.last_cleanup == 0.0 and time.monotonic() < fine:
+                    time.sleep(0.05)
+                self.assertNotEqual(mgr.last_cleanup, 0.0,
+                                    "il battito è appeso dietro uno scaricamento: con un collegamento "
+                                    "lento Mirto tacerebbe i propri guasti mentre copia")
+            finally:
+                appeso.set()
+                mgr.stop(timeout=2)
