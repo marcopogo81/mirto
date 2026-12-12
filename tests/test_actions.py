@@ -994,11 +994,22 @@ class DiagnosiNodoTest(unittest.TestCase):
 
     def test_la_radio_in_dettaglio_sta_in_una_riga_a_parte(self):
         """Antenna e rumore: il paio che il 12/12 abbiamo cercato per sei ore nel registro del nodo."""
-        from mirto.actions.diagnosi import dettagli_radio, righe_stato
+        from mirto.actions.diagnosi import dettagli_radio, rete_in_parole, righe_stato
 
         self.assertEqual(
             dettagli_radio({"freq": 5560, "bssid": "08:16:05:ea:67:dc", "rumore": -92, "snr": 18}),
             "5560 MHz · antenna 08:16:05:ea:67:dc · rumore -92 dBm · SNR 18 dB")
+        # **I dBm stanno qui, non nella riga In rete**, e hanno un nome tutto loro. Il 12/12 alle
+        # 21:09, sul nodo vero, la riga diceva «2,4 GHz · **-73 %** (debole: spostalo)»: avevo
+        # chiamato `segnale` sia la percentuale di /proc/net/wireless sia i dBm della guardia, e
+        # l'uno sovrascriveva l'altro. Due misure diverse con un nome solo.
+        self.assertEqual(
+            dettagli_radio({"freq": 2437, "bssid": "08:16:05:ea:67:dc", "segnale_dbm": -73}),
+            "2437 MHz · antenna 08:16:05:ea:67:dc · segnale -73 dBm")
+        self.assertEqual(rete_in_parole({"tipo": "wifi", "rete": "V", "banda": "2,4 GHz",
+                                         "segnale": 69, "segnale_dbm": -73, "ritardo": 312}),
+                         "Wi-Fi «V» · 2,4 GHz · segnale 69 % · router a 312 ms",
+                         "i dBm sono finiti nella riga In rete al posto della percentuale")
         # Sul Raspberry la radio Broadcom non riporta il rumore: quella meta resta vuota, e vuota e
         # la verita — uno zero vorrebbe dire «canale distrutto».
         self.assertEqual(dettagli_radio({"freq": 2437, "bssid": "aa:bb"}),

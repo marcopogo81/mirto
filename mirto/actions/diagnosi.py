@@ -201,6 +201,8 @@ def dettagli_radio(rete) -> str:
         pezzi.append(_('{mhz} MHz', mhz=int(_n(rete["freq"]))))
     if rete.get("bssid"):
         pezzi.append(_('antenna {bssid}', bssid=str(rete["bssid"])))
+    if rete.get("segnale_dbm") is not None:
+        pezzi.append(_('segnale {dbm} dBm', dbm=int(_n(rete["segnale_dbm"]))))
     if rete.get("rumore") is not None:
         pezzi.append(_('rumore {dbm} dBm', dbm=int(_n(rete["rumore"]))))
     if rete.get("snr") is not None:

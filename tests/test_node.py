@@ -2295,6 +2295,31 @@ class ReteDelNodoTest(unittest.TestCase):
         self.assertNotIn("bssid", letto)
         self.assertEqual(letto["banda"], "2,4 GHz", "la banda c'era e si e persa")
 
+    def test_i_dBm_non_sovrascrivono_la_percentuale_del_segnale(self):
+        """**Il difetto visto sul nodo vero alle 21:09 del 12/12**, venti minuti dopo averlo spedito:
+
+            Wi-Fi «Vodafone-C03942205» · 2,4 GHz · **-73 %**  (debole: spostalo)
+
+        La percentuale viene da `/proc/net/wireless` (0-100), i dBm dalla guardia. Avevo chiamato
+        `segnale` entrambi, e l'aggiornamento del dizionario sovrascriveva la prima coi secondi:
+        «-73 %» non vuol dire niente, e perfino l'avviso «debole» scattava per il motivo sbagliato,
+        perché -73 è minore di 40. Due misure diverse con un nome solo: peggio di due posti che
+        dicono la stessa cosa.
+        """
+        from mirto_node.rete import radio_dal_battito, stato_rete
+
+        letto = radio_dal_battito(self.radio("freq=2437\nsegnale=-73\n"))
+        self.assertEqual(letto["segnale_dbm"], -73)
+        self.assertNotIn("segnale", letto, "i dBm viaggiano sotto il nome della percentuale")
+
+        radice = self.finto_sys({"wlan0": ("up", True)})
+        proc = radice / "wireless"
+        proc.write_text(self.PROC)                       # link 48 su 70 -> 69 %
+        st = stato_rete(radice=radice, wireless=proc, nome_rete=lambda _s: "CasaMia",
+                        radio=self.radio("freq=2437\nsegnale=-73\n"))
+        self.assertEqual(st["segnale"], 69, "la percentuale è stata sovrascritta dai dBm")
+        self.assertEqual(st["segnale_dbm"], -73)
+
     def test_un_file_vecchio_non_racconta_una_radio_che_non_c_e_piu(self):
         from mirto_node.rete import radio_dal_battito
 

@@ -221,7 +221,15 @@ def radio_dal_battito(percorso: Path | None = None, adesso: float | None = None)
         chiave, valore = chiave.strip(), valore.strip()
         if not chiave or valore in ("", "-"):
             continue
-        if chiave in ("freq", "rumore", "snr", "segnale"):
+        # **`segnale` no: lo stesso nome per due unità diverse.** Il 12/12 alle 21:09, sul nodo di
+        # Marco, la riga diceva «Wi-Fi «Vodafone» · 2,4 GHz · **-73 %** (debole: spostalo)»: la
+        # percentuale di `/proc/net/wireless` (0-100) sovrascritta dai dBm della guardia. Perfino
+        # l'avviso «debole» era scattato per il motivo sbagliato, perché -73 è minore di 40. Due
+        # posti che dicono la stessa cosa non vanno mai d'accordo: qui erano due **misure** diverse
+        # con un nome solo, che è peggio. I dBm viaggiano col loro nome.
+        if chiave == "segnale":
+            chiave = "segnale_dbm"
+        if chiave in ("freq", "rumore", "snr", "segnale_dbm"):
             try:
                 fuori[chiave] = int(float(valore))
             except ValueError:
