@@ -378,14 +378,22 @@ class CameraRecorder:
             # esplicita batte un'ottimizzazione automatica: se qualcuno ha chiesto l'audio e noi
             # glielo togliessimo per risparmiare banda, avrebbe ragione a non fidarsi piu'.
             url = con_audio
-        elif piccolo:
-            # Il flusso che ci sta dentro al collegamento. Il nodo continua a registrare la piena
-            # qualita' sul suo disco: qui si registra la copia che viaggia, non quella che conta.
-            url = piccolo
-            indirizzo = piccolo
             # «?» perché l'audio può non esserci in questo istante (il muxer sul nodo è appena
             # ripartito): senza, ffmpeg morirebbe e si perderebbe anche il video.
             audio = ["-map", "0:a:0?", "-c:a", "copy"]
+        elif piccolo:
+            # Il flusso che ci sta dentro al collegamento. Il nodo continua a registrare la piena
+            # qualita' sul suo disco: qui si registra la copia che viaggia, non quella che conta.
+            #
+            # **`indirizzo` non si tocca.** Il 12/12/2026 ci ho scritto `indirizzo = piccolo` e ho
+            # rotto due cose con una riga: `indirizzo` serve al confronto qui sotto, che chiede «la
+            # camera ha cambiato indirizzo?» guardando `source.info.url` — e quello resta il flusso
+            # grande. Scrivendoci il piccolo, il confronto era **sempre** diverso: il registratore si
+            # credeva davanti a una camera che cambiava indirizzo ogni volta e si riavviava di
+            # continuo. Nel registro di Marco: «avviata» e «ferma» ogni quaranta secondi, e zero file
+            # scritti in quaranta minuti.
+            url = piccolo
+            audio = ["-an"]
         else:
             audio = ["-an"]
         tag = ["-tag:v", "hvc1"] if self._probe_codec(url) == "hevc" else []  # H.265 apribile su Mac e iPhone

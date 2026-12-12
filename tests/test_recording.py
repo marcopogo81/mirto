@@ -1150,3 +1150,105 @@ class ChiRiprovaSuUnCollegamentoCheNonCeLaFaPeggioraLeCoseTest(unittest.TestCase
             ripartenze += 1
         self.assertLess(ripartenze, 60,
                         f"{ripartenze} ripartenze in otto ore: con il difetto erano circa 140")
+
+
+class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
+    """La prova che mancava, e che il 12/12/2026 mi avrebbe fermato prima di Marco.
+
+    Quel giorno ho aggiunto il ramo del flusso piccolo dentro `_copy_once` e ho rotto **due** cose con
+    un inserimento solo, perché il pezzo nuovo si è mangiato una riga di quello che c'era:
+
+    * `indirizzo = piccolo` — ma `indirizzo` serve al confronto «la camera ha cambiato indirizzo?»,
+      che guarda `source.info.url`, cioè il flusso **grande**. Scrivendoci il piccolo, il confronto era
+      sempre diverso: il registratore si credeva davanti a una camera che cambiava indirizzo ogni volta
+      e si riavviava di continuo. Nel registro di Marco «avviata» e «ferma» ogni quaranta secondi, e
+      **zero file scritti in quaranta minuti**;
+    * e il ramo dell'audio ha perso il suo `-map 0:a:0?`, che era finito sotto il ramo nuovo.
+
+    Le prove che avevo scritto guardavano `_url_piccolo()` e l'**ordine** delle righe nel sorgente:
+    tutte verdi, e il programma non registrava niente. Nessuna costruiva il comando che si manda
+    davvero a ffmpeg, e il difetto era proprio lì. Questa lo costruisce.
+    """
+
+    def _rec(self, *, piccolo: str = "", audio: str = ""):
+        import types
+
+        from mirto.recording.recorder import CameraRecorder
+
+        r = CameraRecorder.__new__(CameraRecorder)
+        r.cam_id, r.name = "net:porta", "Porta"
+        r.folder = Path(tempfile.mkdtemp())
+        r.segment_seconds = 60
+        r.ffmpeg = types.SimpleNamespace(path="/finto/ffmpeg")
+        r.basso_resolver = (lambda _c: piccolo) if piccolo else None
+        r.audio_resolver = (lambda _c: audio) if audio else None
+        grande = "rtsp://n.local:8554/cam"
+        r.source = types.SimpleNamespace(info=types.SimpleNamespace(url=grande),
+                                         stream_url=lambda: grande)
+        r._stop, r._kick = threading.Event(), threading.Event()
+        r._codec = {}
+        r.visto = []
+        r._probe_codec = lambda _u: "h264"
+        r._newest_size = lambda: ("", 0)
+        r._last_error = lambda t: t
+
+        def finto_spawn(cmd):
+            r.visto = list(cmd)
+            return types.SimpleNamespace(poll=lambda: 0, returncode=0)
+
+        r._spawn = finto_spawn
+        return r
+
+    def _indirizzo(self, cmd: list[str]) -> str:
+        return cmd[cmd.index("-i") + 1]
+
+    def test_senza_flusso_piccolo_registra_il_grande_e_senza_audio(self):
+        r = self._rec()
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam")
+        self.assertIn("-an", r.visto)
+
+    def test_col_flusso_piccolo_registra_quello(self):
+        r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-basso")
+
+    def test_col_flusso_piccolo_non_chiede_un_audio_che_non_c_e(self):
+        """`cam-basso` è un video solo: chiedergli una traccia audio è chiedere niente a nessuno."""
+        r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
+        r._copy_once()
+        self.assertIn("-an", r.visto)
+        self.assertNotIn("0:a:0?", r.visto)
+
+    def test_con_l_audio_chiesto_lo_mappa_davvero(self):
+        """Il ramo che si era perso la sua riga: `url` cambiava e `-map 0:a:0?` restava indietro."""
+        r = self._rec(audio="rtsp://n.local:8554/cam-audio")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-audio")
+        self.assertIn("0:a:0?", r.visto, "chiede il flusso con l'audio e poi non mappa l'audio")
+        self.assertNotIn("-an", r.visto)
+
+    def test_il_flusso_piccolo_non_fa_credere_che_la_camera_abbia_cambiato_indirizzo(self):
+        """Il difetto vero, e si vede solo facendo girare il giro due volte.
+
+        Il registratore chiede `_kick` quando `source.info.url` non combacia con l'indirizzo con cui
+        ha aperto ffmpeg. Se quell'indirizzo diventa quello del flusso piccolo, non combacia **mai**, e
+        il registratore riparte per sempre senza scrivere niente.
+        """
+        r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
+        # ffmpeg resta vivo: così il giro arriva al confronto dell'indirizzo invece di uscire subito.
+        import types
+        vivo = types.SimpleNamespace(poll=lambda: None, returncode=None)
+        r._spawn = lambda cmd: (setattr(r, "visto", list(cmd)), vivo)[1]
+        chiamate = {"n": 0}
+
+        def ferma_il_giro():
+            chiamate["n"] += 1
+            if chiamate["n"] > 2:
+                r._stop.set()
+            return ("", 0)
+
+        r._newest_size = ferma_il_giro
+        r._copy_once()
+        self.assertFalse(r._kick.is_set(),
+                         "si crede davanti a una camera che cambia indirizzo e si riavvia a vuoto")

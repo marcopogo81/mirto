@@ -66,6 +66,19 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **One line of that broke two things, and every test was green.** The small-stream branch landed
+  inside `_copy_once` carrying `indirizzo = piccolo`, and `indirizzo` is not what says *what to record*:
+  it is what the loop below compares against `source.info.url` to ask «has the camera changed address?»
+  — and that stays the big stream. With the small one written into it the comparison never matched, so
+  the recorder believed it was facing a camera that changed address every single time, restarted, and
+  started over. In Marco's log: «started» and «stopped» every forty seconds, and **zero files written in
+  forty minutes** — while all that reopening of RTSP sessions on a thin link is most likely why the live
+  view went dark too. The same insertion also swallowed the audio branch's own `-map 0:a:0?`, so asking
+  for the audio stream no longer mapped any audio.
+  The tests written for that change were all green: they checked `_url_piccolo()` and the *order of the
+  lines in the source*. **None of them built the command that is actually handed to ffmpeg**, and that
+  is exactly where the defect was. There is now one that runs `_copy_once` for real and captures the
+  command, for all three cases; both shipped defects turn it red.
 - **And the Mac now records that small stream instead of the big one** (node API 1.15). The node
   *declares* the small path next to the camera; Mirto copies it and never composes it, because a path
   built on this side would be a second place saying the same thing, and the day the node renamed it the
