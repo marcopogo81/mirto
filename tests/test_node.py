@@ -1014,10 +1014,18 @@ class NodeRecordingTest(unittest.TestCase):
             out = self.d / "scaricato.mp4"
             self.assertEqual(client.download_recording(a.name, out), 5000)
             self.assertEqual(out.read_bytes(), a.read_bytes())
-            with self.assertRaises(NodeError):
+            with self.assertRaises(NodeError) as nome_storto:
                 client.download_recording("../../x.mp4", self.d / "y.mp4")
-            with self.assertRaises(NodeError):
+            # Rifiuto locale, nessuna richiesta partita: non c'è nessun numero HTTP da riportare, e
+            # inventarne uno sarebbe peggio di non averlo.
+            self.assertNotIn("stato_http", nome_storto.exception.dati)
+            with self.assertRaises(NodeError) as svanito:
                 client.download_recording("20000101-000000.mp4", self.d / "y.mp4")  # non esiste: 404
+            # **Il numero viaggia come numero.** Chi copia gli spezzoni deve distinguere «questo
+            # minuto l'anello del nodo l'ha cancellato» da «il collegamento è caduto»: il 12/12 li
+            # trattava uguale e un 404 fermava la copia di 170 spezzoni su 172. Leggerlo dalla frase
+            # vorrebbe dire indovinare come è composta la frase.
+            self.assertEqual(svanito.exception.dati.get("stato_http"), 404)
             self.assertFalse((self.d / "y.mp4").exists())
             self.assertIn("registrazione", client.status())
         finally:

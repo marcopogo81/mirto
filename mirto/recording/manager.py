@@ -86,6 +86,21 @@ SPECCHIO_CHIUSO_DA = 90.0
 # Sotto questo spazio libero lo specchio si ferma: altrimenti riempie il disco e `cleanup()` cancella
 # le registrazioni locali per fargli posto, cioè la copia nuova mangia quella che c'era.
 SPECCHIO_MIN_LIBERO = 3_000_000_000
+# Quanto può durare un giro. Su un collegamento lento la copia di tutta la finestra sono ore: l'elenco
+# chiesto al nodo invecchierebbe in mano (e si chiederebbero file cancellati nel frattempo) e le altre
+# camere starebbero in fila. Scaduto il tempo si torna con un elenco fresco.
+SPECCHIO_GIRO_MAX = 600.0
+
+
+def spezzone_svanito(exc: Exception) -> bool:
+    """Il nodo ha risposto «questo file non ce l'ho» (404/410)?
+
+    **Non è un collegamento che annaspa, ed è tutta la differenza.** Un timeout dice «insistere
+    peggiora le cose», un 404 dice «quel minuto l'anello del nodo l'ha cancellato, gli altri ci sono».
+    Finché i due arrivavano qui come una eccezione e basta, un solo file svanito fermava la copia di
+    tutti gli altri: il 12/12/2026 il nodo aveva 172 spezzoni e il Mac ne ha copiati 2.
+    """
+    return int((getattr(exc, "dati", None) or {}).get("stato_http") or 0) in (404, 410)
 
 
 @dataclass
@@ -186,9 +201,11 @@ class RecordingManager:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
-        # Fin dove lo specchio è arrivato, per camera: il segno che gli impedisce di tornare indietro
-        # a riprendere quello che la conservazione ha appena potato (vedi `specchia_una`).
-        self._specchio_fino: dict[str, float] = {}
+        # Gli spezzoni che lo specchio ha già sistemato, per camera: nome → fine. Non è una cache
+        # della rete, è la memoria che gli impedisce di riprendere in eterno quello che la
+        # conservazione ha appena potato, e di richiedere un minuto che sul nodo non c'è più
+        # (vedi `specchia_una`). Si pota da sé alla finestra.
+        self._specchio_fatti: dict[str, dict[str, float]] = {}
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -782,23 +799,54 @@ class RecordingManager:
         return libero <= 0 or libero >= SPECCHIO_MIN_LIBERO  # 0 = non misurabile: non si decide sul nulla
 
     def specchia_una(self, cam_id: str, nome: str = "") -> int:
-        """Copia gli spezzoni nuovi di una camera di nodo. Restituisce quanti ne ha portati a casa."""
+        """Copia gli spezzoni del nodo che qui mancano. Restituisce quanti ne ha portati a casa.
+
+        **Dal più recente al più vecchio**, e questo è il punto. La prima stesura partiva dal bordo
+        vecchio della finestra e camminava in avanti, che sembra ordinato e invece è il verso
+        sbagliato per due motivi che si sono visti sull'impianto di Marco la sera del 12/12/2026:
+
+        * i minuti che valgono sono **quelli di adesso**. Il Raspberry lo rubano ora, non tre ore fa,
+          e chi riguarda parte dall'ultima mezz'ora. Copiare prima il vecchio significa tenere sul
+          Mac proprio la parte che non serve;
+        * il bordo vecchio della finestra è **esattamente quello che il nodo sta cancellando**. Sulla
+          microSD l'anello tiene 2 GB, cioè 3 ore e mezza, e MediaMTX cancella da sé i file più
+          vecchi. Chiedendo quelli per primi si chiedono i soli che possono svanire a metà giro.
+
+        Quella sera il registro diceva, per cinque giri di fila, «1 spezzoni copiati» e un 404 — il
+        nodo ne aveva **172** e il Mac ne ha presi 2. Un errore fermava il giro intero, e l'errore era
+        sempre lo stesso file appena cancellato.
+        """
         ora = self.clock()
-        fino = self._specchio_fino.get(cam_id, 0.0)
-        # **Non si torna indietro.** Senza questo segno lo specchio riscarica quello che `cleanup()`
-        # ha appena potato per conservazione o per spazio, e i due si combattono in eterno — un giro
-        # di rete che non finisce mai e che guardando un solo minuto sembra normale.
-        da = max(fino, ora - SPECCHIO_FINESTRA)
+        # **Quello che è già stato preso si ricorda per nome.** Prima c'era un segno solo («ho tutto
+        # fino a qui»), che funziona se si cammina in avanti e non funziona più andando a rovescio.
+        # Il nome è esatto e non ha versi: serve a non riscaricare in eterno quello che `cleanup()`
+        # ha appena potato, e a non richiedere mai più uno spezzone che sul nodo non c'è più.
+        fatti = self._specchio_fatti.setdefault(cam_id, {})
+        da = ora - SPECCHIO_FINESTRA
+        for n, fine in list(fatti.items()):
+            if fine < da:
+                del fatti[n]          # fuori dalla finestra: non lo chiederemo più comunque
         cartella = self.store.cam_dir(cam_id, nome or None)
         remoti = self.node_segments(cam_id, da, ora, cartella=cartella)
         if remoti is None:
-            return 0  # nodo spento o irraggiungibile: si riprova al giro dopo, senza perdere il segno
+            return 0  # nodo spento o irraggiungibile: si riprova al giro dopo, senza perdere niente
         presi = 0
-        for s in sorted(remoti, key=lambda x: x.start):
+        for s in sorted(remoti, key=lambda x: x.start, reverse=True):
             if self._stop.is_set():
                 break
-            if s.end <= fino or s.end > ora - SPECCHIO_CHIUSO_DA:
+            # **Un giro non dura più di così.** Su un collegamento lento 172 file sono ore: l'elenco
+            # invecchierebbe in mano, e si finirebbe a chiedere file cancellati nel frattempo mentre
+            # le altre camere aspettano il loro turno. Si torna con un elenco fresco.
+            if self.clock() - ora >= SPECCHIO_GIRO_MAX:
+                break
+            if s.name in fatti or s.end > ora - SPECCHIO_CHIUSO_DA:
                 continue  # già nostro, oppure il nodo lo sta ancora scrivendo
+            try:
+                if s.path.exists() and s.path.stat().st_size == s.size:
+                    fatti[s.name] = s.end   # c'era già sul disco: niente rete, e non lo si riguarda
+                    continue
+            except OSError:
+                pass
             if not self._c_e_spazio():
                 log.info("Specchio di %s in pausa: spazio quasi finito", cam_id)
                 break
@@ -806,10 +854,16 @@ class RecordingManager:
                 cartella.mkdir(parents=True, exist_ok=True)
                 self.fetch(cam_id, s, stop=self._stop)
             except Exception as exc:  # noqa: BLE001  (nodo che cade a metà, collegamento che singhiozza)
+                if spezzone_svanito(exc):
+                    # Il nodo dice «questo file non ce l'ho»: non è un collegamento che annaspa, è un
+                    # minuto che l'anello ha cancellato. Non tornerà: si segna come fatto e si va
+                    # avanti con gli altri 171.
+                    fatti[s.name] = s.end
+                    log.info("Spezzone %s non è più sul nodo: lo salto", s.name)
+                    continue
                 log.info("Spezzone %s del nodo non copiato: %s", s.name, exc)
                 break  # si molla il giro: su un collegamento che fatica insistere peggiora le cose
-            fino = max(fino, s.end)
-            self._specchio_fino[cam_id] = fino
+            fatti[s.name] = s.end
             presi += 1
         return presi
 

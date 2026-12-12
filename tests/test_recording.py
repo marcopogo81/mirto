@@ -17,6 +17,7 @@ from unittest import mock
 
 import numpy as np
 
+from mirto.actions.nodes import NodeError
 from mirto.recording import manager as M
 from mirto.recording import recorder as R
 from mirto.recording.ffmpeg import FFmpegInfo, candidate_encoders, detect
@@ -1271,6 +1272,10 @@ class NodoFinto:
         self.scaricati: list[str] = []
         self.esplode = False
         self.prima_del_download = None   # per provare che un download lento non blocca il battito
+        # Nomi che il nodo elenca e poi non ha più: l'anello di MediaMTX li cancella da sé, e fra
+        # l'elenco e lo scaricamento può passare un minuto. Rispondono 404, come il nodo vero.
+        self.svaniti: set[str] = set()
+        self.guasti: set[str] = set()     # nomi su cui il collegamento cade: un guasto, non un 404
 
     def recordings(self, t0=None, t1=None):
         if self.esplode:
@@ -1283,6 +1288,10 @@ class NodoFinto:
     def download_recording(self, name, dest, stop=None):
         if self.prima_del_download is not None:
             self.prima_del_download(stop)
+        if name in self.svaniti:
+            raise NodeError(f"Nodo {self.node.name}: 404 spezzone sconosciuto", {"stato_http": 404})
+        if name in self.guasti:
+            raise NodeError(f"Nodo {self.node.name}: collegamento interrotto")
         byte = next((n for a, b, n in self.spezzoni if name_at(a) == name), 0)
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_bytes(b"x" * byte)
@@ -1352,13 +1361,114 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
             self.assertEqual(mgr.un_giro_di_specchio(), 0,
                              "riscarica quello che la conservazione ha appena cancellato")
             self.assertEqual(len(nodo.scaricati), 1)
-            # **E il segno serve anche prima di scaricare: la domanda al nodo parte da lì.** Senza,
-            # ogni minuto Mirto si farebbe elencare tre ore di spezzoni per scartarli uno per uno —
-            # traffico inutile proprio sul collegamento che stiamo cercando di non riempire. Lo
-            # scoperto falsificando: il filtro dentro il ciclo da solo lasciava passare questa.
-            da_secondo_giro, _a = nodo.chiesti[-1]
-            self.assertGreaterEqual(da_secondo_giro, self.T + 60,
-                                    "richiede al nodo anche gli spezzoni che ha già avuto")
+            # **La domanda al nodo copre sempre la finestra intera, e adesso va bene così.** Fino al
+            # 12/12 sera partiva dal segno «ho tutto fino a qui», per non farsi elencare tre ore ogni
+            # minuto. Ma quel segno funziona solo camminando in avanti, e andare a rovescio è il
+            # punto (vedi `specchia_una`): i minuti di adesso valgono più di quelli di tre ore fa, e
+            # il bordo vecchio è proprio quello che il nodo sta cancellando. Il prezzo del cambio è
+            # un *elenco* — qualche chilobyte di JSON al minuto — contro i dodici megabyte di uno
+            # spezzone: a proteggere il collegamento ci pensa il non riscaricare, non il non chiedere.
+            da_secondo_giro, a_secondo_giro = nodo.chiesti[-1]
+            self.assertAlmostEqual(da_secondo_giro, ora[0] - M.SPECCHIO_FINESTRA, delta=1,
+                                   msg="la domanda non copre la finestra intera: il vecchio non si recupera più")
+            self.assertAlmostEqual(a_secondo_giro, ora[0], delta=1)
+
+    def test_prima_i_minuti_di_adesso_poi_il_vecchio(self):
+        """**Il verso conta, e la prima stesura l'aveva al rovescio.**
+
+        Partiva dal bordo vecchio della finestra e camminava in avanti. Sembra ordinato, ed è
+        sbagliato due volte: i minuti che valgono sono quelli di adesso (il Raspberry lo rubano ora,
+        e chi riguarda parte dall'ultima mezz'ora), e il bordo vecchio è **esattamente quello che il
+        nodo sta cancellando** — sulla microSD l'anello tiene 2 GB, cioè tre ore e mezza.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            self.assertEqual(mgr.un_giro_di_specchio(), 3)
+            self.assertEqual(nodo.scaricati,
+                             [name_at(self.T + 120), name_at(self.T + 60), name_at(self.T)],
+                             "copia dal più vecchio: su un collegamento lento i minuti di adesso non arrivano mai")
+
+    def test_un_minuto_cancellato_dal_nodo_non_ferma_gli_altri(self):
+        """**Il difetto visto sull'impianto di Marco il 12/12 alle 21:44**, cinque giri di fila:
+
+            Spezzone 20261212-174405.mp4 del nodo non copiato: Nodo Porta: 404 spezzone sconosciuto
+            Specchio: 1 spezzoni copiati dai nodi
+
+        Il nodo aveva **172** spezzoni e il Mac ne ha copiati **due**. Un solo 404 — un minuto che
+        l'anello di MediaMTX aveva appena cancellato — fermava il giro intero, perché qui arrivava
+        come un'eccezione e basta, indistinguibile da un collegamento caduto. Un file sparito e un
+        timeout non sono lo stesso guasto: il primo dice «quel minuto non c'è, gli altri sì».
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            nodo.svaniti.add(name_at(self.T + 120))        # il più recente: così il giro muore subito
+            self.assertEqual(mgr.un_giro_di_specchio(), 2, "un minuto cancellato ferma anche gli altri")
+            self.assertEqual([s.start for s in mgr.store.segments("cam")], [self.T, self.T + 60])
+            # E non lo si richiede mai più: cancellato è per sempre, e insistere è traffico buttato.
+            prima = len(nodo.scaricati)
+            self.assertEqual(mgr.un_giro_di_specchio(), 0)
+            self.assertEqual(len(nodo.scaricati), prima, "richiede di nuovo un minuto che non esiste più")
+
+    def test_un_collegamento_caduto_ferma_il_giro(self):
+        """L'altra metà della distinzione, e senza di lei la prima non vale niente.
+
+        Su un collegamento che annaspa insistere peggiora le cose: lì il giro si molla e si riprova
+        al minuto dopo. Se trattassimo *tutti* gli errori come un minuto svanito, un nodo mezzo
+        irraggiungibile si prenderebbe centosettanta tentativi di fila.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            nodo.guasti.add(name_at(self.T + 120))
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "insiste su un collegamento caduto")
+            self.assertEqual(nodo.scaricati, [], "ha provato anche gli altri mentre il nodo annaspava")
+            nodo.guasti.clear()                             # il collegamento torna
+            self.assertEqual(mgr.un_giro_di_specchio(), 3, "dopo un guasto non riprova più")
+
+    def test_un_giro_non_dura_per_sempre(self):
+        """Su un collegamento lento la finestra intera sono ore, e un elenco vecchio di ore mente.
+
+        Senza un limite di tempo il giro continuerebbe a chiedere file che nel frattempo l'anello ha
+        cancellato, e le altre camere starebbero in fila dietro a questa.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            nodo.prima_del_download = lambda _stop: ora.__setitem__(0, ora[0] + M.SPECCHIO_GIRO_MAX)
+            self.assertEqual(mgr.un_giro_di_specchio(), 1, "un giro si porta via tutto il tempo che vuole")
+            self.assertEqual(nodo.scaricati, [name_at(self.T + 120)])
+
+    def test_quello_che_e_gia_sul_disco_non_si_riscarica(self):
+        """Un riavvio di Mirto non deve rimettere in rete tre ore di video che sono già qui."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            cartella = mgr.store.cam_dir("cam", "Porta")
+            cartella.mkdir(parents=True, exist_ok=True)
+            (cartella / name_at(self.T)).write_bytes(b"x" * 4096)
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "conta come copiato quello che c'era già")
+            self.assertEqual(nodo.scaricati, [], "riscarica uno spezzone che è già sul disco")
+
+    def test_la_memoria_dei_nomi_non_cresce_per_sempre(self):
+        """Si pota alla finestra: fuori da lì quel nome non lo chiederemo più comunque."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+            self.assertIn(name_at(self.T), mgr._specchio_fatti["cam"])
+            ora[0] = self.T + 60 + M.SPECCHIO_FINESTRA + 60      # quel minuto è uscito dalla finestra
+            mgr.un_giro_di_specchio()
+            self.assertEqual(mgr._specchio_fatti["cam"], {}, "la memoria dei nomi cresce senza fine")
 
     def test_lo_spezzone_che_il_nodo_sta_ancora_scrivendo_si_lascia_stare(self):
         """Un file troncato nell'archivio resterebbe troncato per sempre: nessuno lo riscarica."""
@@ -1496,3 +1606,4 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
             finally:
                 appeso.set()
                 mgr.stop(timeout=2)
+
