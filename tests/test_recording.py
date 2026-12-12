@@ -18,6 +18,7 @@ from unittest import mock
 import numpy as np
 
 from mirto.actions.nodes import NodeError
+from mirto.recording import chi_registra as C
 from mirto.recording import manager as M
 from mirto.recording import recorder as R
 from mirto.recording.ffmpeg import FFmpegInfo, candidate_encoders, detect
@@ -1607,3 +1608,139 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
                 appeso.set()
                 mgr.stop(timeout=2)
 
+
+class ChiTieneLArchivioDiUnaCameraDiNodoTest(unittest.TestCase):
+    """**La decisione si prova su un tavolo**, senza un nodo, senza una rete, senza aspettare sei ore.
+
+    Il 12/12/2026, dalle 20:30 alle 21:30, la registrazione dal vivo della camera «Porta» sul Mac di
+    Marco si è arresa quattro volte, e dove dovevano esserci minuti interi c'erano stracci da 137 KB.
+    Nella stessa ora il nodo registrava bene da sé: 172 spezzoni, tutti interi. Due archivi della
+    stessa cosa, uno a pezzi e uno sano — e nessuno che scegliesse.
+
+    Qui dentro non c'è nessuna misura: a chi decide i fatti vengono *detti*. È la ragione per cui
+    queste prove esistono: una decisione che guarda da sé l'orologio, la rete e il disco si può solo
+    osservare sul campo, e sul campo un ramo su sei non lo vedi mai.
+    """
+
+    def fatti(self, **kw):
+        base = {"adesso": 10_000.0, "chi_ora": C.MAC, "da_quando": 0.0}
+        return C.Fatti(**{**base, **kw})
+
+    # --- la scelta dell'utente viene prima di tutto ---------------------------------------------
+    def test_la_scelta_dell_utente_non_si_discute(self):
+        """Un automatismo che sbaglia non deve lasciare l'utente a mani vuote: le due vie di fuga.
+
+        Marco ha scelto l'automatico, il 12/12 sera. *Sempre il nodo* e *sempre il Mac* esistono
+        perché la misura su cui si regge l'automatico — il registratore che si arrende — può a sua
+        volta sbagliare, e quando sbaglia bisogna poter dire «no, fai così» senza aspettare sei ore.
+        """
+        d = C.chi_deve_registrare(self.fatti(scelta="nodo", rese=(), nodo_registra=False))
+        self.assertEqual(d.chi, C.NODO, "la scelta «sempre il nodo» cede a un nodo che dice di non registrare")
+        d = C.chi_deve_registrare(self.fatti(scelta="mac", chi_ora=C.NODO,
+                                             rese=(9_000.0, 9_500.0), nodo_registra=True))
+        self.assertEqual(d.chi, C.MAC, "la scelta «sempre il Mac» cede alle rese del registratore")
+
+    def test_una_scelta_che_non_cambia_niente_non_si_scrive_nel_registro(self):
+        """``perche`` vuoto vuol dire «niente da raccontare»: se no è una riga al minuto per sempre."""
+        d = C.chi_deve_registrare(self.fatti(scelta="mac", chi_ora=C.MAC))
+        self.assertEqual((d.chi, d.perche, d.cambia), (C.MAC, "", False))
+        d = C.chi_deve_registrare(self.fatti(scelta="mac", chi_ora=C.NODO))
+        self.assertTrue(d.cambia, "il passaggio non lascia traccia nel registro")
+
+    # --- da questo computer al nodo -------------------------------------------------------------
+    def test_una_resa_sola_non_basta(self):
+        """Una resa isolata capita anche a un collegamento sano: cinque tentativi li consuma un
+        riavvio del nodo. Ci vogliono due rese in un'ora, cioè dieci tentativi falliti."""
+        d = C.chi_deve_registrare(self.fatti(rese=(9_000.0,), nodo_registra=True))
+        self.assertEqual((d.chi, d.cambia), (C.MAC, False))
+
+    def test_due_rese_in_un_ora_e_il_nodo_registra_davvero(self):
+        d = C.chi_deve_registrare(self.fatti(rese=(9_000.0, 9_900.0), nodo_registra=True, ritardo_ms=312))
+        self.assertEqual(d.chi, C.NODO)
+        self.assertIn("2 volte", d.perche)
+        self.assertIn("312 ms", d.perche, "il ritardo del router non si racconta: era la spiegazione da leggere")
+
+    def test_due_rese_vecchie_di_ieri_non_contano(self):
+        """La finestra è un'ora. Senza, due rese a mesi di distanza accenderebbero la funzione."""
+        d = C.chi_deve_registrare(self.fatti(rese=(100.0, 200.0), nodo_registra=True))
+        self.assertEqual((d.chi, d.cambia), (C.MAC, False))
+
+    def test_non_si_consegna_l_archivio_a_un_nodo_che_non_registra(self):
+        """**Il caso che fa perdere i video per davvero**, e si vede solo scrivendolo.
+
+        Un nodo con la chiavetta piena, o la registrazione spenta, si prenderebbe il compito proprio
+        nel momento in cui questo computer rinuncia: due archivi creduti, nessuno vero. Si continua
+        a registrare male — che è pur qualcosa — e il motivo si legge.
+        """
+        for dice in (False, None):
+            with self.subTest(nodo_registra=dice):
+                d = C.chi_deve_registrare(self.fatti(rese=(9_000.0, 9_900.0), nodo_registra=dice))
+                self.assertEqual(d.chi, C.MAC)
+                self.assertIn("non dice di registrare", d.perche)
+
+    # --- dal nodo a questo computer -------------------------------------------------------------
+    def test_se_il_nodo_smette_di_registrare_si_torna_subito(self):
+        """Qui tornare indietro non costa niente: non c'è nulla da perdere, e niente da aspettare."""
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=False, da_quando=9_000.0))
+        self.assertEqual(d.chi, C.MAC)
+        self.assertIn("ha smesso", d.perche)
+
+    def test_un_nodo_che_non_risponde_non_fa_cambiare_idea(self):
+        """Non si cambia su quello che non si sa. E un nodo irraggiungibile non lo registrerebbe
+        nemmeno questo computer: è la stessa rete.
+
+        **La prima stesura di questa prova non provava niente**, e si è visto solo guastando il
+        codice: metteva `da_quando` a mille secondi fa, cioè in un momento in cui la prova dal vivo
+        non toccava comunque. Togliendo la riga che guarda il silenzio del nodo, restava verde. Il
+        caso che conta è l'altro: sono passate le sei ore **e** il nodo non risponde — e lì una prova
+        dal vivo contro un nodo che non c'è è traffico buttato su un collegamento che già annaspa.
+        """
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=None,
+                                             da_quando=10_000.0 - C.PROVA_OGNI - 60))
+        self.assertEqual((d.chi, d.prova, d.cambia), (C.NODO, False, False),
+                         "prova a registrare dal vivo da un nodo che non risponde")
+
+    def test_dopo_sei_ore_si_riprova_dal_vivo(self):
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=True,
+                                             da_quando=10_000.0 - C.PROVA_OGNI))
+        self.assertEqual((d.chi, d.prova), (C.NODO, True))
+        self.assertIn("riprovo", d.perche)
+        # Un minuto prima, no: se no si riprova a ogni giro e la prova non è più una prova.
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=True,
+                                             da_quando=10_000.0 - C.PROVA_OGNI + 60))
+        self.assertEqual((d.chi, d.prova, d.cambia), (C.NODO, False, False))
+
+    def test_la_prova_che_non_tiene_finisce_subito(self):
+        """**Un solo riavvio la boccia.** Mezza registrazione non è una registrazione: è esattamente
+        quello che il Mac stava facendo quella sera, e sembrava che funzionasse."""
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=True, da_quando=1.0,
+                                             prova_da=9_990.0, riavvii_nella_prova=1))
+        self.assertEqual((d.chi, d.prova), (C.NODO, False))
+        self.assertIn("non ha tenuto", d.perche)
+
+    def test_la_prova_si_vince_solo_con_mezz_ora_intera(self):
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=True, da_quando=1.0,
+                                             prova_da=10_000.0 - C.PROVA_DURA + 60))
+        self.assertEqual((d.chi, d.prova, d.cambia), (C.NODO, True, False), "torna al Mac prima del tempo")
+        d = C.chi_deve_registrare(self.fatti(chi_ora=C.NODO, nodo_registra=True, da_quando=1.0,
+                                             prova_da=10_000.0 - C.PROVA_DURA))
+        self.assertEqual(d.chi, C.MAC)
+        self.assertIn("ha tenuto", d.perche)
+
+    def test_accendere_costa_poco_e_spegnere_costa_caro(self):
+        """L'asimmetria, detta in numeri: è questa l'isteresi, e non una soglia di millisecondi.
+
+        Lo stesso collegamento, lo stesso giorno, ha misurato 2964 ms alle 16:12 e 2 ms alle 17:59.
+        Un interruttore appeso a quel numero cambierebbe la fonte dell'archivio a ogni sbalzo.
+        """
+        self.assertLess(C.FINESTRA_RESE, C.PROVA_OGNI,
+                        "si riprova dal vivo più spesso di quanto serva ad accorgersi che non va")
+        self.assertGreaterEqual(C.PROVA_DURA, 10 * 60, "una prova troppo corta promuove un collegamento rotto")
+
+    def test_in_parole_dice_chi_registra_adesso(self):
+        f = self.fatti(chi_ora=C.NODO, nodo_registra=True, da_quando=9_000.0)
+        self.assertEqual(C.in_parole(f, C.Decisione(C.NODO)), "Registra il nodo, questo computer copia")
+        self.assertEqual(C.in_parole(f, C.Decisione(C.MAC)), "Registra questo computer")
+        self.assertIn("prova dal vivo in corso", C.in_parole(f, C.Decisione(C.NODO, prova=True)))
+        scelta = self.fatti(scelta="nodo", chi_ora=C.NODO)
+        self.assertIn("scelta tua", C.in_parole(scelta, C.Decisione(C.NODO)))
