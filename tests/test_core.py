@@ -572,8 +572,14 @@ class VersionTest(unittest.TestCase):
         wrangler = self.leggi("tools/stats-worker/wrangler.toml")
         trovata = re.search(r'LATEST_VERSION\s*=\s*"([^"]+)"', wrangler)
         self.assertIsNotNone(trovata, "manca LATEST_VERSION nel Worker delle statistiche")
+        # Il messaggio diceva «il server direbbe agli utenti…», e il 12/12 mi ha portato alla
+        # conclusione sbagliata: ho creduto che alzare questo numero facesse annunciare subito una
+        # versione non ancora scaricabile, e ho quasi lasciato il repository incoerente. **Questo file
+        # non fa dire niente al servizio**: il servizio cambia solo con `npx wrangler deploy`, che si
+        # fa dopo aver pubblicato. Un messaggio di prova quasi giusto manda nel posto sbagliato.
         self.assertEqual(trovata.group(1), __version__,
-                         "il server direbbe agli utenti che esiste una versione diversa da questa")
+                         "il file del Worker e la versione di Mirto dicono due numeri diversi: al "
+                         "prossimo «wrangler deploy» il servizio annuncerebbe una versione sbagliata")
 
     def test_changelog_has_a_section_for_this_version(self):
         from mirto import __version__

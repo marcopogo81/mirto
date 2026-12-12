@@ -7,6 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-12-12
+
 ### Found by using it
 
 The first things that came out of running 0.3.0 on a real house, not on a test bench.
