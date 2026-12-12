@@ -2804,3 +2804,97 @@ class UnaProvaScrittaDeveAncheGirareTest(unittest.TestCase):
                     guai.append(f"{f.relative_to(radice)}:{n.lineno} «{n.name}» non è dentro "
                                 f"nessuna classe: scritta, letta, e mai eseguita")
         self.assertEqual(guai, [], "prove che non girano:\n  " + "\n  ".join(guai))
+
+
+class LoStrumentoCheMisuraLeMutazioniVaMisuratoTest(unittest.TestCase):
+    """`tools/provoca.py` deve rifiutarsi nei tre casi in cui il 12/12 nessuno si è rifiutato.
+
+    Quel giorno, provocando mutazioni a mano con tre righe di shell, mi sono state dette due bugie:
+
+    1. lanciavo le prove con un filtro `-k` che **non le selezionava**, e ho letto «22 passed» di
+       altre prove per mezz'ora mentre quella che stavo provando era rossa dal primo istante;
+    2. `250` e `900` sono lunghi uguali, e ripristinando il file nello stesso secondo Python ha
+       riusato il bytecode **mutato** — valida il `.pyc` su data e dimensione, identiche entrambe.
+
+    Lo strumento è nato per togliere quei due modi di sbagliare, e uno strumento di misura va
+    misurato (cap. 34): queste prove lo guastano di proposito e pretendono che si fermi. Non coprono
+    lo svuotamento della cache, che si vede solo su un file importato; coprono i rifiuti, che sono
+    la parte che il 12/12 è mancata.
+    """
+
+    def banco(self):
+        """Un sorgente finto e una prova che lo legge, in una cartella temporanea."""
+        import tempfile
+        from pathlib import Path
+
+        casa = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        sorgente = casa / "roba.py"
+        sorgente.write_text("SOGLIA = 10\n# una nota che non conta\n", encoding="utf-8")
+        prova = casa / "test_finta_per_provoca.py"
+        prova.write_text(
+            "import unittest\n"
+            "from pathlib import Path\n"
+            f"ROBA = Path({str(sorgente)!r})\n"
+            "class FintaTest(unittest.TestCase):\n"
+            "    def test_la_soglia_e_dieci(self):\n"
+            "        self.assertIn('SOGLIA = 10', ROBA.read_text(encoding='utf-8'))\n",
+            encoding="utf-8")
+        return sorgente, prova
+
+    def provoca(self, bersaglio, sorgente, mutazione):
+        """Lo strumento, con l'uscita catturata: il codice di uscita e quello che ha detto."""
+        import contextlib
+        import io
+
+        provoca = carica("provoca.py")
+        detto = io.StringIO()
+        with contextlib.redirect_stdout(detto):
+            codice = provoca.main([str(bersaglio), str(sorgente), "-m", mutazione])
+        return codice, detto.getvalue()
+
+    def test_un_bersaglio_che_non_seleziona_niente_lo_dice_con_quelle_parole(self):
+        """L'errore di stamattina: una verifica che non gira non è permissiva, non esiste.
+
+        **Il codice di uscita non basta a provarlo**, e me ne sono accorto falsificando: senza quel
+        controllo pytest esce da sé con 5 («nessuna prova raccolta»), quindi lo strumento si
+        rifiuterebbe comunque — ma scrivendo *«già rossa prima di mutare»*, che è una bugia e manda
+        a cercare un difetto nel codice. Il valore di quel controllo è **il messaggio**: è l'unica
+        cosa che il 12/12 mi è mancata. Quindi la prova guarda quello che dice, non solo che si ferma.
+        """
+        sorgente, prova = self.banco()
+        codice, detto = self.provoca(f"{prova}::ClasseCheNonEsisteTest", sorgente,
+                                     "SOGLIA = 10 => SOGLIA = 11")
+        self.assertEqual(codice, 2,
+                         "ha accettato un bersaglio vuoto: le mutazioni che seguono non provano niente")
+        self.assertIn("non seleziona nessuna prova", detto,
+                      f"si ferma ma dice un'altra cosa, e manda a cercare altrove:\n{detto}")
+        self.assertNotIn("già rossa", detto)
+
+    def test_un_filtro_al_posto_di_un_percorso_si_rifiuta(self):
+        """Il filtro è lo strumento con cui mi sono mentito: non si accetta più."""
+        sorgente, _prova = self.banco()
+        codice, _detto = self.provoca("-k soglia", sorgente, "SOGLIA = 10 => SOGLIA = 11")
+        self.assertEqual(codice, 2)
+
+    def test_una_mutazione_che_lascia_tutto_verde_viene_denunciata(self):
+        """È il punto di tutto lo strumento: una prova che non cade non prova quello che dice."""
+        sorgente, prova = self.banco()
+        codice, detto = self.provoca(prova, sorgente, "# una nota che non conta => # un'altra nota")
+        self.assertEqual(codice, 1, "una mutazione sopravvissuta è passata per buona")
+        self.assertIn("VERDE con la mutazione dentro", detto)
+
+    def test_una_mutazione_vera_si_vede_rossa_e_il_file_torna_come_era(self):
+        sorgente, prova = self.banco()
+        prima = sorgente.read_text(encoding="utf-8")
+        codice, _detto = self.provoca(prova, sorgente, "SOGLIA = 10 => SOGLIA = 11")
+        self.assertEqual(codice, 0)
+        self.assertEqual(sorgente.read_text(encoding="utf-8"), prima,
+                         "il file resta mutato: una mutazione non ripristinata è un guasto vero")
+
+    def test_un_testo_ambiguo_non_si_muta_a_caso(self):
+        """Due posti che dicono la stessa cosa non si mutano insieme: non si saprebbe chi è caduto."""
+        sorgente, prova = self.banco()
+        sorgente.write_text("SOGLIA = 10\nALTRA = 10\n", encoding="utf-8")
+        codice, detto = self.provoca(prova, sorgente, "10 => 11")
+        self.assertEqual(codice, 1)
+        self.assertIn("ne serve una sola", detto)

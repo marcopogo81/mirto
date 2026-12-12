@@ -23,8 +23,17 @@ from ..i18n import _
 ERRORE, AVVISO = "errore", "avviso"      # non funziona / funziona ma va sistemato
 
 CALDO, BOLLENTE = 70.0, 80.0             # °C: oltre il secondo il Raspberry si rallenta da solo
-API_ATTESA = "1.15"                      # quello che Mirto sa sfruttare adesso
+API_ATTESA = "1.16"                      # quello che Mirto sa sfruttare adesso
 SEGNALE_DEBOLE = 40                      # %: sotto, un nodo in Wi-Fi va spostato, non impostato meglio
+
+# Quanti millisecondi ci mette il router del nodo a rispondere. Una rete di casa sana sta fra 1 e 20.
+#
+# **Il 12/12/2026 una camera è rimasta offline una giornata con il segnale a posto.** 3 pacchetti su 3
+# arrivati, 2848/2964/3061 ms: nessuna perdita, solo tremila volte più tardi. Da fuori il nodo era
+# sano — in rete, porte aperte, segnale identico ai minuti buoni — e Mirto sapeva dire una cosa sola,
+# «nessuna immagine», che è il sintomo e non la causa. Questi due numeri sono la causa, detta prima.
+RITARDO_LENTO = 250                      # ms: il collegamento c'è ma fatica, le immagini possono saltare
+RITARDO_ROTTO = 1000                     # ms: oltre, una camera non ce la fa, e nessun riavvio la aiuta
 
 
 def versione(valore) -> tuple:
@@ -133,23 +142,26 @@ def riassunto_nodo(stato: dict, camera: str = ASSENTE) -> list[dict]:
 
 
 def rete_in_parole(rete) -> str:
-    """Come è attaccato il nodo: «cavo», «Wi-Fi «CasaMia» · 68 %», «Wi-Fi · 68 %».
+    """Come è attaccato il nodo: «cavo», «Wi-Fi «CasaMia» · 68 % · router a 4 ms».
 
     Stringa vuota quando il nodo non lo dice, e succede: i nodi fino alla 0.7.2 non lo sapevano. In quel
     caso è giusto non scrivere niente, perché un «sconosciuto» in mezzo allo stato di un nodo sano si
-    legge come un guasto.
+    legge come un guasto. Per la stessa ragione il ritardo si scrive solo se c'è: i nodi fino all'API
+    1.15 non lo misuravano.
     """
     rete = dict(rete or {})
     tipo = str(rete.get("tipo") or "")
+    ritardo = ritardo_del_router(rete)
+    coda = [_('router a {ms} ms', ms=ritardo)] if ritardo is not None else []
     if tipo == "cavo":
-        return _('cavo')
+        return " · ".join([_('cavo')] + coda)
     if tipo != "wifi":
         return ""
     nome = str(rete.get("rete") or "")
     pezzi = [_('Wi-Fi «{nome}»', nome=nome) if nome else _('Wi-Fi')]
     if rete.get("segnale") is not None:
         pezzi.append(_('segnale {per_cento} %', per_cento=int(_n(rete["segnale"]))))
-    return " · ".join(pezzi)
+    return " · ".join(pezzi + coda)
 
 
 def rete_debole(rete) -> int | None:
@@ -159,6 +171,21 @@ def rete_debole(rete) -> int | None:
         return None
     quanto = int(_n(rete["segnale"]))
     return quanto if quanto < SEGNALE_DEBOLE else None
+
+
+def ritardo_del_router(rete) -> int | None:
+    """Quanti millisecondi ci mette il router del nodo a rispondere, o ``None`` se il nodo non lo dice.
+
+    ``None`` anche per tutti i nodi fino all'API 1.15, che non lo misuravano: non sapere è diverso da
+    stare bene, e un ritardo inventato manderebbe un avviso a chi non ne ha bisogno.
+    """
+    ms = dict(rete or {}).get("ritardo")
+    if ms is None or isinstance(ms, bool):
+        return None
+    try:
+        return max(0, int(ms))
+    except (TypeError, ValueError):
+        return None
 
 
 def serve_mettere_il_wifi(rete) -> bool:
@@ -276,6 +303,17 @@ def diagnosi(info: dict, stato: dict, camera: dict | None = None) -> list[dict]:
         # il nodo il segnale è un altro. Il rimedio non è un'impostazione, è un posto diverso.
         dillo(AVVISO, _('Il nodo è in Wi-Fi con un segnale debole ({per_cento} %): le immagini possono saltare e il nodo può sparire da Mirto.', per_cento=debole),
               _('Spostalo più vicino al router, o mettilo sul cavo. Non c\'è un\'impostazione che lo risolva: è il posto che va cambiato.'))
+    # **Il segnale e il ritardo sono due misure diverse, e il 12/12 l'unica che contava era la seconda.**
+    # Il segnale dice quanto forte si sente il router; il ritardo dice se c'è spazio per rispondergli.
+    # Quel giorno il segnale era ottimo per tutte le ore in cui la camera non si vedeva, quindi
+    # l'avviso di sopra avrebbe taciuto — e ha taciuto. Questo è l'avviso che mancava.
+    ritardo = ritardo_del_router(stato.get("rete"))
+    if ritardo is not None and ritardo >= RITARDO_ROTTO:
+        dillo(ERRORE, _('Il router risponde al nodo in {ms} ms: a questo ritardo le immagini non arrivano, anche se il nodo risulta in rete.', ms=ritardo),
+              _('Non è un\'impostazione e non si risolve riavviando: il collegamento va accorciato. Mettilo sul cavo, o spostalo più vicino al router. Una rete di casa sana risponde in meno di 20 ms.'))
+    elif ritardo is not None and ritardo >= RITARDO_LENTO:
+        dillo(AVVISO, _('Il router risponde al nodo in {ms} ms: il collegamento c\'è ma fatica, e le immagini possono saltare.', ms=ritardo),
+              _('Se peggiora, la camera smette di vedersi pur restando il nodo in rete. Il rimedio è il cavo o un posto più vicino al router.'))
     api = versione(info.get("versione_api"))
     if api and api < versione(API_ATTESA):
         # Il rimedio era un comando da lanciare sul nodo, dal terminale. Dal 25/10 (N-02) il

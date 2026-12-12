@@ -2179,6 +2179,68 @@ class ReteDelNodoTest(unittest.TestCase):
         stato_rete(radice=radice2, wireless=radice2 / "wireless", nome_rete=chiesto)
         self.assertEqual(chiamate, ["wlan0"])
 
+    # --- Quanto ci mette il router ------------------------------------------------------------------
+    #
+    # Il 12/12/2026 una camera è rimasta offline una giornata per un router che rispondeva in **tre
+    # secondi**: 3 pacchetti su 3 arrivati, 2848/2964/3061 ms. Il segnale era ottimo (−74 dBm, identico
+    # ai minuti buoni), le porte aperte, nessun pacchetto perso. Chi guardava il tipo e il segnale non
+    # poteva vederlo, perché il tipo e il segnale dicono *com'è attaccato* e mai *se regge*.
+    #
+    # Il numero lo misura la guardia una volta al minuto e lo lascia in un file. Qui si **legge**: un
+    # ping dentro lo stato terrebbe lo stato fermo cinque secondi proprio quando serve.
+
+    def ritardo(self, testo: str, vecchio_di: float = 0.0):
+        """Un finto file della guardia, con l'età che si vuole."""
+        import os
+
+        f = Path(self.enterContext(tempfile.TemporaryDirectory())) / "ritardo"
+        f.write_text(testo, encoding="utf-8")
+        if vecchio_di:
+            quando = f.stat().st_mtime - vecchio_di
+            os.utime(f, (quando, quando))
+        return f
+
+    def test_il_ritardo_verso_il_router_arriva_dalla_guardia(self):
+        from mirto_node.rete import ritardo_al_router
+
+        self.assertEqual(ritardo_al_router(self.ritardo("2964\n")), 2964)
+        self.assertEqual(ritardo_al_router(self.ritardo("2\n")), 2)
+
+    def test_un_router_che_non_ha_risposto_non_diventa_un_ritardo_di_zero(self):
+        """La guardia scrive «-» quando il router tace. Zero sarebbe un collegamento perfetto: una bugia."""
+        from mirto_node.rete import ritardo_al_router
+
+        self.assertIsNone(ritardo_al_router(self.ritardo("-\n")))
+        self.assertIsNone(ritardo_al_router(self.ritardo("")))
+        self.assertIsNone(ritardo_al_router(Path("/non/ci/sono/proprio")))
+
+    def test_un_numero_vecchio_vale_meno_di_nessun_numero(self):
+        """Guardia spenta o morta: nel file resta l'ultimo numero buono, e direbbe che tutto va bene."""
+        from mirto_node.rete import ritardo_al_router
+
+        self.assertEqual(ritardo_al_router(self.ritardo("3\n", vecchio_di=120)), 3,
+                         "due minuti sono due battiti: il numero vale ancora")
+        self.assertIsNone(ritardo_al_router(self.ritardo("3\n", vecchio_di=3600)),
+                          "un «3 ms» di un'ora fa racconta una rete sana che non c'è più")
+
+    def test_lo_stato_che_mirto_legge_porta_anche_il_ritardo(self):
+        """Senza, il numero resta sul nodo e Mirto continua a dire solo «nessuna immagine»."""
+        from mirto_node.rete import stato_rete
+
+        radice = self.finto_sys({"wlan0": ("up", True)})
+        proc = radice / "wireless"
+        proc.write_text(self.PROC)
+        st = stato_rete(radice=radice, wireless=proc, nome_rete=lambda _s: "CasaMia",
+                        ritardo=self.ritardo("2964\n"))
+        self.assertEqual(st["tipo"], "wifi")
+        self.assertEqual(st["ritardo"], 2964)
+        muto = stato_rete(radice=radice, wireless=proc, nome_rete=lambda _s: "CasaMia",
+                          ritardo=self.ritardo("-\n"))
+        self.assertIsNone(muto["ritardo"])
+        self.assertIn("ritardo", stato_rete(radice=radice / "non-ci-sono", wireless=proc,
+                                            nome_rete=lambda _s: ""),
+                      "anche quando non c'è nessuna scheda su, il campo deve esserci")
+
     def test_the_words_a_person_reads_in_the_stato_command(self):
         from mirto_node.rete import in_parole
 
@@ -2190,6 +2252,18 @@ class ReteDelNodoTest(unittest.TestCase):
         debole = in_parole({"tipo": "wifi", "scheda": "wlan0", "rete": "CasaMia", "segnale": 21})
         self.assertIn("spostalo", debole, "il rimedio è un posto diverso, e va detto dove si legge")
         self.assertIn("nessuna scheda", in_parole({"tipo": ""}))
+
+        # Un segnale ottimo e tre secondi di ritardo stavano nello stesso minuto, il 12/12: la frase
+        # che si legge su `stato` deve poter dire tutte e due le cose, o torna a dire mezza verità.
+        lento = in_parole({"tipo": "wifi", "scheda": "wlan0", "rete": "CasaMia", "segnale": 69,
+                           "ritardo": 2964})
+        self.assertIn("2964 ms", lento)
+        self.assertIn("troppo lento per il video", lento)
+        sano = in_parole({"tipo": "cavo", "scheda": "eth0", "ritardo": 2})
+        self.assertEqual(sano, "cavo (eth0) · router a 2 ms",
+                         "un collegamento sano non deve farsi mettere in dubbio")
+        self.assertEqual(in_parole({"tipo": "cavo", "scheda": "eth0", "ritardo": None}), "cavo (eth0)",
+                         "senza il numero non si scrive niente: «non lo so» non è un ritardo")
 
     def test_the_node_status_tells_mirto_how_it_is_attached(self):
         """Lo stato che Mirto legge deve portare il campo: senza, in Sistema non si può scrivere niente."""

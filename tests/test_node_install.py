@@ -673,6 +673,7 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         self.guardia.write_text(self.copione(), encoding="utf-8")
         self.registro = self.casa / "comandi"
         self.registro.touch()
+        self.ritardo = self.casa / "ritardo"
         (self.casa / "node.toml").write_text("porta = 8443\n", encoding="utf-8")
         self.finti = self.casa / "bin"
         self.finti.mkdir()
@@ -706,7 +707,29 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
             if [ "$1" = route ]; then echo "default via 192.168.1.1 dev wlan0"; exit 0; fi
             echo "ip $*" >> "{self.registro}"
         ''')
-        self._finto("ping", f'echo "ping $*" >> "{self.registro}"; exit "${{PING_ESITO:-0}}"')
+        # **Un ping finto che non dice il tempo non prova la guardia che abbiamo.** Il 12/12 la guardia
+        # ha preso un router che rispondeva in tre secondi per un router muto, perché guardava il codice
+        # di uscita e mai il tempo. Il finto deve saper fare le tre cose che fa un ping vero: rispondere
+        # presto, rispondere tardi, non rispondere.
+        # **Un ping finto che non scade non prova la guardia che abbiamo.** Il 12/12 la guardia ha preso
+        # un router che rispondeva in tre secondi per un router muto: guardava il codice di uscita e mai
+        # il tempo, e con due secondi di pazienza quel router era muto per definizione. Un finto che
+        # risponde sempre subito farebbe passare quel difetto in silenzio — quindi questo legge il `-W`
+        # che gli viene chiesto e tace se la risposta arriverebbe dopo, come fa un ping vero.
+        self._finto("ping", f'echo "ping $*" >> "{self.registro}"\n'
+                            '[ "${PING_ESITO:-0}" = 0 ] || exit 1\n'
+                            'PAZIENZA_CHIESTA=2\n'
+                            'while [ $# -gt 0 ]; do\n'
+                            '  [ "$1" = -W ] && PAZIENZA_CHIESTA="$2"\n'
+                            '  shift\n'
+                            'done\n'
+                            'MS="${PING_MS:-2.153}"\n'
+                            'if [ "${MS%%.*}" -ge "$((PAZIENZA_CHIESTA * 1000))" ]; then\n'
+                            '  echo "Request timeout for icmp_seq 1"\n'
+                            '  exit 1\n'
+                            'fi\n'
+                            'echo "64 bytes from 192.168.1.1: icmp_seq=1 ttl=64 time=$MS ms"\n'
+                            'exit 0')
         self._finto("vcgencmd", "echo 'throttled=0x0'")
         # Il finto nmcli deve saper rispondere **una** domanda: come si chiama il profilo attivo.
         # Senza, la guardia prende il ramo di riserva e la prova non guarda quello che gira davvero.
@@ -719,25 +742,42 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         f.write_text("#!/bin/sh\n" + corpo + "\nexit 0\n", encoding="utf-8")
         f.chmod(0o755)
 
-    def _gira(self, *, router_risponde: bool, volte: int = 1,
-              nome_si_risolve: bool = True, porta_ascolta: bool = True,
-              rumore: int | None = None, radio_staccata: bool = False) -> str:
+    def _ambiente(self) -> dict:
+        """L'ambiente della guardia, con **tutti** i posti dove tiene il conto nella cartella di prova.
+
+        Sta in un posto solo perché il 12/12 era in due: `_gira` ne elencava cinque e
+        `test_con_sempre_batte_piu_di_una_volta` tre, e aggiungendo il file del ritardo ho aggiornato
+        solo il primo. Risultato: una prova che scriveva in `/run/mirto-rete-ritardo` — fuori dalla sua
+        cartella, sulla macchina di chi lancia la suite. Due elenchi della stessa cosa non restano pari
+        finché qualcuno se lo ricorda: questo è l'unico elenco.
+        """
         import os
-        import subprocess
+
         amb = dict(os.environ)
         amb["PATH"] = f"{self.finti}:{amb['PATH']}"
+        amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
+        amb["MIRTO_RETE_SORDINA"] = str(self.casa / "sordo")
+        amb["MIRTO_RETE_INSTALLO"] = str(self.casa / "installazione-in-corso")
+        amb["MIRTO_RETE_CONF"] = str(self.casa / "node.toml")
+        amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
+        amb["MIRTO_RETE_RITARDO"] = str(self.ritardo)
+        return amb
+
+    def _gira(self, *, router_risponde: bool, volte: int = 1,
+              nome_si_risolve: bool = True, porta_ascolta: bool = True,
+              rumore: int | None = None, radio_staccata: bool = False,
+              ritardo_ms: str | None = None) -> str:
+        import subprocess
+        amb = self._ambiente()
         amb["PING_ESITO"] = "0" if router_risponde else "1"
+        if ritardo_ms is not None:
+            amb["PING_MS"] = ritardo_ms
         amb["AVAHI_ESITO"] = "0" if nome_si_risolve else "1"
         if rumore is not None:
             amb["RUMORE_FINTO"] = str(rumore)
         if radio_staccata:
             amb["RADIO_STACCATA"] = "1"
         amb["SS_ASCOLTA"] = "si" if porta_ascolta else "no"
-        amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
-        amb["MIRTO_RETE_SORDINA"] = str(self.casa / "sordo")
-        amb["MIRTO_RETE_INSTALLO"] = str(self.casa / "installazione-in-corso")
-        amb["MIRTO_RETE_CONF"] = str(self.casa / "node.toml")
-        amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
         detto = []
         for _ in range(volte):
             res = subprocess.run([self.bash, str(self.guardia)], capture_output=True, text=True, env=amb)
@@ -1078,18 +1118,70 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
 
     def test_con_sempre_batte_piu_di_una_volta(self):
         """La prova che il battito continua: senza il ciclo la guardia scriverebbe una riga e tacerebbe."""
-        import os
         import subprocess
-        amb = dict(os.environ)
-        amb["PATH"] = f"{self.finti}:{amb['PATH']}"
+        amb = self._ambiente()
         amb["PING_ESITO"] = "0"
-        amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
-        amb["MIRTO_RETE_MEMORIA"] = str(self.casa / "memoria" / "ultimo-riavvio")
         amb["MIRTO_RETE_OGNI"] = "1"
         res = subprocess.run(["timeout", "4", self.bash, str(self.guardia), "--sempre"],
                              capture_output=True, text=True, env=amb)
         battiti = res.stdout.count("vivo da ")
         self.assertGreaterEqual(battiti, 2, f"in quattro secondi ha battuto {battiti} volte:\n{res.stdout}")
+
+    # --- «risponde=no» non deve voler dire due cose diverse ----------------------------------------
+    #
+    # Il 12/12 il battito ha scritto `risponde=no` per 190 minuti e la guardia ha salito tutta la
+    # scala, riavvii compresi. Poi il Mac ha pingato lo stesso router: **3 pacchetti su 3 arrivati,
+    # 2848/2964/3061 ms**. Nessun pacchetto perso: il router rispondeva, e noi lo chiamavamo muto
+    # perché avevamo due secondi di pazienza. Queste prove fanno rispondere il finto in tre secondi.
+
+    def test_un_router_che_risponde_in_tre_secondi_non_e_un_router_muto(self):
+        """**Il guasto del 12/12, provato.** Prima di questa riga, qui scattava la scala dei rimedi.
+
+        Tre secondi sono un collegamento in ginocchio, e la cura è spostare il nodo o dargli il cavo.
+        Ma non è un buco, e riassociare la radio o riavviare la macchina non raddrizza una latenza:
+        peggio, toglie la casa alla camera proprio mentre la camera funzionerebbe ancora, male.
+        """
+        detto = self._gira(router_risponde=True, ritardo_ms="2964.294", volte=12)
+        self.assertIn("risponde=si", detto)
+        self.assertIn("buco=0min", detto)
+        for rimedio in ("nmcli", "systemctl"):
+            self.assertNotIn(rimedio, self.comandi(),
+                             f"con un router che risponde in tre secondi la guardia tocca ancora la "
+                             f"rete ({rimedio}): è il guasto del 12/12, intatto")
+
+    def test_la_pazienza_del_ping_sta_sopra_i_tre_secondi_visti(self):
+        """Una pazienza più corta del ritardo che abbiamo misurato farebbe tornare il 12/12 identico."""
+        import re
+        copione = self.copione()
+        quanta = re.search(r"^PAZIENZA=([0-9]+)", copione, re.M)
+        self.assertIsNotNone(quanta, "la guardia non dichiara più quanto aspetta il router")
+        self.assertGreater(int(quanta.group(1)), 3,
+                           "con questa pazienza il router del 12/12 (3061 ms) torna a essere «muto»")
+        self.assertRegex(copione, r'ping -c 1 -W "\$PAZIENZA"',
+                         "il ping non usa la pazienza dichiarata: due posti che dicono la stessa cosa")
+
+    def test_il_battito_dice_quanti_millisecondi_ci_mette_il_router(self):
+        """Il numero che stamattina avrebbe dato la causa alla prima riga invece che dopo sei ore."""
+        detto = self._gira(router_risponde=True, ritardo_ms="2964.294")
+        self.assertIn("ping=2964ms", detto,
+                      f"il battito non dice quanto ci mette il router:\n{detto}")
+        veloce = self._gira(router_risponde=True, ritardo_ms="2.153")
+        self.assertIn("ping=2ms", veloce)
+
+    def test_quando_il_router_tace_davvero_il_battito_non_inventa_un_numero(self):
+        """«Non lo so» si scrive «-». Uno zero sarebbe un collegamento perfetto, cioè una bugia."""
+        detto = self._gira(router_risponde=False)
+        self.assertIn("risponde=no", detto)
+        self.assertIn("ping=-ms", detto, f"il battito inventa un tempo che non c'è:\n{detto}")
+        self.assertIn("buco=1min", detto, "un router che tace davvero deve restare un buco")
+
+    def test_il_numero_resta_scritto_dove_il_nodo_lo_puo_leggere(self):
+        """Perché Mirto lo dica all'utente serve che la guardia lo lasci lì: la misura si fa una volta."""
+        self._gira(router_risponde=True, ritardo_ms="2964.294")
+        self.assertEqual(self.ritardo.read_text(encoding="utf-8").strip(), "2964")
+        self._gira(router_risponde=False)
+        self.assertEqual(self.ritardo.read_text(encoding="utf-8").strip(), "-",
+                         "col router muto resta scritto il numero di prima: un numero vecchio è una bugia")
 
 
 class LaLibreriaDiSuoniCheArrivaColProgrammaTest(unittest.TestCase):
@@ -1176,6 +1268,67 @@ class LaLibreriaDiSuoniCheArrivaColProgrammaTest(unittest.TestCase):
                         "l'immagine pubblica non li porta dentro")
         self.assertIn('"suoni"', (ROOT / "mirto" / "actions" / "aggiorna_nodo.py").read_text(encoding="utf-8"),
                       "l'aggiornamento da Mirto non li manda")
+
+
+class ChiMisuraEChiLeggeDevonoGuardareLoStessoFileTest(unittest.TestCase):
+    """Il ritardo verso il router lo scrive `rete.sh` e lo legge `rete.py`: **un percorso, due file**.
+
+    La guardia misura una volta al minuto perché quel ping lo fa già per decidere se salire la scala;
+    `stato_rete` lo **legge** e non pinga, perché un ping dentro lo stato lo terrebbe fermo cinque
+    secondi proprio quando serve. È la divisione giusta, e porta con sé il difetto di ogni divisione:
+    il nome del file è scritto in due linguaggi diversi, e i due non possono importarsi a vicenda.
+
+    Il giorno che uno dei due si sposta, **niente si rompe in modo visibile**: la guardia continua a
+    scrivere, Mirto continua a leggere un file che non c'è, e il ritardo diventa «non lo so» per
+    sempre. Che è indistinguibile da un nodo troppo vecchio per misurarlo — cioè un guasto travestito
+    da versione vecchia. Questa prova legge il percorso dal copione e pretende che il modulo dica
+    quello, invece di ripeterlo a mano: una terza copia sarebbe lo stesso difetto travestito da prova.
+    """
+
+    def test_le_prove_della_guardia_non_scrivono_fuori_dalla_loro_cartella(self):
+        """Ogni posto dove la guardia tiene il conto deve essere dirottabile, e le prove li dirottano tutti.
+
+        Il 12/12 ho aggiunto il file del ritardo e aggiornato **un solo** elenco dei due: una prova ha
+        scritto in `/run/mirto-rete-ritardo`, cioè sulla macchina di chi lancia la suite, fuori da
+        ogni cartella temporanea. L'elenco qui si legge **dal copione**, non si riscrive: una terza
+        copia sarebbe lo stesso difetto travestito da prova.
+        """
+        import inspect
+        import re
+
+        copione = (ROOT / "node" / "rete.sh").read_text(encoding="utf-8")
+        # Solo le variabili il cui valore di serie è un percorso: `MIRTO_RETE_OGNI` è un numero di secondi.
+        posti = set(re.findall(r'\$\{(MIRTO_RETE_[A-Z]+):-/[^}]*\}', copione))
+        self.assertGreaterEqual(len(posti), 5, "il copione non dichiara più dove tiene il conto: "
+                                               "questa prova è diventata cieca")
+        ambiente = inspect.getsource(LaGuardiaDellaReteTest._ambiente)
+        mancanti = sorted(p for p in posti if p not in ambiente)
+        self.assertEqual(mancanti, [], f"le prove non dirottano {mancanti}: scrivono sul disco vero")
+
+        # **E nell'altro verso**, che è il buco trovato falsificando questa prova: controllare che le
+        # variabili dichiarate siano dirottate non dice niente su un percorso che smette di essere
+        # una variabile. Scritto a mano, quel percorso tornerebbe a essere il disco vero e qui
+        # resterebbe tutto verde. Quindi: togliendo i valori di serie dirottabili, nel copione non
+        # deve restare **nessun** percorso di stato nudo.
+        senza = re.sub(r'\$\{MIRTO_RETE_[A-Z]+:-[^}]*\}', '<dirottabile>', copione)
+        nudi = [f"riga {i}: {riga.strip()[:70]}"
+                for i, riga in enumerate(senza.splitlines(), 1)
+                if re.search(r'/(?:run|var/lib|etc)/mirto', riga)]
+        self.assertEqual(nudi, [], "percorsi di stato scritti a mano, che nessuna prova può "
+                                   "dirottare:\n  " + "\n  ".join(nudi))
+
+    def test_il_percorso_del_ritardo_e_lo_stesso_dai_due_lati(self):
+        import re
+
+        copione = (ROOT / "node" / "rete.sh").read_text(encoding="utf-8")
+        modulo = (ROOT / "node" / "mirto_node" / "rete.py").read_text(encoding="utf-8")
+        scritto = re.search(r'^RITARDO="\$\{MIRTO_RETE_RITARDO:-([^}]+)\}"', copione, re.M)
+        self.assertIsNotNone(scritto, "la guardia non dichiara più dove lascia il ritardo")
+        letto = re.search(r'^RITARDO = Path\("([^"]+)"\)', modulo, re.M)
+        self.assertIsNotNone(letto, "il modulo non dichiara più dove lo va a leggere")
+        self.assertEqual(letto.group(1), scritto.group(1),
+                         "chi scrive e chi legge guardano due file diversi: il ritardo diventa "
+                         "«non lo so» per sempre, e sembra un nodo vecchio")
 
 
 class SenzaSudoESenzaRimediCheDiventanoGuastiTest(unittest.TestCase):

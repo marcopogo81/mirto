@@ -397,6 +397,25 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   box beside **Audio**: the same window, opened on the face you asked for, with the tab bar hidden when
   there is only one page. Every sentence in the program that pointed at the old address was redirected, in
   both guides too: a line that sends you to a knob that is not there is worse than no line at all.
+- **«The router does not answer» no longer means two different things.** On 12 December the node's guard
+  wrote `risponde=no` for 190 minutes, re-associated the radio, restarted the network manager and rebooted
+  the machine twice. The router was answering the whole time: it took three seconds. The guard pinged with
+  `-W 2`, so a router slower than two seconds was mute *by definition*, and the remedy fired on a link that
+  worked. A remedy must not be able to become the fault — and this was worse, because the measurement said
+  one thing for another. Nobody could notice, because the beat recorded a yes/no and never **how long**.
+  The guard now waits five seconds and writes the milliseconds: `ping=3ms` is a healthy link, `ping=2964ms`
+  is a link that will not carry video, `ping=-` is a real hole. Three different facts that a yes/no
+  flattened into one, and the wrong one.
+- **…and the number travels, so the program can say the cause instead of the symptom.** The same three
+  seconds kept a camera offline for a whole day while everything that Mirto could see said the node was
+  healthy: in the network, ports open, signal −74 dBm — identical to the minutes when it worked — and not a
+  single packet lost. All Mirto could say was «no image», which is the symptom. The guard leaves its
+  measurement in a file, the node reads it (it never pings from inside its own status, which would freeze
+  the status for five seconds exactly when it is needed), and *Settings → Nodes* now shows «router at
+  2964 ms» on the network row and raises the fault itself: a warning from 250 ms, an error from 1000 ms,
+  with the remedy spelled out — a cable or a closer spot, and explicitly **not** a reboot, because no
+  reboot straightens out latency and the guard had already proved that twice in one night. Node API 1.16.
+  Signal and latency are two different measurements, and that day the only one that mattered was the second.
 
 ### This computer can send an alert
 

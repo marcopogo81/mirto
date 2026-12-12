@@ -21,10 +21,25 @@ attaccato, ed è giusto che si veda che la riserva c'è.
 from __future__ import annotations
 
 import subprocess
+import time
 from pathlib import Path
 
 SCHEDE = Path("/sys/class/net")
 WIRELESS = Path("/proc/net/wireless")
+
+# Il ritardo verso il router, misurato dalla guardia (`rete.sh`) una volta al minuto e lasciato qui.
+#
+# **Si legge, non si misura.** Questo modulo esiste per rispondere a Mirto a ogni battito senza poter
+# restare appeso per colpa della rete, e un ping dentro lo stato sarebbe proprio quello: cinque secondi
+# di stato fermo ogni volta che il collegamento è in difficoltà, cioè l'unico momento in cui lo stato
+# serve. La guardia il ping lo fa già per decidere se salire la scala — rifarlo qui vorrebbe dire due
+# posti che misurano la stessa cosa, e due posti che dicono la stessa cosa non vanno mai d'accordo.
+#
+# L'età del file conta quanto il numero che c'è dentro. Se la guardia è spenta o morta, qui resta
+# l'ultimo numero che ha scritto, e un «3 ms» di tre ore fa è peggio di nessun numero: si risponde
+# «non lo so», che è la verità.
+RITARDO = Path("/run/mirto-rete-ritardo")
+RITARDO_SCADE = 300    # secondi: cinque battiti mancati e il numero non vale più
 
 # Schede che non sono «la rete di casa»: il loopback e i ponti che si tirano su da sé (Docker, VPN,
 # reti virtuali). Dire «sei su wg0» a chi cerca il nodo non aiuta nessuno.
@@ -102,6 +117,20 @@ def come_e_attaccato(schede: list[dict], segnali: dict[str, int] | None = None,
     return {"tipo": "", "scheda": "", "rete": "", "segnale": None, "riserva": ""}
 
 
+# Da qui in su il collegamento c'è ma non regge un video: Mirto apre il flusso, aspetta qualche secondo,
+# non arriva un fotogramma e chiude. È una soglia per *colorare una frase* a chi legge `stato`, non per
+# decidere un rimedio: a una latenza così non c'è riavvio che serva, si sposta il nodo o si mette il cavo.
+LENTO = 800
+
+
+def _quanto_ritarda(rete: dict) -> str:
+    """«· router a 2964 ms (troppo lento per il video)», o niente se il numero non c'è."""
+    ms = rete.get("ritardo")
+    if ms is None:
+        return ""
+    return f" · router a {int(ms)} ms" + (" (troppo lento per il video)" if int(ms) >= LENTO else "")
+
+
 def in_parole(rete: dict) -> str:
     """«cavo (eth0)», «Wi-Fi «CasaMia» · 68 % (wlan0)»: per il comando ``stato``, letto da una persona."""
     rete = dict(rete or {})
@@ -109,13 +138,38 @@ def in_parole(rete: dict) -> str:
     dove = f" ({scheda})" if scheda else ""
     if tipo == "cavo":
         riserva = " · Wi-Fi di riserva" if rete.get("riserva") == "wifi" else ""
-        return f"cavo{dove}{riserva}"
+        return f"cavo{dove}{riserva}{_quanto_ritarda(rete)}"
     if tipo != "wifi":
         return "nessuna scheda di rete è su"
     pezzi = [f"Wi-Fi «{rete['rete']}»" if rete.get("rete") else "Wi-Fi"]
     if rete.get("segnale") is not None:
         pezzi.append(f"{int(rete['segnale'])} %" + ("  (debole: spostalo)" if int(rete["segnale"]) < 40 else ""))
-    return " · ".join(pezzi) + dove
+    return " · ".join(pezzi) + dove + _quanto_ritarda(rete)
+
+
+def ritardo_al_router(percorso: Path | None = None, adesso: float | None = None) -> int | None:
+    """Quanti millisecondi ci mette il router a rispondere, o ``None`` se non si sa.
+
+    Il 12/12/2026 un router che rispondeva in **tre secondi** ha tenuto una camera offline per una
+    giornata, e nessuno dei due lati lo sapeva: il nodo scriveva «il router non risponde» (la sua
+    pazienza era di due secondi) e Mirto diceva «nessuna immagine». Due sintomi veri e una causa
+    invisibile, perché il numero non usciva da nessuna parte. Questo è il numero.
+
+    Non solleva mai, e in caso di dubbio dice ``None``: un ritardo inventato manderebbe un avviso
+    sbagliato a chi sta in casa, che è peggio di nessun avviso.
+    """
+    percorso = percorso or RITARDO
+    try:
+        testo = percorso.read_text(encoding="utf-8").strip()
+        eta = (adesso if adesso is not None else time.time()) - percorso.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+    if eta > RITARDO_SCADE or eta < -RITARDO_SCADE:
+        return None
+    try:
+        return max(0, int(testo))
+    except ValueError:
+        return None
 
 
 def _nome_rete(scheda: str) -> str:
@@ -127,8 +181,15 @@ def _nome_rete(scheda: str) -> str:
         return ""
 
 
-def stato_rete(radice: Path | None = None, wireless: Path | None = None, nome_rete=None) -> dict:
-    """Com'è attaccato il nodo, pronto da mettere nello stato. Non solleva mai: al peggio dice "" ."""
+def stato_rete(radice: Path | None = None, wireless: Path | None = None, nome_rete=None,
+               ritardo: Path | None = None) -> dict:
+    """Com'è attaccato il nodo, pronto da mettere nello stato. Non solleva mai: al peggio dice "" .
+
+    Il ritardo verso il router viaggia qui dentro perché è la stessa domanda — «da dove arrivava?» —
+    vista dall'altro lato: il tipo e il segnale dicono *com'è attaccato*, il ritardo dice *se regge*.
+    Il 12/12 un segnale ottimo e tre secondi di ritardo stavano nello stesso minuto, e chi guardava
+    solo il segnale non poteva capirlo.
+    """
     try:
         schede = schede_da_sistema(radice)
         try:
@@ -136,9 +197,10 @@ def stato_rete(radice: Path | None = None, wireless: Path | None = None, nome_re
         except OSError:
             segnali = {}
         prima = come_e_attaccato(schede, segnali)
-        if prima["tipo"] != "wifi":
-            return prima
-        cerca = nome_rete or _nome_rete
-        return come_e_attaccato(schede, segnali, cerca(prima["scheda"]))
+        if prima["tipo"] == "wifi":
+            cerca = nome_rete or _nome_rete
+            prima = come_e_attaccato(schede, segnali, cerca(prima["scheda"]))
+        prima["ritardo"] = ritardo_al_router(ritardo)
+        return prima
     except Exception:  # noqa: BLE001
-        return {"tipo": "", "scheda": "", "rete": "", "segnale": None, "riserva": ""}
+        return {"tipo": "", "scheda": "", "rete": "", "segnale": None, "riserva": "", "ritardo": None}

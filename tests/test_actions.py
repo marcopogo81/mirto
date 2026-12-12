@@ -931,8 +931,62 @@ class DiagnosiNodoTest(unittest.TestCase):
         for rete in ({"tipo": "wifi", "rete": "CasaMia", "segnale": 74},
                      {"tipo": "wifi", "rete": "CasaMia", "segnale": None},
                      {"tipo": "cavo", "riserva": "wifi"},
+                     {"tipo": "wifi", "rete": "CasaMia", "segnale": 74, "ritardo": 4},
                      {"tipo": ""}, {}):
             self.assertEqual(self.guai(dict(self.STATO, rete=rete)), [], rete)
+
+    # --- Il segnale dice una cosa, il ritardo un'altra -----------------------------------------------
+    #
+    # Il 12/12/2026 una camera è stata offline una giornata con **il segnale ottimo**: −74 dBm, identico
+    # ai minuti in cui funzionava, porte aperte, nessun pacchetto perso. Il router rispondeva in tre
+    # secondi. L'avviso del segnale debole ha taciuto — correttamente, il segnale era a posto — e Mirto
+    # sapeva dire solo «nessuna immagine», che è il sintomo. Queste prove tengono in piedi la causa.
+
+    def test_un_router_che_risponde_in_tre_secondi_e_un_errore_non_un_avviso(self):
+        """Con il segnale a posto: è il caso del 12/12, e prima di oggi qui non compariva niente."""
+        guai = self.guai(dict(self.STATO, rete={"tipo": "wifi", "rete": "CasaMia", "segnale": 74,
+                                                "ritardo": 2964}))
+        self.assertEqual([g["livello"] for g in guai], ["errore"],
+                         "a tre secondi la camera non funziona: non è un «va sistemato», è rotto")
+        self.assertIn("2964", guai[0]["testo"])
+        self.assertIn("ms", guai[0]["testo"])
+        self.assertIn("in rete", guai[0]["testo"],
+                      "il punto è proprio che il nodo sembra sano: va detto, o l'avviso non si crede")
+        # Il 12/12 la guardia del nodo ha riavviato la macchina due volte su questo guasto, senza che
+        # servisse a niente. Chi legge l'avviso farebbe lo stesso, e perderebbe la serata: il rimedio
+        # deve toglierglielo dalla testa, non lasciarglielo provare.
+        self.assertIn("non si risolve riavviando", guai[0]["rimedio"],
+                      "il rimedio lascia credere che un riavvio possa raddrizzare una latenza")
+        for parola in ("cavo", "vicino"):
+            self.assertIn(parola, guai[0]["rimedio"], "il rimedio è fisico e va detto quale")
+
+    def test_un_collegamento_che_fatica_si_dice_prima_che_la_camera_sparisca(self):
+        """Mezzo secondo non ferma ancora un video, ma è la strada per i tre secondi: si dice adesso."""
+        guai = self.guai(dict(self.STATO, rete={"tipo": "wifi", "rete": "CasaMia", "segnale": 74,
+                                                "ritardo": 500}))
+        self.assertEqual([g["livello"] for g in guai], ["avviso"])
+        self.assertIn("500", guai[0]["testo"])
+
+    def test_un_nodo_che_non_sa_dire_il_ritardo_non_viene_accusato(self):
+        """Tutti i nodi fino all'API 1.15. «Non lo so» non è «sta male», e nemmeno «sta bene»."""
+        from mirto.actions.diagnosi import ritardo_del_router
+
+        for muto in ({}, None, {"tipo": "wifi"}, {"tipo": "wifi", "ritardo": None},
+                     {"tipo": "wifi", "ritardo": "non lo so"}, {"tipo": "wifi", "ritardo": True}):
+            self.assertIsNone(ritardo_del_router(muto), muto)
+        self.assertEqual(
+            self.guai(dict(self.STATO, rete={"tipo": "wifi", "rete": "CasaMia", "segnale": 74})), [])
+
+    def test_la_riga_in_rete_porta_il_ritardo_quando_il_nodo_lo_sa(self):
+        """La riga che si legge in Nodi: il numero va dove si guarda, non solo nel registro del nodo."""
+        from mirto.actions.diagnosi import rete_in_parole
+
+        self.assertEqual(rete_in_parole({"tipo": "wifi", "rete": "CasaMia", "segnale": 68,
+                                         "ritardo": 2964}),
+                         "Wi-Fi «CasaMia» · segnale 68 % · router a 2964 ms")
+        self.assertEqual(rete_in_parole({"tipo": "cavo", "ritardo": 2}), "cavo · router a 2 ms")
+        self.assertEqual(rete_in_parole({"tipo": "cavo"}), "cavo",
+                         "un nodo che non lo misura non deve guadagnarsi una coda vuota")
 
     def test_the_status_rows_say_how_it_is_attached_without_an_empty_tail(self):
         from mirto.actions.diagnosi import righe_stato

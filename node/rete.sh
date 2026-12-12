@@ -23,6 +23,30 @@
 RIASSOCIA=3        # minuti di guasto prima del primo rimedio  (riassociare la radio / rialzare le porte)
 RINNOVA=6          # … prima del secondo, più pesante          (NetworkManager / un altro tentativo)
 RIAVVIA=10         # … prima di riavviare la macchina
+
+# **Un ping che scade non vuol dire «non risponde»: vuol dire «più lento di così».**
+#
+# Il 12/12 questa guardia ha scritto `risponde=no` per 190 minuti, ha riassociato la radio, ha
+# riavviato NetworkManager e ha riavviato il nodo due volte. Il router rispondeva per tutto il tempo:
+# ci metteva tre secondi. Con `-W 2` un router così è muto per definizione, e il rimedio è scattato su
+# un collegamento che funzionava. *Un rimedio non deve poter diventare il guasto, e nemmeno una
+# misura* — e questa misura era peggio: diceva una cosa per un'altra.
+#
+# Nessuno poteva accorgersene, perché il battito scriveva un sì/no e mai **quanti millisecondi**. Un
+# numero dice da sé le tre cose diverse che il sì/no appiattiva in una:
+#
+#   ping=3ms      collegamento sano
+#   ping=2964ms   il router c'è, ma a questa latenza non passa un video
+#   ping=-        il router non ha risposto entro PAZIENZA secondi: quello è un buco
+#
+# La pazienza sta sopra i tre secondi visti il 12/12, perché la domanda della prima scala è «esisti?»,
+# non «sei in forma?»: alla seconda risponde il numero, e la risposta non è un riavvio.
+PAZIENZA=5
+# Dove si lascia il numero per chi lo deve leggere senza lanciare processi: `stato_rete` lo prende da
+# qui e lo passa a Mirto, che lo dice in parole. La misura si fa una volta sola, nel posto dove si
+# faceva già — due posti che misurano la stessa cosa non vanno mai d'accordo. In /run perché un numero
+# vecchio è una bugia: al riavvio deve sparire, e chi lo legge ne guarda comunque l'età.
+RITARDO="${MIRTO_RETE_RITARDO:-/run/mirto-rete-ritardo}"
 NON_PIU_DI_UNO=3600   # secondi fra due riavvii della macchina decisi da qui
 OGNI="${MIRTO_RETE_OGNI:-60}"   # secondi fra due battiti
 
@@ -105,7 +129,14 @@ un_giro() {
   fi
   ROUTER="$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')"
   RISPONDE=no
-  [ -n "$ROUTER" ] && ping -c 1 -W 2 "$ROUTER" >/dev/null 2>&1 && RISPONDE=si
+  # Il tempo si legge dalla risposta, non dal codice di uscita: «è arrivata una risposta» e «quanto ci
+  # ha messo» sono la stessa misura, e chiederle separatamente vorrebbe dire pingare due volte.
+  MS="$(                                                                                      \
+    [ -n "$ROUTER" ] && ping -c 1 -W "$PAZIENZA" "$ROUTER" 2>/dev/null                        \
+      | sed -n 's/.*time=\([0-9][0-9]*\)\(\.[0-9]*\)\{0,1\}[^0-9].*/\1/p' | head -1)"
+  [ -n "$MS" ] && RISPONDE=si
+  MS="${MS:--}"
+  echo "$MS" > "$RITARDO" 2>/dev/null || true
 
   BUCO=0
   if [ "$RISPONDE" = si ]; then
@@ -172,10 +203,10 @@ un_giro() {
   # L'alimentazione nella stessa riga: un calo di tensione spegne la radio prima di spegnere il nodo, e
   # `throttled` diverso da 0x0 lo dice. Senza questo, davanti a un buco non si saprebbe distinguere una
   # radio capricciosa da un alimentatore che non ce la fa.
-  printf 'vivo da %ss  radio=%s ssid=%s bssid=%s freq=%sMHz segnale=%s dBm rumore=%s dBm snr=%s  router=%s risponde=%s  buco=%smin  nome=%s porta%s=%s sordo=%smin  alimentazione=%s %s\n' \
+  printf 'vivo da %ss  radio=%s ssid=%s bssid=%s freq=%sMHz segnale=%s dBm rumore=%s dBm snr=%s  router=%s risponde=%s ping=%sms  buco=%smin  nome=%s porta%s=%s sordo=%smin  alimentazione=%s %s\n' \
     "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo '?')" "${RADIO:--}" "${SSID:--}" "${BSSID:--}" \
     "${FREQ:--}" "$SEGNALE" "${RUMORE:--}" "${SNR:--}" \
-    "${ROUTER:--}" "$RISPONDE" "$BUCO" "$NOME" "$PORTA_MIA" "$PORTA" "$SORDO" \
+    "${ROUTER:--}" "$RISPONDE" "$MS" "$BUCO" "$NOME" "$PORTA_MIA" "$PORTA" "$SORDO" \
     "$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2 || true)" \
     "$(vcgencmd measure_temp 2>/dev/null | cut -d= -f2 || true)"
 
