@@ -181,6 +181,59 @@ class IlFlussoPiccoloArrivaDalNodoNonDaMirtoTest(unittest.TestCase):
         cam = self._cam(percorso_basso="/cam-basso")
         self.assertEqual(camera_url("n.local", cam), "rtsp://n.local:8554/cam")
 
+    # --- e quello che il nodo smette di dichiarare, Mirto lo deve dimenticare -------------------
+    #
+    # Il 12/12 sera: il flusso piccolo e stato spento sul nodo perche il codificatore hardware del
+    # Raspberry non regge due codifiche H.264. Mirto aveva gia imparato
+    # `url_basso: rtsp://…/cam-basso` e ha continuato a chiederlo — e MediaMTX risponde **401** a un
+    # percorso che non esiste, per non rivelare quali percorsi ha. Quindi il registratore si
+    # arrendeva scrivendo «Server returned 401 Unauthorized (authorization failed)», su un difetto
+    # di configurazione: il messaggio mandava a cercare la causa in un altro posto.
+    #
+    # Il meccanismo che chiude quel giro c'era gia, con il commento giusto accanto, e **non aveva
+    # nessuna prova**: `grep url_basso tests/` non trovava niente. Queste sono quelle prove.
+
+    def _info(self, **extra_cam) -> dict:
+        return {"versione_api": "1.16", "host": "mirto-ingresso.local",
+                "indirizzi": ["192.168.1.18"],
+                "camere": [{"id": "cam", "nome": "cam", "rtsp_porta": 8554, "percorso": "/cam",
+                            **extra_cam}]}
+
+    def test_un_nodo_che_lo_dichiara_lo_fa_memorizzare(self):
+        nets, changed = sync_node_cameras([], NODE, self._info(percorso_basso="/cam-basso"))
+        self.assertTrue(changed)
+        self.assertEqual(nets[0].get("url_basso"), "rtsp://mirto-ingresso.local:8554/cam-basso")
+
+    def test_e_quando_il_nodo_smette_di_dichiararlo_il_campo_se_ne_va(self):
+        """Il giro vero del 12/12 sera, in due passaggi.
+
+        Senza questo, Mirto continua a chiedere un percorso che non esiste e si prende un 401 per
+        sempre: la registrazione di quella camera non riparte mai piu da sola, e il motivo scritto
+        nel registro parla di autorizzazioni invece che di un percorso mancante.
+        """
+        nets, _ = sync_node_cameras([], NODE, self._info(percorso_basso="/cam-basso"))
+        self.assertIn("url_basso", nets[0])
+
+        dopo, changed = sync_node_cameras(nets, NODE, self._info())
+        self.assertTrue(changed, "il nodo non lo dichiara piu e Mirto non si e accorto di niente")
+        self.assertNotIn("url_basso", dopo[0],
+                         "Mirto continua a chiedere il flusso piccolo: prendera 401 per sempre")
+        self.assertEqual(dopo[0]["url"], "rtsp://mirto-ingresso.local:8554/cam",
+                         "e intanto deve tornare a registrare il flusso grande, non niente")
+
+    def test_un_percorso_piccolo_che_cambia_nome_viene_seguito(self):
+        """Il nodo lo dichiara, quindi puo anche cambiarlo: Mirto copia, non ricompone."""
+        nets, _ = sync_node_cameras([], NODE, self._info(percorso_basso="/cam-basso"))
+        dopo, changed = sync_node_cameras(nets, NODE, self._info(percorso_basso="/cam-mini"))
+        self.assertTrue(changed)
+        self.assertEqual(dopo[0]["url_basso"], "rtsp://mirto-ingresso.local:8554/cam-mini")
+
+    def test_due_giri_di_fila_non_cambiano_niente(self):
+        """Un «changed» di troppo riscrive la configurazione e riapre i flussi a ogni battito."""
+        nets, _ = sync_node_cameras([], NODE, self._info(percorso_basso="/cam-basso"))
+        _, changed = sync_node_cameras(nets, NODE, self._info(percorso_basso="/cam-basso"))
+        self.assertFalse(changed)
+
 
 class ChiRegistraPreferisceIlFlussoPiccoloTest(unittest.TestCase):
     """Ma non quando qualcuno ha chiesto l'audio, e quello non è un dettaglio.

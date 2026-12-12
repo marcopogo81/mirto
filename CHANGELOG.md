@@ -416,6 +416,28 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   with the remedy spelled out — a cable or a closer spot, and explicitly **not** a reboot, because no
   reboot straightens out latency and the guard had already proved that twice in one night. Node API 1.16.
   Signal and latency are two different measurements, and that day the only one that mattered was the second.
+- **The small second stream is off: this hardware cannot encode twice.** It was decided and shipped the
+  same day — a second MediaMTX path on the same camera, so a computer on a weak Wi-Fi could record
+  something that fits the link while the node keeps full quality on its own disk. `mediamtx
+  --validate-conf` said `configuration file is valid`, and it was: the shape was right. On the Raspberry
+  it was not. From the minute that config went live, the node's log was
+  `encoder_hardware_h264_encode(): ioctl(VIDIOC_QBUF) failed` — **600 lines out of 604 in sixty
+  seconds** — and nobody could read the camera any more: not the computer, not the node's own recorder,
+  which opened and closed a connection to itself every minute. Two hardware H.264 encodes from one
+  sensor exhaust the encoder, and it does not fail at startup, it fails under a reader. Removing the
+  path brought the camera back immediately. Validating a config checks its form, not what the hardware
+  does with it; the feature now ships off, and turning it back on needs a mechanism that does not ask
+  the sensor for a second hardware encode — plus a test that watches it run.
+- **…and the node no longer promises a stream it does not serve.** This was the worse of the two
+  defects. Which paths exist was decided in the config generator; whether to *tell* the computer about
+  the small one was decided in another file, from a constant. When the first changed, the second kept
+  saying «I have a small stream» — and MediaMTX answers **401 Unauthorized** for a path that does not
+  exist, so as not to reveal which paths it has. So the recording gave up with «authorization failed»
+  on what was a missing path, and that message sends you looking at credentials. One constant now
+  decides both, read through its module rather than imported by value, because an import makes a copy
+  and a copy is how the two drifted apart in the first place. The mechanism that lets the computer
+  *forget* the small address when a node stops offering it already existed, correctly, and had no test
+  at all — it has four now, including the two-step round this evening actually took.
 
 ### This computer can send an alert
 

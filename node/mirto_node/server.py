@@ -87,6 +87,7 @@ from .audio import (BUILTIN_SOUNDS, OUTPUTS, RATE, AudioError, AudioPlayer, alsa
                     schermo_attaccato, siren_pcm, wav_to_pcm)
 from . import mixer
 from .cameras import board_model, find_cameras, host_addresses, host_name, rtsp_credentials
+from . import install_tools as _it
 from .install_tools import BASSO_PATH, CAMERA_PATH
 from .install_tools import FORMATI_BUONI, RESOLUTIONS, detect_sensor, host_slug, risoluzione_valida
 from .rete import stato_rete
@@ -1385,7 +1386,16 @@ class Node:
             #
             # Solo per la camera del Raspberry: il flusso piccolo lo fa il sensore dall ISP, quindi
             # esiste per `cam` e non per una camera IP di terzi che il nodo stesse ripubblicando.
-            if str(c.get("percorso") or "").strip("/") == CAMERA_PATH:
+            # **Si dichiara solo quello che la configurazione serve davvero.** Il 12/12 questa riga
+            # era un `if` sul percorso della camera e nient'altro: il nodo diceva a Mirto «ho un
+            # flusso piccolo» anche quando MediaMTX non aveva quel percorso. Mirto lo chiedeva,
+            # prendeva **401** — che MediaMTX risponde a un percorso che non esiste, per non rivelare
+            # quali percorsi ha — e si arrendeva dicendo «autorizzazione negata» su un difetto di
+            # configurazione. Adesso la stessa costante decide chi lo genera e chi lo dichiara.
+            # `_it.FLUSSO_PICCOLO` e non un nome importato: un `from … import FLUSSO_PICCOLO`
+            # farebbe una **copia** della decisione dentro questo modulo, cioè di nuovo due posti che
+            # devono restare d'accordo — il difetto esatto che questa riga è nata per chiudere.
+            if _it.FLUSSO_PICCOLO and str(c.get("percorso") or "").strip("/") == CAMERA_PATH:
                 cam["percorso_basso"] = "/" + BASSO_PATH
 
             if creds:

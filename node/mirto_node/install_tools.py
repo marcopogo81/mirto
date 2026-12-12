@@ -45,6 +45,36 @@ AUDIO_PATH = CAMERA_PATH + "-audio"
 BASSO_PATH = CAMERA_PATH + "-basso"
 BASSO_DEFAULTS = {"larghezza": 640, "altezza": 360, "fps": 10, "bitrate": 400}
 
+# **Il flusso piccolo è spento, e non per prudenza: questo ferro non lo regge.**
+#
+# Il 12/12/2026 alle 17:00 un aggiornamento ha messo nella configurazione del nodo di casa un
+# secondo percorso sulla stessa camera, con `rpiCameraSecondary: true` e `rpiCameraCodec:
+# hardwareH264`. Da quel minuto, nel registro di MediaMTX:
+#
+#     encoder_hardware_h264_encode(): ioctl(VIDIOC_QBUF) failed
+#     → 600 righe su 604 in sessanta secondi, il 99% di tutto il registro
+#
+# Non riusciva più a leggere la camera **nessuno**: né Mirto dal Mac, né il registratore interno del
+# nodo, che apriva e chiudeva connessioni su 127.0.0.1 ogni minuto. Due codifiche hardware H.264
+# dallo stesso sensore, su questo Raspberry, non si possono avere: il codificatore esaurisce i
+# buffer e il guasto non si manifesta subito, si manifesta sotto carico.
+#
+# **E `mediamtx --validate-conf` aveva risposto `configuration file is valid`.** Valida la *forma*
+# della configurazione, non quello che accade al ferro quando gira: ho preso quel sì per una prova
+# che funzionasse, ed è lo stesso difetto delle prove che leggono il sorgente invece del risultato.
+# Una verifica che tiene la forma e lascia passare il senso.
+#
+# Resta **una** costante, letta da tutti e due i posti che devono restare d'accordo: chi genera la
+# configurazione e chi la dichiara a Mirto (`server.py`). Il 12/12 erano due decisioni separate, e il
+# nodo ha continuato a dire «ho un flusso piccolo» per un percorso che MediaMTX non serviva più —
+# cosa che Mirto non può distinguere da un percorso protetto, perché MediaMTX risponde **401** a un
+# percorso che non esiste, per non rivelare quali percorsi ha. Mirto chiedeva, prendeva 401 e si
+# arrendeva, e il messaggio diceva «autorizzazione negata» su un difetto di configurazione.
+#
+# Per riaccenderlo non basta rimettere `True`: serve un meccanismo che non chieda al sensore una
+# seconda codifica hardware, e una prova che lo guardi **girare** su un nodo vero sotto un lettore.
+FLUSSO_PICCOLO = False
+
 
 CAM_AVAHI = """<?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
@@ -296,6 +326,10 @@ def mediamtx_yaml(cam: dict, user: str, password: str, tuning: str = "", rec_roo
     if tuning:
         lines.append(f"    rpiCameraTuningFile: {tuning}")
     # Il flusso piccolo: un percorso suo, senza registrazione (la piena qualita la registra il nodo).
+    # Spento di serie — `FLUSSO_PICCOLO`, in cima, racconta perche: su questo ferro una seconda
+    # codifica hardware H.264 manda in ginocchio il codificatore e nessuno riesce piu a leggere la
+    # camera. Il blocco resta scritto perche la forma e giusta ed e stata verificata sul nodo; e il
+    # ferro che non ce la fa, non la configurazione.
     basso = [
         f"  {BASSO_PATH}:",
         "    source: rpiCamera",
@@ -307,7 +341,7 @@ def mediamtx_yaml(cam: dict, user: str, password: str, tuning: str = "", rec_roo
         "    rpiCameraCodec: hardwareH264",
         f"    rpiCameraBitrate: {int(BASSO_DEFAULTS['bitrate']) * 1000}",
         f"    rpiCameraIDRPeriod: {max(1, int(BASSO_DEFAULTS['fps']) * 2)}",
-    ]
+    ] if FLUSSO_PICCOLO else []
     coda: list[str] = []
     if pub:
         # Nessun «source»: lo pubblica il servizio del nodo con ffmpeg (`flusso_audio.py`). Il percorso

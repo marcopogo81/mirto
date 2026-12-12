@@ -143,8 +143,11 @@ class NodeServiceTest(unittest.TestCase):
         self.assertEqual(st["host"], "mirto-ingresso.local")
         info = self.client.info()
         self.assertEqual(info["versione_api"], API_VERSION)
+        # Niente «percorso_basso»: il flusso piccolo e spento (il ferro non regge due codifiche
+        # hardware H.264 — vedi IlFlussoPiccoloPerIlWifiCheNonCeLaFaTest). E il punto non e che sia
+        # spento: e che il nodo **non dichiari** un percorso che MediaMTX non serve, perche Mirto
+        # chiedendolo si prende un 401 e lo racconta come «autorizzazione negata».
         self.assertEqual(info["camere"], [{"id": "cam", "nome": "cam", "rtsp_porta": 8554, "percorso": "/cam",
-                                           "percorso_basso": "/cam-basso",
                                            "utente": "mirto", "password": "segreta"}])
         self.assertEqual(info["tipo"], "raspberry")
         self.assertEqual({d["id"] if "id" in d else d["nome"] for d in info["dispositivi"]}, {"sirena", "luce_prova"})
@@ -3650,26 +3653,45 @@ class LaCodaCheButtavaFuoriChiLeggeTest(unittest.TestCase):
 
 
 class IlFlussoPiccoloPerIlWifiCheNonCeLaFaTest(unittest.TestCase):
-    """Deciso con Marco il 12/12/2026: *«vai con la 3»*, il secondo flusso a bassa qualità.
+    """Deciso con Marco il 12/12/2026 (*«vai con la 3»*), e **spento la sera dello stesso giorno**.
 
-    A −75 dBm sui 2,4 GHz il collegamento del nodo non porta il flusso a piena qualità: la
-    registrazione del Mac si rompeva ogni due minuti. Il nodo registra la piena qualità sul suo disco,
-    dove la camera è attaccata con un cavo piatto e non passa da nessuna radio; il Mac registra questo,
-    che ci sta dentro a qualunque Wi-Fi. Si tengono **entrambe** le copie previste da R5 — se rubano il
-    Mac il video è sul Raspberry e viceversa — senza riempire il canale.
+    L'idea era giusta e resta: a −75 dBm il collegamento del nodo non porta il flusso a piena
+    qualità, il nodo registra la piena qualità sul suo disco (camera sul cavo piatto, nessuna radio
+    in mezzo) e il Mac registra una copia piccola che ci sta dentro a qualunque Wi-Fi. Si tengono
+    entrambe le copie previste da R5 senza riempire il canale.
 
-    La forma della configurazione non l'abbiamo indovinata: l'ha detta MediaMTX stesso sul nodo di
-    Marco (`--validate-conf`, v1.21.2). Un secondo percorso con `rpiCameraSecondary: true` e i
-    parametri normali è valido; i parametri `rpiCameraSecondary*` sul percorso principale no
-    («unknown field»).
+    **Il ferro non la regge.** Alle 17:00 l'aggiornamento ha messo il secondo percorso sul nodo di
+    casa; da quel minuto MediaMTX ha scritto `encoder_hardware_h264_encode(): ioctl(VIDIOC_QBUF)
+    failed` **600 volte su 604 righe in sessanta secondi**, e la camera non si è più potuta leggere —
+    né da Mirto né dal registratore interno del nodo. Togliere quel percorso l'ha ridata subito.
+    Due codifiche hardware H.264 dallo stesso sensore, su questo Raspberry, non si possono avere.
+
+    E `mediamtx --validate-conf` aveva risposto `configuration file is valid`: la forma era giusta,
+    il comportamento no. **Una verifica che tiene la forma e lascia passare il senso** — lo stesso
+    difetto delle prove che leggono il sorgente invece del risultato.
+
+    Quindi queste prove fanno due lavori diversi:
+
+    * tengono **spento** quello che il ferro non regge, e legano chi genera a chi dichiara;
+    * tengono in piedi la **forma**, verificata sul nodo vero, forzando la costante — così il giorno
+      che esiste un meccanismo che non chiede una seconda codifica hardware, non si riparte da zero.
+      Non si saltano: una prova saltata è una prova che non gira.
     """
 
-    def _basso(self) -> dict:
+    def _yaml(self, piccolo: bool = True) -> str:
+        """La configurazione generata, con la decisione forzata: la forma si prova comunque."""
+        from unittest import mock
+
         from mirto_node import install_tools as it
 
-        y = it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+        with mock.patch.object(it, "FLUSSO_PICCOLO", piccolo):
+            return it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+
+    def _basso(self, piccolo: bool = True) -> dict:
+        from mirto_node import install_tools as it
+
         dentro, out = False, {}
-        for riga in y.splitlines():
+        for riga in self._yaml(piccolo).splitlines():
             if riga == f"  {it.BASSO_PATH}:":
                 dentro = True
                 continue
@@ -3679,6 +3701,50 @@ class IlFlussoPiccoloPerIlWifiCheNonCeLaFaTest(unittest.TestCase):
                 k, _, v = riga.strip().partition(": ")
                 out[k] = v
         return out
+
+    # --- quello che il ferro ha deciso ---------------------------------------------------------
+
+    def test_il_ferro_non_regge_due_codifiche_hardware_quindi_e_spento(self):
+        """600 errori del codificatore su 604 righe al minuto, e nessuno che riesce a leggere la camera."""
+        from mirto_node import install_tools as it
+
+        self.assertFalse(it.FLUSSO_PICCOLO,
+                         "il flusso piccolo è riaccenso: su questo ferro manda in ginocchio il "
+                         "codificatore hardware e nessuno riesce più a leggere la camera")
+        y = self._yaml(piccolo=False)
+        self.assertNotIn(f"  {it.BASSO_PATH}:", y, "il percorso viene generato comunque")
+        self.assertEqual(y.count("rpiCameraCodec: hardwareH264"), 0,
+                         "la configurazione chiede ancora una seconda codifica hardware")
+
+    def test_chi_genera_e_chi_dichiara_decidono_insieme(self):
+        """**Il difetto peggiore della serata**, e non era il codificatore.
+
+        Il nodo diceva a Mirto «ho un flusso piccolo» basandosi su una costante sua, non su quello
+        che MediaMTX serviva davvero. Mirto chiedeva quel percorso, MediaMTX rispondeva **401** — che
+        risponde anche a un percorso che non esiste, per non rivelare quali percorsi ha — e Mirto si
+        arrendeva scrivendo «autorizzazione negata» su un difetto di configurazione. Il messaggio
+        mandava a cercare la causa in un altro posto.
+
+        Qui si pretende che le due cose si muovano insieme, in **entrambi** i versi.
+        """
+        from unittest import mock
+
+        from mirto_node import install_tools as it
+
+        for piccolo in (False, True):
+            with mock.patch.object(it, "FLUSSO_PICCOLO", piccolo):
+                generato = f"  {it.BASSO_PATH}:" in it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+                node = Node("Ingresso", "", {}, None, addresses=lambda: ["192.168.1.9"],
+                            cameras=lambda: [{"nome": "Cam", "porta": 8554,
+                                              "percorso": "/" + it.CAMERA_PATH}])
+                camere = node.info().get("camere") or []
+                dichiarato = any("percorso_basso" in c for c in camere)
+                self.assertEqual(generato, dichiarato,
+                                 f"con FLUSSO_PICCOLO={piccolo} il nodo genera={generato} e "
+                                 f"dichiara={dichiarato}: il nodo promette a Mirto un percorso che "
+                                 f"non serve, e Mirto si prende un 401 che sembra un altro guasto")
+
+    # --- la forma, verificata sul nodo vero, che non si butta -----------------------------------
 
     def test_c_e_un_secondo_percorso_ed_e_un_flusso_secondario(self):
         b = self._basso()
