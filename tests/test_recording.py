@@ -1277,6 +1277,8 @@ class NodoFinto:
         # l'elenco e lo scaricamento può passare un minuto. Rispondono 404, come il nodo vero.
         self.svaniti: set[str] = set()
         self.guasti: set[str] = set()     # nomi su cui il collegamento cade: un guasto, non un 404
+        self.chiamate: list[str] = []     # ogni richiesta partita, anche quelle che non finiscono
+        self.dopo_il_download = None      # per far cadere la camera *fra* un file e l'altro
 
     def recordings(self, t0=None, t1=None):
         if self.esplode:
@@ -1287,8 +1289,14 @@ class NodoFinto:
                              if (t0 is None or b >= t0) and (t1 is None or a <= t1)]}
 
     def download_recording(self, name, dest, stop=None):
+        self.chiamate.append(name)
         if self.prima_del_download is not None:
             self.prima_del_download(stop)
+        # **Come il nodo vero**: `stop` viene consultato ogni 256 KB, e se si accende a meta' il
+        # file resta nel temporaneo e la chiamata muore con «Download interrotto». Un finto che
+        # ignorasse lo stop renderebbe verdi delle prove che sul campo non proteggono niente.
+        if stop is not None and stop.is_set():
+            raise NodeError(f"Download dello spezzone {name} interrotto")
         if name in self.svaniti:
             raise NodeError(f"Nodo {self.node.name}: 404 spezzone sconosciuto", {"stato_http": 404})
         if name in self.guasti:
@@ -1297,6 +1305,8 @@ class NodoFinto:
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_bytes(b"x" * byte)
         self.scaricati.append(name)
+        if self.dopo_il_download is not None:
+            self.dopo_il_download(name)
         return byte
 
 
@@ -1319,9 +1329,11 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
 
     T = 1_800_000_000.0
 
-    def banco(self, tmp, ora, spezzoni, **cfg):
+    def banco(self, tmp, ora, spezzoni, stato="online", **cfg):
         mgr, sources = make_manager(tmp, lambda: ora[0], **{"mode": "continuous", **cfg})
-        sources["cam"] = N(info=N(name="Porta"))
+        # `status` come lo pubblica CameraSource: «online», «offline», «connecting». Di serie in
+        # linea, perché queste prove parlano della copia e non della camera.
+        sources["cam"] = N(info=N(name="Porta"), status=stato)
         nodo = NodoFinto(spezzoni)
         mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
         return mgr, nodo
@@ -1470,6 +1482,103 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
             ora[0] = self.T + 60 + M.SPECCHIO_FINESTRA + 60      # quel minuto è uscito dalla finestra
             mgr.un_giro_di_specchio()
             self.assertEqual(mgr._specchio_fatti["cam"], {}, "la memoria dei nomi cresce senza fine")
+
+    # --- la precedenza alla diretta ---------------------------------------------------------------
+    def test_con_la_camera_offline_non_si_copia_niente(self):
+        """**Il difetto che il 12/12 alle 22:55 ha fatto sparire la camera di casa di Marco.**
+
+        Appena riaperto Mirto la memoria dei nomi era vuota, lo specchio si è trovato davanti 170
+        spezzoni da recuperare e li ha tirati senza una pausa. Quel collegamento porta **un flusso
+        solo** — 116 KB/s misurati, 90 ne costa uno — e il flusso se l'è preso la copia:
+
+            22:55:09  Camera Porta: impossibile aprire la camera
+            22:55:45  impossibile aprire la camera
+            22:56:21  impossibile aprire la camera        (ogni trenta secondi, per cinque minuti)
+
+        Il rimedio non è un acceleratore più piccolo: con un flusso solo disponibile qualunque limite
+        lascia uno dei due a secco. È una precedenza, e ce l'ha l'immagine che l'utente sta guardando.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096)], stato="offline")
+            with self.assertLogs("mirto.recording.manager", "INFO") as registro:
+                self.assertEqual(mgr.un_giro_di_specchio(), 0, "copia mentre la camera non si vede")
+            self.assertEqual(nodo.scaricati, [])
+            self.assertEqual(nodo.chiesti, [], "chiede al nodo l'elenco anche se poi non copierebbe")
+            self.assertTrue(any("in pausa" in r for r in registro.output), "cede il passo in silenzio")
+
+    def test_se_la_camera_cade_mentre_copio_mollo_il_giro(self):
+        """E la riprova non è al giro dopo: si sta fermi un po', o si ricomincia a litigare."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            sorgente = mgr.cameras.sources["cam"]
+
+            # Il primo spezzone passa; subito dopo la diretta non ce la fa più e la camera cade.
+            def cade_dopo_il_primo(_stop):
+                if nodo.scaricati:
+                    sorgente.status = "offline"
+            nodo.prima_del_download = cade_dopo_il_primo
+
+            self.assertEqual(mgr.un_giro_di_specchio(), 1, "continua a copiare con la camera caduta")
+            self.assertEqual(len(nodo.scaricati), 1, "ha tirato altri file mentre la camera era giù")
+            # E adesso riposa: un giro subito dopo non deve ripartire, anche se la camera è tornata.
+            sorgente.status = "online"
+            nodo.prima_del_download = None
+            self.assertEqual(mgr.un_giro_di_specchio(), 0, "riprova subito, e ricomincia il litigio")
+            ora[0] += M.SPECCHIO_RIPOSO + 1
+            self.assertEqual(mgr.un_giro_di_specchio(), 2, "dopo il riposo non riprende più")
+
+    def test_se_la_camera_e_gia_giu_non_si_bussa_nemmeno(self):
+        """La camera cade **fra** un file e l'altro: il giro finisce senza aprire un'altra richiesta.
+
+        Senza questo controllo lo specchio partirebbe lo stesso con lo spezzone dopo e si fermerebbe
+        solo al primo blocco, cioe' dopo aver aperto una connessione e chiesto il file — lavoro
+        buttato proprio sul collegamento che sta gia' annaspando. Si vede solo contando le
+        **richieste partite**, non i file arrivati: i due numeri sono diversi, ed e' quello il punto.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            sorgente = mgr.cameras.sources["cam"]
+            nodo.dopo_il_download = lambda _n: setattr(sorgente, "status", "offline")
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
+            self.assertEqual(nodo.chiamate, [name_at(self.T + 120)],
+                             "ha bussato per un altro spezzone con la camera gia' giu'")
+
+    def test_uno_spezzone_si_molla_anche_a_meta(self):
+        """**Non si aspetta la fine dei 5 MB.** Lo ``stop`` che si passa allo scaricamento viene
+        consultato ogni 256 KB: se la camera cade a metà file, il collegamento torna libero in un
+        attimo invece che fra un minuto. E nell'archivio non entra niente di troncato, perché il
+        pezzo scaricato resta nel temporaneo.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            sorgente = mgr.cameras.sources["cam"]
+            visto = {}
+
+            def cade_a_meta(stop):
+                sorgente.status = "offline"
+                visto["stop_acceso"] = stop.is_set()   # lo scaricamento lo consulta e si ferma
+            nodo.prima_del_download = cade_a_meta
+            self.assertEqual(mgr.un_giro_di_specchio(), 0)
+            self.assertTrue(visto.get("stop_acceso"),
+                            "lo stop passato allo scaricamento non si accende quando la camera cade")
+            self.assertEqual(mgr.store.segments("cam"), [], "un file troncato è finito nell'archivio")
+            self.assertGreater(mgr._specchio_riposo.get("cam", 0), ora[0], "non si riposa: ritenterà subito")
+
+    def test_una_camera_senza_stato_non_blocca_la_copia(self):
+        """Stato sconosciuto non vuol dire «offline»: non si decide sul nulla, e si copia."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)], stato="")
+            self.assertEqual(mgr.un_giro_di_specchio(), 1)
 
     def test_lo_spezzone_che_il_nodo_sta_ancora_scrivendo_si_lascia_stare(self):
         """Un file troncato nell'archivio resterebbe troncato per sempre: nessuno lo riscarica."""
