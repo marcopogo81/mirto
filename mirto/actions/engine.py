@@ -608,6 +608,19 @@ class ActionEngine:
             return None
         return node_camera_url(net, node, self.node_info.get(str(net["node"])) or {})
 
+    def node_basso_url(self, cam_id: str) -> str:
+        """L'indirizzo del **flusso piccolo** di una camera di nodo, se quel nodo ne dichiara uno.
+
+        Vuoto per tutto il resto: una camera USB, una camera IP di terzi, o un nodo con una versione
+        piu' vecchia dell'API 1.15. L'indirizzo lo tiene la configurazione della camera — ce l'ha messo
+        `node_cameras.sync`, copiandolo da quello che il nodo dichiara — e non lo componiamo qui: un
+        percorso costruito da Mirto sarebbe un secondo posto che dice la stessa cosa.
+        """
+        net = next((n for n in self.config.get("cameras.network") or [] if f"net:{n.get('id')}" == cam_id), None)
+        if not net or not net.get("node"):
+            return ""
+        return str(net.get("url_basso") or "")
+
     def node_audio_url(self, cam_id: str) -> str:
         """L'indirizzo del flusso **con l'audio** di una camera di nodo, se quel nodo lo sta pubblicando.
 
@@ -1864,6 +1877,10 @@ def enable_actions(core, **kwargs) -> ActionEngine:
     rec = getattr(core, "recording", None)
     if rec is not None:   # e chi registra chiede al motore se quel nodo sta pubblicando l'audio
         rec.audio_resolver = core.actions.node_audio_url
+        # ...e quale flusso registrare: per una camera di nodo, quello piccolo (API 1.15), che ci sta
+        # dentro al collegamento. La piena qualita' la registra il nodo sul suo disco.
+        rec.basso_resolver = core.actions.node_basso_url
         for r in rec.recorders.values():
             r.audio_resolver = rec.audio_resolver
+            r.basso_resolver = rec.basso_resolver
     return core.actions

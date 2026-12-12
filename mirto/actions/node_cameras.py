@@ -33,9 +33,23 @@ def _unique_id(base: str, nets: list[dict]) -> str:
     return cid
 
 
-def camera_url(host: str, cam: dict) -> str:
-    """rtsp://host:porta/percorso — senza utente e password (quelle stanno nel portachiavi)."""
-    path = str(cam.get("percorso") or "/")
+def camera_url(host: str, cam: dict, basso: bool = False) -> str:
+    """rtsp://host:porta/percorso — senza utente e password (quelle stanno nel portachiavi).
+
+    ``basso``: il **flusso piccolo**, se il nodo ne dichiara uno (API 1.15), altrimenti stringa vuota.
+    Il percorso lo dice il nodo e non lo componiamo qui: un indirizzo costruito da Mirto sarebbe un
+    secondo posto che dice la stessa cosa, e il giorno che il nodo cambia quel nome i due non
+    andrebbero più d'accordo — chi lo sa è chi lo serve.
+    """
+    # Scritto in due rami e non in una riga: con `x if basso else y or "/"` l'`or` lega solo al ramo
+    # del grande, quindi un nodo senza flusso piccolo dava `str(None)` e usciva «rtsp://host:8554/None»
+    # — un indirizzo plausibile che non risponde. Una prova l'ha preso al primo giro.
+    if basso:
+        path = str(cam.get("percorso_basso") or "")
+        if not path:
+            return ""
+    else:
+        path = str(cam.get("percorso") or "/")
     path = path if path.startswith("/") else "/" + path
     return f"rtsp://{host}:{int(cam.get('rtsp_porta') or cam.get('porta') or 554)}{path}"
 
@@ -102,6 +116,7 @@ def sync_node_cameras(nets: list[dict], node: dict, info: dict, secrets=None) ->
     for cam in cams:
         cid = str(cam.get("id") or cam.get("nome") or "cam")
         url = camera_url(host, cam)
+        url_basso = camera_url(host, cam, basso=True)
         creds = camera_credentials(cam)
         mine = next((n for n in nets if str(n.get("node")) == nid and str(n.get("node_cam")) == cid), None)
         if mine is None and cam.get("percorso") in legacy_by_path:
@@ -114,12 +129,25 @@ def sync_node_cameras(nets: list[dict], node: dict, info: dict, secrets=None) ->
         if mine is None:
             label = node.get("name", nid) if len(cams) == 1 else f"{node.get('name', nid)} – {cam.get('nome', cid)}"
             new_id = _unique_id(label, nets)
-            nets.append({"id": new_id, "name": label, "url": url, "node": nid, "node_cam": cid})
+            voce = {"id": new_id, "name": label, "url": url, "node": nid, "node_cam": cid}
+            if url_basso:
+                voce["url_basso"] = url_basso
+            nets.append(voce)
             remember(new_id, creds)
             changed = True
             continue
         if mine.get("url") != url and _same_except_host(mine.get("url", ""), url) is False:
             mine["url"] = url  # porta o percorso cambiati sul nodo
+            changed = True
+        # Il flusso piccolo arriva con l'aggiornamento del nodo: una camera abbinata prima lo impara
+        # al primo giro dopo, senza che nessuno la tocchi. E se il nodo torna a non dichiararlo
+        # (versione piu' vecchia rimessa), il campo se ne va e si registra di nuovo il grande: meglio
+        # un flusso che pesa di un indirizzo che non risponde.
+        if (mine.get("url_basso") or "") != url_basso:
+            if url_basso:
+                mine["url_basso"] = url_basso
+            else:
+                mine.pop("url_basso", None)
             changed = True
         if remember(mine.get("id"), creds):  # password della camera cambiata sul nodo: si riapre il flusso
             changed = True

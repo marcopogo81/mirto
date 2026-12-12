@@ -157,6 +157,8 @@ class RecordingManager:
         # Camera del nodo → indirizzo del flusso **con l'audio**, se quel nodo lo sta pubblicando.
         # La collega il motore delle azioni, che è l'unico che parla con i nodi.
         self.audio_resolver: Callable[[str], str] | None = None
+        # Il flusso piccolo di una camera di nodo: lo collega chi conosce le camere (vedi `core.py`).
+        self.basso_resolver: Callable[[str], str] | None = None
 
     # --- configurazione ---------------------------------------------------------
     def cfg(self, key: str, default=None):
@@ -300,6 +302,7 @@ class RecordingManager:
                                      local_max_width=int(self.cfg("local_max_width", 1280)))
                 rec.folder = folders[cid]
                 rec.audio_resolver = self.audio_resolver
+                rec.basso_resolver = self.basso_resolver
                 self.recorders[cid] = rec
                 new.append(rec)
         for rec in new:

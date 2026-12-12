@@ -87,6 +87,7 @@ from .audio import (BUILTIN_SOUNDS, OUTPUTS, RATE, AudioError, AudioPlayer, alsa
                     schermo_attaccato, siren_pcm, wav_to_pcm)
 from . import mixer
 from .cameras import board_model, find_cameras, host_addresses, host_name, rtsp_credentials
+from .install_tools import BASSO_PATH, CAMERA_PATH
 from .install_tools import FORMATI_BUONI, RESOLUTIONS, detect_sensor, host_slug, risoluzione_valida
 from .rete import stato_rete
 from .signing import Verifier
@@ -1377,6 +1378,16 @@ class Node:
         for c in self._cameras():
             cam = {"id": c.get("id") or c["nome"], "nome": c["nome"], "rtsp_porta": c["porta"],
                    "percorso": c["percorso"]}
+            # **Il flusso piccolo, dichiarato dal nodo** (API 1.15). Mirto non lo indovina dal nome:
+            # un percorso costruito da Mirto sarebbe un secondo posto che dice la stessa cosa, e il
+            # giorno che il nodo cambia il nome del percorso i due non andrebbero piu d accordo. Chi
+            # lo sa e chi lo serve.
+            #
+            # Solo per la camera del Raspberry: il flusso piccolo lo fa il sensore dall ISP, quindi
+            # esiste per `cam` e non per una camera IP di terzi che il nodo stesse ripubblicando.
+            if str(c.get("percorso") or "").strip("/") == CAMERA_PATH:
+                cam["percorso_basso"] = "/" + BASSO_PATH
+
             if creds:
                 cam["utente"], cam["password"] = creds
             cams.append(cam)

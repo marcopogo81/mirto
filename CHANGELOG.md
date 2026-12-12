@@ -66,6 +66,17 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **And the Mac now records that small stream instead of the big one** (node API 1.15). The node
+  *declares* the small path next to the camera; Mirto copies it and never composes it, because a path
+  built on this side would be a second place saying the same thing, and the day the node renamed it the
+  recording would point at an address that is plausible and mute. One thing it does not do: override
+  somebody's explicit choice. If a node is publishing the microphone alongside the video — off by
+  default, turned on per node by a person — that stream wins over the small one. We pick the small
+  stream to make a recording fit a thin link; a human picked the audio. Taking the audio away to save
+  bandwidth, without saying so, is how you teach someone to stop trusting the program.
+  A test caught a defect in this on the first run: `x if basso else y or "/"` binds the `or` to the
+  wrong branch, so a node without a small stream produced `rtsp://host:8554/None` — an address that
+  looks right and answers nothing.
 - **Mirto no longer keeps its own faults to itself.** Marco, 12 December, after a whole night: the
   recording of one camera had been broken for **eight hours** and had restarted twenty-six times. Mirto
   knew every single time, and every single time it said nothing — the warning went through

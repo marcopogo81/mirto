@@ -144,6 +144,7 @@ class NodeServiceTest(unittest.TestCase):
         info = self.client.info()
         self.assertEqual(info["versione_api"], API_VERSION)
         self.assertEqual(info["camere"], [{"id": "cam", "nome": "cam", "rtsp_porta": 8554, "percorso": "/cam",
+                                           "percorso_basso": "/cam-basso",
                                            "utente": "mirto", "password": "segreta"}])
         self.assertEqual(info["tipo"], "raspberry")
         self.assertEqual({d["id"] if "id" in d else d["nome"] for d in info["dispositivi"]}, {"sirena", "luce_prova"})

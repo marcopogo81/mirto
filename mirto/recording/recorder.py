@@ -119,6 +119,10 @@ class CameraRecorder:
         # c'è niente da prendere. Arriva da fuori (il motore delle azioni la collega) perché saperlo
         # vuol dire chiedere al nodo, e un registratore non parla con i nodi.
         self.audio_resolver = None
+        # Il **flusso piccolo** di una camera di nodo, se il nodo ne dichiara uno (API 1.15). Arriva da
+        # fuori come l'audio, e per la stessa ragione: saperlo vuol dire guardare la configurazione
+        # delle camere, e un registratore non ci guarda.
+        self.basso_resolver = None
         self.store = store
         self.ffmpeg = ffmpeg
         self.segment_seconds = segment_seconds
@@ -321,6 +325,20 @@ class CameraRecorder:
             log.debug("Flusso con audio di %s non disponibile", self.name, exc_info=True)
             return ""
 
+    def _url_piccolo(self) -> str:
+        """L'indirizzo del flusso piccolo della camera, o "" se non ce n'e' uno.
+
+        Come per l'audio: non solleva mai. Se non si sa, si registra quello che si registrava prima —
+        un flusso che pesa e' meglio di una registrazione che non parte.
+        """
+        if self.basso_resolver is None:
+            return ""
+        try:
+            return str(self.basso_resolver(self.cam_id) or "")
+        except Exception:  # noqa: BLE001
+            log.debug("Flusso piccolo di %s non disponibile", self.name, exc_info=True)
+            return ""
+
     def _probe_codec(self, url: str) -> str:
         """Codec video del flusso ("h264", "hevc"…), letto una volta per indirizzo."""
         if url not in self._codec:
@@ -352,8 +370,19 @@ class CameraRecorder:
         # esplicita, per nodo, spenta di serie: qui non si decide niente, si usa quello che il nodo
         # dice di stare pubblicando.
         con_audio = self._url_con_audio()
+        piccolo = "" if con_audio else self._url_piccolo()
         if con_audio:
+            # **L'audio vince sul flusso piccolo**, e non e' una svista. Il flusso piccolo lo
+            # scegliamo noi per far stare la registrazione dentro un collegamento stretto; l'audio
+            # nelle registrazioni lo accende una persona, per nodo, e di serie e' spento. Una scelta
+            # esplicita batte un'ottimizzazione automatica: se qualcuno ha chiesto l'audio e noi
+            # glielo togliessimo per risparmiare banda, avrebbe ragione a non fidarsi piu'.
             url = con_audio
+        elif piccolo:
+            # Il flusso che ci sta dentro al collegamento. Il nodo continua a registrare la piena
+            # qualita' sul suo disco: qui si registra la copia che viaggia, non quella che conta.
+            url = piccolo
+            indirizzo = piccolo
             # «?» perché l'audio può non esserci in questo istante (il muxer sul nodo è appena
             # ripartito): senza, ffmpeg morirebbe e si perderebbe anche il video.
             audio = ["-map", "0:a:0?", "-c:a", "copy"]

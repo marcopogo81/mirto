@@ -142,3 +142,96 @@ class EngineSyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IlFlussoPiccoloArrivaDalNodoNonDaMirtoTest(unittest.TestCase):
+    """La metà Mirto della decisione del 12/12: registrare il flusso piccolo delle camere dei nodi.
+
+    Il percorso lo **dichiara il nodo** (`percorso_basso`, API 1.15) e Mirto lo copia. Comporlo qui
+    sarebbe un secondo posto che dice la stessa cosa: il giorno che il nodo cambia quel nome, i due
+    non andrebbero più d'accordo e la registrazione punterebbe a un indirizzo che non risponde —
+    plausibile, e muto.
+    """
+
+    def _cam(self, **extra) -> dict:
+        return {"id": "cam", "nome": "cam", "rtsp_porta": 8554, "percorso": "/cam", **extra}
+
+    def test_l_indirizzo_piccolo_e_quello_che_dice_il_nodo(self):
+        from mirto.actions.node_cameras import camera_url
+
+        cam = self._cam(percorso_basso="/un-nome-che-non-ci-aspettiamo")
+        self.assertEqual(camera_url("n.local", cam, basso=True),
+                         "rtsp://n.local:8554/un-nome-che-non-ci-aspettiamo",
+                         "l'indirizzo non è quello dichiarato dal nodo: qualcuno lo ricompone")
+
+    def test_un_nodo_che_non_lo_dichiara_non_ne_ha_uno(self):
+        """E soprattutto non deve uscire «rtsp://host:8554/None», che è un indirizzo plausibile e muto.
+
+        È il difetto che una prova ha preso al primo giro: `x if basso else y or "/"` lega l'`or` al
+        ramo sbagliato, e `str(None)` vale `"None"`.
+        """
+        from mirto.actions.node_cameras import camera_url
+
+        self.assertEqual(camera_url("n.local", self._cam(), basso=True), "")
+        self.assertEqual(camera_url("n.local", self._cam(percorso_basso=""), basso=True), "")
+
+    def test_il_grande_resta_quello_di_prima(self):
+        from mirto.actions.node_cameras import camera_url
+
+        cam = self._cam(percorso_basso="/cam-basso")
+        self.assertEqual(camera_url("n.local", cam), "rtsp://n.local:8554/cam")
+
+
+class ChiRegistraPreferisceIlFlussoPiccoloTest(unittest.TestCase):
+    """Ma non quando qualcuno ha chiesto l'audio, e quello non è un dettaglio.
+
+    Il flusso piccolo lo scegliamo **noi**, per far stare la registrazione dentro un collegamento
+    stretto. L'audio nelle registrazioni lo accende **una persona**, per nodo, e di serie è spento.
+    Una scelta esplicita batte un'ottimizzazione automatica: togliere l'audio a chi l'ha chiesto, per
+    risparmiare banda e senza dirglielo, è il modo di far smettere qualcuno di fidarsi.
+    """
+
+    def _rec(self, basso: str = "", audio: str = ""):
+        import types
+
+        from mirto.recording.recorder import CameraRecorder
+
+        r = CameraRecorder.__new__(CameraRecorder)
+        r.cam_id, r.name = "net:porta", "Porta"
+        r.basso_resolver = (lambda _c: basso) if basso else None
+        r.audio_resolver = (lambda _c: audio) if audio else None
+        r.source = types.SimpleNamespace(info=types.SimpleNamespace(url="rtsp://n.local:8554/cam"))
+        return r
+
+    def test_col_flusso_piccolo_registra_quello(self):
+        r = self._rec(basso="rtsp://n.local:8554/cam-basso")
+        self.assertEqual(r._url_piccolo(), "rtsp://n.local:8554/cam-basso")
+
+    def test_senza_flusso_piccolo_non_si_inventa_niente(self):
+        self.assertEqual(self._rec()._url_piccolo(), "")
+
+    def test_un_risolutore_che_esplode_non_ferma_la_registrazione(self):
+        """Una registrazione muta è un peccato; una che non parte è una casa non sorvegliata."""
+        r = self._rec()
+
+        def scoppia(_c):
+            raise RuntimeError("il nodo non risponde")
+
+        r.basso_resolver = scoppia
+        self.assertEqual(r._url_piccolo(), "", "un nodo che non risponde fa saltare la registrazione")
+
+    def test_l_audio_vince_sul_flusso_piccolo(self):
+        """Il guardiano della precedenza, letto dal codice: la riga che decide è un `elif`.
+
+        Se diventasse un `if` separato, o se l'ordine si invertisse, chi ha acceso l'audio si
+        ritroverebbe registrazioni mute senza che nulla sia cambiato nelle sue impostazioni.
+        """
+        import inspect
+
+        from mirto.recording.recorder import CameraRecorder
+
+        src = inspect.getsource(CameraRecorder._copy_once)
+        i_audio, i_basso = src.index("if con_audio:"), src.index("elif piccolo:")
+        self.assertLess(i_audio, i_basso, "il flusso piccolo viene scelto prima dell'audio chiesto")
+        self.assertIn('piccolo = "" if con_audio else self._url_piccolo()', src,
+                      "il flusso piccolo si cerca anche quando l'audio c'è: due strade per lo stesso posto")

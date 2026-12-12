@@ -3,4 +3,4 @@
 """Mirto Node: il servizio sul Raspberry che esegue le azioni chieste da Mirto."""
 
 __version__ = "0.13.0"
-API_VERSION = "1.14"
+API_VERSION = "1.15"   # il nodo dichiara il flusso piccolo della camera (percorso_basso)
