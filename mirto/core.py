@@ -88,7 +88,13 @@ class MirtoCore:
                                                **(dispatcher_kwargs or {}))
         from .recording.manager import RecordingManager  # noqa: PLC0415
 
-        self.recording = RecordingManager(self.config, self.cameras, data_dir(), notify=self.notifier.notify_text)
+        # `notify_salute` e non `notify_text`: era **questo** il filo che il 12/12/2026 ha tenuto Marco
+        # al buio per otto ore. La registrazione di una camera si fermava ogni due minuti, il
+        # registratore lo diceva, e l'avviso moriva qui perche' la protezione era spenta:
+        #     09:12:00  Sistema disinserito: avviso non inviato (⚠️ Registrazione di Porta ferma: ...)
+        # «Non sto registrando» non e' un evento della casa: e' Mirto che non sta facendo il suo lavoro.
+        self.recording = RecordingManager(self.config, self.cameras, data_dir(),
+                                          notify=self.notifier.notify_salute)
         self.recording.on_clip.append(self._clip_ready)
         self.recording.node_client_for = self._node_client_for
         from .telemetry import Telemetry  # noqa: PLC0415
@@ -236,7 +242,7 @@ class MirtoCore:
             self._offline_since.pop(cam_id, None)
             if cam_id in self._offline_alerted:
                 self._offline_alerted.discard(cam_id)
-                self.notifier.notify_text(_('✅ Camera {camera_name} di nuovo in linea', camera_name=self.camera_name(cam_id)))
+                self.notifier.notify_salute(_('✅ Camera {camera_name} di nuovo in linea', camera_name=self.camera_name(cam_id)))
 
     def _camera_state(self, cam_id: str, change: dict) -> None:
         if change.get("dark") is True:
@@ -707,7 +713,7 @@ class MirtoCore:
             for cam_id, since in list(self._offline_since.items()):
                 if now - since >= OFFLINE_ALERT_SECONDS and cam_id not in self._offline_alerted:
                     self._offline_alerted.add(cam_id)
-                    self.notifier.notify_text(_('⚠️ Camera {camera_name} non raggiungibile da 2 minuti', camera_name=self.camera_name(cam_id)))
+                    self.notifier.notify_salute(_('⚠️ Camera {camera_name} non raggiungibile da 2 minuti', camera_name=self.camera_name(cam_id)))
             if now - last_audio_sync >= 60:
                 last_audio_sync = now
                 try:

@@ -66,6 +66,51 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **Mirto no longer keeps its own faults to itself.** Marco, 12 December, after a whole night: the
+  recording of one camera had been broken for **eight hours** and had restarted twenty-six times. Mirto
+  knew every single time, and every single time it said nothing — the warning went through
+  `notify_text`, and the alarm was off: `Sistema disinserito: avviso non inviato (⚠️ Registrazione di
+  Porta ferma…)`. The gate makes sense for «someone is at the door»: at home with the alarm off, nobody
+  wants a message for every person who walks past. It makes no sense for «I am not recording». Two
+  different categories pushed down one channel, and the day you arm the system and need the footage,
+  there is none and nobody told you: **a surveillance program that hides its own faults is worse than
+  one that doesn't detect them**, because silence reads as «all fine». There is now a health channel
+  that never looks at the armed state — camera unreachable, node not answering, recording stopped, disk
+  full, and «somebody else paired with your node», which with the alarm off matters *more*, not less.
+  With a brake, because removing the gate alone would have been the usual remedy turning into the
+  fault: that same day the camera went offline and back 71 times, and seventy-one messages teach you
+  not to read messages. The same fault speaks once a quarter of an hour — and a test keeps that quarter
+  of an hour from quietly becoming eleven days, which would be the same defect wearing a number instead
+  of a gate.
+- **The retry that never backed off was wrong by four seconds.** `if time.monotonic() - t0 > 120:
+  backoff = 2.0` — an attempt that lasted more than two minutes counted as healthy and reset the wait.
+  In the log, the attempts lasted **124 seconds**: MediaMTX drops a slow reader shortly after two
+  minutes. So every attempt qualified as a success, the wait went back to two seconds, and the loop
+  hammered for eight hours — and each hammer-blow refilled the very channel that was causing the
+  failure. The ladder was there and never climbed a single rung, which is what makes it worth writing
+  down: nothing looked wrong in the code. An attempt now counts as healthy only if it lasts ten
+  minutes, and after five short attempts in a row the recording **gives up and says so**, retrying
+  every quarter of an hour instead of every two seconds. The decision is a pure function, so it is
+  tested exactly instead of running a loop and hoping about timing; one test replays those eight hours
+  and counts the restarts — about 140 before, under 60 now.
+- **The queue that threw the reader out.** `writeQueueSize` was the default 512, and when it fills
+  MediaMTX does not slow down: it **disconnects the reader**. That was the thread: queue full → reader
+  dropped → ffmpeg sees the end of the stream and exits with code 0 → Mirto restarts it two seconds
+  later → again, every two minutes, 113 sessions an hour, 2,500 «reader is too slow» an hour and 171 MB
+  of warnings on the node. A bigger queue absorbs the hiccups instead of ejecting whoever is reading.
+- **A small second stream from the node's camera, for the Wi-Fi that can't carry the big one.** The
+  node keeps recording full quality to its own disk, where the camera hangs off a ribbon cable and no
+  radio is in the path; the Mac records this one, which fits any link. Both copies that R5 promised are
+  kept — steal the Mac and the video is on the Raspberry, steal the Raspberry and the clips are on the
+  Mac — without filling the channel. The sensor's own ISP produces it, so there is no transcoding and no
+  extra CPU, and it is `hardwareH264` rather than M-JPEG, which is what `auto` means for a secondary
+  stream and which weighs *more* than H.264, not less. The shape of the config was not guessed: MediaMTX
+  itself was asked, on the real node, and answered that a second path with `rpiCameraSecondary: true`
+  is valid while `rpiCameraSecondary*` keys on the primary path are an «unknown field».
+- **And the installer now has the config validated before it goes into the house.** A wrong key means
+  MediaMTX doesn't start, which means the camera is off — and you'd find out because you can't see
+  anything, possibly the next day. The check reads MediaMTX's own sentence rather than its exit code,
+  because a rejected config came back with exit code 0.
 - **Signal alone is half a measurement, and on 12 December it was the half that didn't matter.** The node
   lost its router for 190 minutes out of 656, and the signal during those minutes was *identical* to the
   good ones: −74.5 dBm against −74.4, median −75 either way. A warning built on dBm — the one proposed on

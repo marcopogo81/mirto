@@ -548,3 +548,106 @@ class TelegramInfoTest(unittest.TestCase):
         self.assertFalse(users[2]["in_group"])
         self.assertTrue(users[3]["unknown"])
         bot.stop()
+
+
+class UnGuastoNonSiTaceMaiTest(unittest.TestCase):
+    """Marco, il 12/12/2026, dopo una notte intera: *«ho rilanciato… non capisco»*.
+
+    La registrazione di una camera era ferma **da otto ore**, e si era rotta ventisei volte. Mirto lo
+    sapeva ogni volta, e ogni volta se l'era tenuto per sé:
+
+        09:12:00  Sistema disinserito: avviso non inviato (⚠️ Registrazione di Porta ferma: ...)
+
+    Il cancello della protezione ha senso per «c'è qualcuno alla porta»: a casa, con l'allarme spento,
+    nessuno vuole un messaggio per ogni persona che passa. Non ha senso per «io non sto registrando».
+    Sono due categorie diverse infilate nello stesso canale, e il giorno che inserisci l'allarme e ti
+    serve il video, il video non c'è e **nessuno te l'ha detto**: un programma di sorveglianza che tace
+    i propri guasti è peggio di uno che non li rileva, perché il silenzio si legge come «tutto bene».
+    """
+
+    def _disp(self, clock=None):
+        from mirto.notify import dispatcher as dmod
+
+        d = tempfile.mkdtemp()
+        cfg = Config(Path(d) / "c.yaml")
+        cfg.set("actions.armed", False)        # **protezione spenta**: è tutto il punto
+        return dmod.NotificationDispatcher(cfg, mem_secrets(), None, BotHandlers(),
+                                           clock=clock or time.time)
+
+    def _coda(self, disp) -> list[str]:
+        fuori = []
+        while not disp._q.empty():
+            tipo, dato = disp._q.get_nowait()
+            if tipo == "text":
+                fuori.append(dato)
+        return fuori
+
+    def test_a_protezione_spenta_un_guasto_parte_comunque(self):
+        disp = self._disp()
+        self.assertFalse(disp.armed(), "la prova non prova niente con la protezione accesa")
+        disp.notify_salute("⚠️ Registrazione di Porta ferma: Operation timed out")
+        self.assertEqual(self._coda(disp), ["⚠️ Registrazione di Porta ferma: Operation timed out"],
+                         "Mirto sa di essere rotto e non lo dice")
+
+    def test_a_protezione_spenta_un_evento_continua_a_tacere(self):
+        """L'altra metà: il cancello resta dov'è utile, altrimenti si è solo spostato il difetto."""
+        disp = self._disp()
+        disp.notify_text("🚨 Intrusione confermata (Ingresso)")
+        self.assertEqual(self._coda(disp), [], "a casa disinserita arrivano gli avvisi degli eventi")
+
+    def test_lo_stesso_guasto_non_lo_ripete_settantuna_volta(self):
+        """Il 12/12 la camera è andata offline e tornata online **71 volte** in una mattina.
+
+        Togliere il cancello e basta sarebbe un rimedio che diventa il guasto: settantun messaggi
+        insegnano a non leggere i messaggi, ed è lo stesso difetto di prima visto dall'altra parte.
+        """
+        from mirto.notify.dispatcher import SALUTE_RIPETI_DOPO
+
+        orologio = Clock()
+        disp = self._disp(clock=orologio)
+        for _ in range(71):
+            orologio.t += 20          # ventitré minuti di sbattimenti, uno ogni venti secondi
+            disp.notify_salute("⚠️ Camera Porta non raggiungibile da 2 minuti")
+        quanti = len(self._coda(disp))
+        self.assertLessEqual(quanti, 2, f"settantun sbattimenti hanno prodotto {quanti} messaggi")
+        self.assertGreaterEqual(quanti, 1, "non ha detto niente")
+        # E quando il guasto è ancora lì dopo il quarto d'ora, lo ridice: un guasto che continua non
+        # deve diventare silenzio per sempre.
+        orologio.t += SALUTE_RIPETI_DOPO + 1
+        disp.notify_salute("⚠️ Camera Porta non raggiungibile da 2 minuti")
+        self.assertEqual(len(self._coda(disp)), 1, "dopo il quarto d'ora non lo ridice mai più")
+        # **E l'attesa deve essere umana.** La riga sopra chiede al codice quanto aspettare, così non
+        # invecchia se un giorno il quarto d'ora diventa dieci minuti — ma proprio per questo si
+        # adatterebbe anche a un'attesa di undici giorni, che non è «non ripetere troppo»: è «non
+        # dirlo mai più», cioè il difetto del 12/12 rimesso con un numero al posto di un cancello.
+        self.assertLessEqual(SALUTE_RIPETI_DOPO, 3600,
+                             "più di un'ora di silenzio su un guasto in corso non è un freno, è un bavaglio")
+        self.assertGreaterEqual(SALUTE_RIPETI_DOPO, 300,
+                                "meno di cinque minuti e un guasto che sbatte torna a fare rumore")
+
+    def test_due_guasti_diversi_si_dicono_entrambi(self):
+        orologio = Clock()
+        disp = self._disp(clock=orologio)
+        disp.notify_salute("⚠️ Registrazione di Porta ferma")
+        disp.notify_salute("⚠️ Nodo Ingresso non risponde")
+        self.assertEqual(len(self._coda(disp)), 2,
+                         "il silenzio di un guasto copre anche quello di un altro")
+
+    def test_chi_dice_i_guasti_non_passa_dal_canale_degli_eventi(self):
+        """Il guardiano che tiene insieme le due metà: il filo, non il metodo.
+
+        Era `notify=self.notifier.notify_text` in una riga di `core.py`, e quella riga sola ha tenuto
+        Marco al buio. Rimetterla non romperebbe nessuna delle prove qui sopra — il canale giusto
+        esisterebbe e nessuno lo userebbe — per cui la prova deve guardare **chi è attaccato a cosa**.
+        """
+        import inspect
+
+        from mirto import core as core_mod
+
+        sorgente = inspect.getsource(core_mod.MirtoCore.__init__) \
+            if hasattr(core_mod, "MirtoCore") else inspect.getsource(core_mod)
+        riga = next((r for r in sorgente.splitlines() if "RecordingManager(" in r or "notify=" in r
+                     and "Recording" in r), "")
+        pezzo = sorgente[sorgente.index("RecordingManager("):][:400] if "RecordingManager(" in sorgente else ""
+        self.assertIn("notify_salute", pezzo,
+                      f"il registratore avvisa dal canale che tace a protezione spenta: {riga.strip()}")

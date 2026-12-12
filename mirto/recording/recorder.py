@@ -32,6 +32,49 @@ from .store import STRFTIME_PATTERN, RecordingStore, parse_start
 log = logging.getLogger(__name__)
 
 STALL_SECONDS = 30        # nessun byte nuovo per tanto tempo: il flusso è bloccato, si riavvia ffmpeg
+
+# --- quando riprovare, e quando smettere ------------------------------------------------------------
+#
+# Il 12/12/2026 la registrazione di una camera di nodo è ripartita **26 volte in 90 minuti** per otto
+# ore di fila. Il difetto era di quattro secondi:
+#
+#     if time.monotonic() - t0 > 120:   # il tentativo è durato più di due minuti
+#         backoff = 2.0                 # ...allora è andata bene: riparti da due secondi
+#
+# e nel registro i tentativi duravano **124 secondi** — MediaMTX scollegava il lettore lento poco dopo
+# i due minuti. Ogni tentativo si qualificava come «sano», azzerava l'attesa, e il giro ripartiva da
+# due secondi per sempre. La scala di attesa c'era e non è mai salita di un gradino.
+#
+# Due numeri invece di uno, perché il difetto era proprio nel confonderli:
+#   * `TENTATIVO_SANO` — quanto deve durare un tentativo per dire «il collegamento regge». Due minuti
+#     non bastano a dirlo: dieci sì;
+#   * `TROPPI_RIAVVII` — dopo quanti tentativi corti di fila si smette di provare. Chi riprova ogni due
+#     secondi su un collegamento che non porta il flusso **peggiora le cose**, perché ogni tentativo
+#     riempie il canale che è la causa del fallimento. Allora si rallenta, e si dice che si è smesso.
+TENTATIVO_SANO = 600       # secondi: sotto, il tentativo non conta come riuscito
+PRIMA_ATTESA = 2.0
+ATTESA_MASSIMA = 60.0
+TROPPI_RIAVVII = 5         # tentativi corti di fila prima della resa
+RESA_RIPROVA = 900.0       # a quel punto si riprova ogni quarto d'ora, non ogni due secondi
+
+
+def quanto_aspettare(durate) -> tuple[float, bool]:
+    """Dalle durate dei tentativi (il più recente per ultimo): quanto aspettare, e se è una resa.
+
+    Funzione pura di proposito: la decisione si prova esattamente, invece di far girare un ciclo con
+    un ffmpeg finto e sperare nei tempi. Il difetto del 12/12 stava **in questa decisione**, non nel
+    ciclo, e qui si vede a occhio.
+    """
+    corti = 0
+    for d in reversed(list(durate)):
+        if d >= TENTATIVO_SANO:
+            break
+        corti += 1
+    if corti == 0:                       # l'ultimo tentativo ha tenuto: il collegamento regge
+        return PRIMA_ATTESA, False
+    if corti >= TROPPI_RIAVVII:
+        return RESA_RIPROVA, True
+    return min(PRIMA_ATTESA * 2 ** (corti - 1), ATTESA_MASSIMA), False
 FRAME_STALE_SECONDS = 3   # nessun fotogramma nuovo dalla camera: pausa (buco nella registrazione)
 
 STATE_OFF = "off"
@@ -87,6 +130,7 @@ class CameraRecorder:
         self.error = ""
         self.started_at = 0.0
         self.restarts = 0
+        self.arresa = False     # ci si e' arresi su questo collegamento (vedi `quanto_aspettare`)
         self.encoder = "copy" if self.copy_mode else ffmpeg.encoder
         self._proc: subprocess.Popen | None = None
         self._stderr: deque[str] = deque(maxlen=20)
@@ -211,7 +255,7 @@ class CameraRecorder:
 
     # --- ciclo principale -----------------------------------------------------------
     def _run(self) -> None:
-        backoff = 2.0
+        durate: deque[float] = deque(maxlen=TROPPI_RIAVVII + 2)
         while not self._stop.is_set():
             self._kick.clear()
             t0 = time.monotonic()
@@ -228,13 +272,22 @@ class CameraRecorder:
             if ok is None:  # in attesa di immagini: nessun errore, si riprova presto
                 self._stop.wait(1.0)
                 continue
-            if time.monotonic() - t0 > 120:
-                backoff = 2.0
+            durate.append(time.monotonic() - t0)
+            attesa, resa = quanto_aspettare(durate)
             self.state = STATE_ERROR
             self.restarts += 1
-            log.warning("Registrazione di %s ferma (%s): nuovo tentativo tra %.0f s", self.name, self.error, backoff)
-            self._stop.wait(backoff)
-            backoff = min(backoff * 2, 60.0)
+            if resa:
+                # Lo si dice, e si smette di martellare. Il testo finisce in `self.error`, che è quello
+                # che il gestore manda come avviso di salute: un difetto che si arrende in silenzio è
+                # indistinguibile da un difetto che non c'è.
+                self.error = (f"{self.error} — mi fermo: {TROPPI_RIAVVII} tentativi di fila non hanno "
+                              f"tenuto. Riprovo ogni {int(RESA_RIPROVA / 60)} minuti.")
+                self.arresa = True
+                log.warning("Registrazione di %s: mi arrendo (%s)", self.name, self.error)
+            else:
+                self.arresa = False
+            log.warning("Registrazione di %s ferma (%s): nuovo tentativo tra %.0f s", self.name, self.error, attesa)
+            self._stop.wait(attesa)
         self.state = STATE_OFF
 
     def _mark_recording(self) -> None:

@@ -3524,3 +3524,140 @@ class LEsitoAppartieneAlTentativoTest(unittest.TestCase):
         with self.assertRaises(ActionError):
             self.node.aggiorna({"pacchetto": "", "versione": "9.9.9"})
         self.assertEqual(self.node.esito_aggiornamento()["esito"], "fallito")
+
+
+class LaCodaCheButtavaFuoriChiLeggeTest(unittest.TestCase):
+    """Il 12/12/2026 la registrazione del Mac dalla camera del nodo si rompeva ogni due minuti.
+
+    Il motivo non era un timeout. Nel registro di Mirto: *«ffmpeg terminato (codice 0)»* — ffmpeg non
+    andava in errore, **finiva**, perché vedeva la fine del flusso. E la fine del flusso gliela dava
+    MediaMTX: quando la coda di scrittura verso un lettore lento si riempie, MediaMTX scollega il
+    lettore. Il giro era: coda piena → lettore buttato fuori → ffmpeg esce pulito → Mirto riparte dopo
+    due secondi → di nuovo. Nel registro del nodo: 113 sessioni all'ora, 2.500 «reader is too slow»
+    all'ora, e **171 MB** di avvisi.
+
+    Una coda più grande assorbe i singhiozzi invece di buttare fuori chi legge. Non allarga il
+    collegamento — per quello serve il flusso piccolo — ma smette di rompere la registrazione.
+    """
+
+    def test_la_coda_e_piu_grande_di_quella_di_serie(self):
+        from mirto_node import install_tools as it
+
+        y = it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+        riga = next((r for r in y.splitlines() if r.startswith("writeQueueSize:")), "")
+        self.assertTrue(riga, "la configurazione non dice niente sulla coda: resta quella di serie, 512")
+        valore = int(riga.split(":", 1)[1])
+        self.assertGreater(valore, 512, "la coda è quella di serie, che è il valore che buttava fuori il lettore")
+
+    def test_ed_e_una_potenza_di_due(self):
+        """MediaMTX lo pretende e si rifiuta di partire: «writeQueueSize must be a power of two».
+
+        Un valore sbagliato qui vorrebbe dire MediaMTX che non parte, cioè **la camera spenta** — e lo
+        si scoprirebbe dal fatto che non si vede niente.
+        """
+        from mirto_node import install_tools as it
+
+        y = it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+        valore = int(next(r for r in y.splitlines() if r.startswith("writeQueueSize:")).split(":", 1)[1])
+        self.assertEqual(valore & (valore - 1), 0, f"{valore} non è una potenza di due: MediaMTX non parte")
+
+    def test_ma_non_tanto_grande_da_mangiarsi_il_raspberry(self):
+        """Ogni posto in coda è RAM, e il nodo ne ha 2 GB da dividere con la camera e il nodo stesso.
+
+        Una coda enorme non è «più robusta»: è un rimedio che diventa il guasto da un'altra parte, e
+        allungherebbe anche il ritardo della diretta.
+        """
+        from mirto_node import install_tools as it
+
+        y = it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+        valore = int(next(r for r in y.splitlines() if r.startswith("writeQueueSize:")).split(":", 1)[1])
+        self.assertLessEqual(valore, 16384, "una coda così grande si mangia la RAM del nodo e ritarda la diretta")
+
+
+class IlFlussoPiccoloPerIlWifiCheNonCeLaFaTest(unittest.TestCase):
+    """Deciso con Marco il 12/12/2026: *«vai con la 3»*, il secondo flusso a bassa qualità.
+
+    A −75 dBm sui 2,4 GHz il collegamento del nodo non porta il flusso a piena qualità: la
+    registrazione del Mac si rompeva ogni due minuti. Il nodo registra la piena qualità sul suo disco,
+    dove la camera è attaccata con un cavo piatto e non passa da nessuna radio; il Mac registra questo,
+    che ci sta dentro a qualunque Wi-Fi. Si tengono **entrambe** le copie previste da R5 — se rubano il
+    Mac il video è sul Raspberry e viceversa — senza riempire il canale.
+
+    La forma della configurazione non l'abbiamo indovinata: l'ha detta MediaMTX stesso sul nodo di
+    Marco (`--validate-conf`, v1.21.2). Un secondo percorso con `rpiCameraSecondary: true` e i
+    parametri normali è valido; i parametri `rpiCameraSecondary*` sul percorso principale no
+    («unknown field»).
+    """
+
+    def _basso(self) -> dict:
+        from mirto_node import install_tools as it
+
+        y = it.mediamtx_yaml(it.CAMERA_DEFAULTS, "u", "p")
+        dentro, out = False, {}
+        for riga in y.splitlines():
+            if riga == f"  {it.BASSO_PATH}:":
+                dentro = True
+                continue
+            if dentro:
+                if not riga.startswith("    "):
+                    break
+                k, _, v = riga.strip().partition(": ")
+                out[k] = v
+        return out
+
+    def test_c_e_un_secondo_percorso_ed_e_un_flusso_secondario(self):
+        b = self._basso()
+        self.assertTrue(b, "la configurazione non offre nessun flusso piccolo")
+        self.assertEqual(b.get("source"), "rpiCamera")
+        self.assertEqual(b.get("rpiCameraSecondary"), "true",
+                         "senza questo il nodo aprirebbe la camera due volte, e non si può")
+
+    def test_e_h264_e_non_mjpeg(self):
+        """Per un flusso secondario «auto» vuol dire M-JPEG, che pesa **più** dell'H.264, non meno.
+
+        Sarebbe il contrario di quello che serve: un flusso piccolo che intasa il collegamento più del
+        grande. Il binario del nodo dichiara `auto, hardwareH264, softwareH264, mjpeg`, quindi si può
+        chiedere quello giusto.
+        """
+        self.assertEqual(self._basso().get("rpiCameraCodec"), "hardwareH264")
+
+    def test_ed_e_davvero_piccolo(self):
+        from mirto_node import install_tools as it
+
+        b = self._basso()
+        grande = int(it.CAMERA_DEFAULTS["bitrate"]) * 1000
+        self.assertLess(int(b["rpiCameraBitrate"]), grande / 2,
+                        "il flusso «piccolo» non è piccolo: non ci starà dentro al Wi-Fi debole")
+        self.assertLess(int(b["rpiCameraWidth"]), int(it.CAMERA_DEFAULTS["larghezza"]))
+
+    def test_e_tiene_le_proporzioni_del_grande(self):
+        """Un flusso piccolo schiacciato è una registrazione in cui le persone sono deformi."""
+        from mirto_node import install_tools as it
+
+        b = self._basso()
+        g = int(it.CAMERA_DEFAULTS["larghezza"]) / int(it.CAMERA_DEFAULTS["altezza"])
+        pic = int(b["rpiCameraWidth"]) / int(b["rpiCameraHeight"])
+        self.assertAlmostEqual(g, pic, places=2, msg=f"{g:.3f} contro {pic:.3f}: immagine deformata")
+
+    def test_il_nodo_registra_il_grande_non_il_piccolo(self):
+        """La piena qualità resta sul nodo: il piccolo è la copia che viaggia, non quella che conta."""
+        b = self._basso()
+        self.assertNotIn("record", b, "il nodo registra anche il flusso piccolo: spazio buttato")
+
+    def test_la_configurazione_si_fa_validare_prima_di_entrare_in_casa(self):
+        """Una chiave sbagliata qui vuol dire MediaMTX che non parte, cioè **la camera spenta**.
+
+        E lo si scoprirebbe dal fatto che non si vede niente, magari il giorno dopo. È la lezione di
+        questo giro: la forma giusta l'abbiamo chiesta a MediaMTX invece di indovinarla, e la stessa
+        domanda va fatta a ogni installazione.
+        """
+        installa = (ROOT / "node" / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("--validate-conf", installa,
+                      "install.sh mette in casa una configurazione senza farla validare")
+        self.assertLess(installa.index("--validate-conf"),
+                        installa.index('mv "$MTX_DIR/mediamtx.yml.new" "$MTX_DIR/mediamtx.yml"'),
+                        "la valida dopo averla già messa al posto di quella buona")
+        # Il codice di uscita non basta: il 12/12 MediaMTX ha risposto «ERR: unknown field» **con
+        # uscita 0**. Chi si fida del codice di uscita non si accorge di niente.
+        self.assertIn("unknown field", installa,
+                      "si fida del codice di uscita, che su una configurazione rifiutata era 0")

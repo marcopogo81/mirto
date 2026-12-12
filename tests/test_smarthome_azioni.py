@@ -203,7 +203,8 @@ class UnaCatenaCheAccendeUnaLuceDiCasaTest(unittest.TestCase):
         self.avvisi: list[str] = []
         self.core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+            notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         self.engine = ActionEngine(self.core)
         self.addCleanup(self.engine.stop)
         self.ev = Event("cam1", "Ingresso", 0.8, np.zeros((10, 10, 3), np.uint8))
@@ -315,7 +316,8 @@ class QuandoLaCasaNonRispondeTest(unittest.TestCase):
     def _engine(self, casa):
         core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=casa,
-            notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+            notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         eng = ActionEngine(core)
         self.addCleanup(eng.stop)
         # **Un pezzo dura almeno un secondo**, qualunque numero gli si scriva: lo impone la catena,
@@ -372,7 +374,8 @@ class QuandoLaCasaNonRispondeTest(unittest.TestCase):
     def test_senza_domotica_configurata_il_passo_non_parte(self):
         """Chi non ha un impianto smart e si ritrova un passo smart in configurazione: non esplode."""
         core = types.SimpleNamespace(config=self.cfg, secrets=mem_secrets(),
-                                     notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+                                     notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         eng = ActionEngine(core)
         self.addCleanup(eng.stop)
         self.cfg.set("actions.items", [
@@ -418,7 +421,7 @@ class ControLaCasaFintaVeraTest(unittest.TestCase):
                                            dispositivi=self.vera.dispositivi,
                                            ascolta=lambda _c: None,
                                            non_ascoltare=lambda _c: None),
-            notifier=types.SimpleNamespace(notify_text=lambda *_a: None))
+            notifier=types.SimpleNamespace(notify_text=lambda *_a: None, notify_salute=lambda *_a: None))
         self.engine = ActionEngine(self.core)
         self.addCleanup(self.engine.stop)
 

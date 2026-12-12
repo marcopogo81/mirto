@@ -589,6 +589,12 @@ class ForeignPairingTest(unittest.TestCase):
         self.assertIn("Ingresso", self.notifier.texts[0])
         self.assertIn("portatile-sconosciuto", self.notifier.texts[0])
         self.assertIn("revoca-tutti", self.notifier.texts[0])
+        # **Dal canale che non tace.** Qualcuno si è abbinato al tuo nodo: a protezione spenta è una
+        # cosa che va saputa *più*, non meno — se mai, è proprio quando l'allarme è spento che conta.
+        # Finché passava da `notify_text`, con la casa disinserita questo avviso non partiva: lo stesso
+        # cancello che il 12/12/2026 ha tenuto Marco al buio su una registrazione ferma da otto ore.
+        self.assertEqual(self.notifier.salute, self.notifier.texts,
+                         "un abbinamento estraneo passa dal canale che tace a protezione spenta")
         self.seen("Mirto su portatile-sconosciuto · 192.168.1.9")
         self.assertEqual(len(self.notifier.texts), 1, "lo stesso abbinamento non si segnala due volte")
         self.assertEqual(self.cfg.get("actions.nodes")[0]["abbinato_da"],

@@ -82,7 +82,7 @@ class ConUnNodoEUnaCasa(unittest.TestCase):
         self.ora = [1000.0]
         core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=lambda *_a: None))
+            notifier=types.SimpleNamespace(notify_text=lambda *_a: None, notify_salute=lambda *_a: None))
         self.engine = ActionEngine(core, client_factory=lambda nd, s: self.nodo,
                                    clock=lambda: self.ora[0])
         self.addCleanup(self.engine.stop)
@@ -132,7 +132,7 @@ class LElencoDelleUsciteTest(ConUnNodoEUnaCasa):
         self.engine.node_commands.clear()
         vuota = ActionEngine(types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(),
-            notifier=types.SimpleNamespace(notify_text=lambda *_a: None)))
+            notifier=types.SimpleNamespace(notify_text=lambda *_a: None, notify_salute=lambda *_a: None)))
         self.addCleanup(vuota.stop)
         self.assertIn("niente da accendere", vuota.uscite_testo())
 

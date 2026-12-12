@@ -120,7 +120,8 @@ class IlMotoreCheReagisceAllaCasaTest(unittest.TestCase):
         self.partite: list = []
         self.core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+            notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         self.engine = ActionEngine(self.core)
         self.addCleanup(self.engine.stop)
 
@@ -319,7 +320,8 @@ class IlMotoreCheReagisceAllaCasaTest(unittest.TestCase):
         """
         core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+            notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         eng = ActionEngine(core, clock=lambda: ora[0])
         self.addCleanup(eng.stop)
         self.cfg.set("actions.items", [
@@ -343,7 +345,8 @@ class IlMotoreCheReagisceAllaCasaTest(unittest.TestCase):
         ora = [1000.0]
         core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=self.avvisi.append))
+            notifier=types.SimpleNamespace(notify_text=self.avvisi.append,
+                                          notify_salute=self.avvisi.append))
         eng = ActionEngine(core, clock=lambda: ora[0])
         self.addCleanup(eng.stop)
         self.cfg.set("actions.items", [
@@ -417,7 +420,7 @@ class ILimitiValgonoAncheQuiTest(unittest.TestCase):
         self.casa = DomoticaFinta()
         self.core = types.SimpleNamespace(
             config=self.cfg, secrets=mem_secrets(), domotica=self.casa,
-            notifier=types.SimpleNamespace(notify_text=lambda *_a: None))
+            notifier=types.SimpleNamespace(notify_text=lambda *_a: None, notify_salute=lambda *_a: None))
         self.engine = ActionEngine(self.core)
         self.addCleanup(self.engine.stop)
 

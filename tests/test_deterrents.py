@@ -125,8 +125,18 @@ class FakeClient:
 class FakeNotifier:
     def __init__(self):
         self.texts = []
+        self.salute = []
 
     def notify_text(self, text):
+        self.texts.append(text)
+
+    def notify_salute(self, text):
+        """Il canale che non tace a protezione spenta (vedi `notify_salute` nel dispatcher).
+
+        Finisce anche in `texts`, perche' per chi guarda da fuori l'avviso **e' uscito**; e in
+        `salute`, perche' una prova deve poter distinguere il canale che tace da quello che non tace.
+        """
+        self.salute.append(text)
         self.texts.append(text)
 
 

@@ -216,6 +216,21 @@ if $PY camera-attiva "$CONF/node.toml"; then
     fi
   fi
   $PY mediamtx "$CONF/node.toml" "$CONF/rtsp" > "$MTX_DIR/mediamtx.yml.new"
+  # **La si fa validare prima di metterla in casa.** Una chiave sbagliata qui dentro vuol dire
+  # MediaMTX che non parte, cioe' la camera spenta - e lo si scoprirebbe dal fatto che non si vede
+  # niente, magari il giorno dopo. MediaMTX sa validare una configurazione senza avviarla, e lo dice
+  # con una frase ("configuration file is valid"), non con il codice di uscita: il 12/12 abbiamo
+  # visto uscita 0 anche su una configurazione rifiutata. Quindi si guarda la frase.
+  # Se la validazione non e' disponibile (binario vecchio), si procede: il controllo e' una rete di
+  # sicurezza, non un requisito nuovo per installare.
+  if "$MTX_DIR/mediamtx" --validate-conf "$MTX_DIR/mediamtx.yml.new" 2>&1 \
+       | grep -qi "unknown field\|^ERR\|invalid"; then
+    echo "     ATTENZIONE: la configurazione generata per MediaMTX non e' valida."
+    "$MTX_DIR/mediamtx" --validate-conf "$MTX_DIR/mediamtx.yml.new" 2>&1 | head -5 | sed 's/^/       /'
+    echo "     Tengo quella di prima: la camera continua a funzionare. Niente e' stato cambiato."
+    rm -f "$MTX_DIR/mediamtx.yml.new"
+    exit 1
+  fi
   mv "$MTX_DIR/mediamtx.yml.new" "$MTX_DIR/mediamtx.yml"
   chown root:mediamtx "$MTX_DIR/mediamtx.yml"; chmod 640 "$MTX_DIR/mediamtx.yml"   # contiene la password
   cat > /etc/systemd/system/mediamtx.service <<UNIT

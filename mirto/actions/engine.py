@@ -676,7 +676,8 @@ class ActionEngine:
             self.node_online[node_id] = online
             if before is not None and before != online:
                 name = client.node.name
-                self.core.notifier.notify_text(
+                # `notify_salute`: un nodo che non risponde va detto anche a protezione spenta.
+                self.core.notifier.notify_salute(
                     _('✅ Nodo {name} di nuovo raggiungibile', name=name) if online else _('⚠️ Nodo {name} non risponde', name=name)
                 )
 
@@ -721,7 +722,9 @@ class ActionEngine:
             except Exception:
                 log.exception("Salvataggio configurazione fallito")
         for text in texts:
-            self.core.notifier.notify_text(text)
+            # Sicurezza, non eventi: «qualcuno si e' abbinato al tuo nodo» non si tace perche' l'allarme
+            # e' spento. Se mai, e' proprio quando e' spento che serve saperlo.
+            self.core.notifier.notify_salute(text)
 
     def _check_node_recording(self, node_id: str, name: str, rec: dict | None) -> None:
         """Registrazione sul nodo ferma (disco staccato, pieno, MediaMTX giù) da 5 minuti: avviso, una volta."""
@@ -735,12 +738,12 @@ class ActionEngine:
             first = self._rec_err_since.setdefault(node_id, self.clock())
             if self.clock() - first >= 300 and node_id not in self._rec_alerted:
                 self._rec_alerted.add(node_id)
-                self.core.notifier.notify_text(_("⚠️ Nodo {name}: registrazione ferma ({error})", name=name, error=err))
+                self.core.notifier.notify_salute(_("⚠️ Nodo {name}: registrazione ferma ({error})", name=name, error=err))
         else:
             self._rec_err_since.pop(node_id, None)
             if node_id in self._rec_alerted:
                 self._rec_alerted.discard(node_id)
-                self.core.notifier.notify_text(_("✅ Nodo {name}: registrazione ripresa", name=name))
+                self.core.notifier.notify_salute(_("✅ Nodo {name}: registrazione ripresa", name=name))
 
     # --- conferme da Telegram ----------------------------------------------
     def confirmation_buttons(self, ev) -> list[tuple[str, str]]:
@@ -957,7 +960,7 @@ class ActionEngine:
         try:
             self.core.notifier.notify_text(text, force=True)
         except TypeError:  # notificatori senza "force" (test)
-            self.core.notifier.notify_text(text)
+            self.core.notifier.notify_salute(text)
 
     def recently_active(self, margin: float = SOUNDLESS_SECONDS) -> bool:
         """Un nodo sta suonando (sirena, dissuasore…) o ha appena smesso: i suoni sentiti ora sono suoi.
@@ -1250,7 +1253,7 @@ class ActionEngine:
             self._audit("errore", azione=spec.name, errore=str(exc), passo=i + 1)
             self._perche_no[spec.name] = perche_no(exc)
             if i:   # il primo errore lo racconta chi ha chiesto l'azione; dal secondo in poi, qui
-                self.core.notifier.notify_text(
+                self.core.notifier.notify_salute(
                     _('⚠️ Azione {name}: il passo {passo} non è stato eseguito ({exc})',
                       name=spec.name, passo=i + 1, exc=exc))
             # Un pezzo che parte **insieme** a un altro non porta via la catena quando fallisce. La
@@ -1473,7 +1476,7 @@ class ActionEngine:
             return False
         catena = self._annota(spec.catena(tetti_per=self._tetti_di, giro=self._giri.get(spec.name, 0)))
         if not self._esegui_passo(spec, ev, catena, 0):
-            self.core.notifier.notify_text(self._non_eseguita(spec))
+            self.core.notifier.notify_salute(self._non_eseguita(spec))
             return False
         self._avanza_giro(spec)
         # La riga di controllo dice **dove** è andata davvero: con una catena su due nodi, scrivere

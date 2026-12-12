@@ -1084,3 +1084,69 @@ class CancellareUnaCameraTest(unittest.TestCase):
         self.assertFalse(self.store.cam_dir("porta").exists())
         self.store.cam_dir("porta", "Porta")        # come fa «folder_for» quando riparte
         self.assertIn("porta", self.store.cameras(), "ricomparsa da sé, col suo nome")
+
+
+class ChiRiprovaSuUnCollegamentoCheNonCeLaFaPeggioraLeCoseTest(unittest.TestCase):
+    """Il 12/12/2026 la registrazione di una camera è ripartita **26 volte in 90 minuti**, per otto ore.
+
+    Il difetto era di quattro secondi:
+
+        if time.monotonic() - t0 > 120:   # il tentativo è durato più di due minuti
+            backoff = 2.0                 # ...allora è andata bene: riparti da due secondi
+
+    e nel registro i tentativi duravano **124 secondi** — MediaMTX scollegava il lettore lento poco
+    dopo i due minuti. Ogni tentativo si qualificava come «sano», azzerava l'attesa, e il giro
+    ripartiva da due secondi. La scala di attesa c'era, ed è questo che la rende una lezione: non
+    mancava, non è mai salita di un gradino, e nessuno poteva accorgersene guardando il codice.
+
+    E ogni martellata riempiva il canale che era la causa del fallimento.
+    """
+
+    def test_un_tentativo_che_tiene_azzera_l_attesa(self):
+        from mirto.recording.recorder import PRIMA_ATTESA, TENTATIVO_SANO, quanto_aspettare
+
+        attesa, resa = quanto_aspettare([TENTATIVO_SANO, TENTATIVO_SANO + 5])
+        self.assertEqual((attesa, resa), (PRIMA_ATTESA, False))
+
+    def test_due_minuti_non_sono_un_tentativo_riuscito(self):
+        """Il cuore del difetto: 124 secondi non dicono «il collegamento regge»."""
+        from mirto.recording.recorder import PRIMA_ATTESA, quanto_aspettare
+
+        attese = [quanto_aspettare([124.0] * n)[0] for n in range(1, 5)]
+        self.assertEqual(attese, [PRIMA_ATTESA, PRIMA_ATTESA * 2, PRIMA_ATTESA * 4, PRIMA_ATTESA * 8],
+                         f"l'attesa non sale: {attese} — è il difetto del 12/12")
+
+    def test_dopo_troppi_tentativi_corti_si_arrende_e_lo_dice(self):
+        from mirto.recording.recorder import RESA_RIPROVA, TROPPI_RIAVVII, quanto_aspettare
+
+        attesa, resa = quanto_aspettare([124.0] * TROPPI_RIAVVII)
+        self.assertTrue(resa, "continua a provare per sempre su un collegamento che non porta il flusso")
+        self.assertEqual(attesa, RESA_RIPROVA)
+        self.assertGreaterEqual(RESA_RIPROVA, 300,
+                                "si «arrende» e riprova dopo pochi minuti: è martellare con un altro nome")
+
+    def test_ma_se_poi_il_collegamento_torna_riprende_subito(self):
+        """Una resa che non si sblocca è una registrazione spenta per sempre: quello è un altro guasto."""
+        from mirto.recording.recorder import PRIMA_ATTESA, TENTATIVO_SANO, quanto_aspettare
+
+        storia = [124.0] * 8 + [TENTATIVO_SANO + 1]
+        self.assertEqual(quanto_aspettare(storia), (PRIMA_ATTESA, False))
+
+    def test_in_otto_ore_non_fa_ventisei_ripartenze(self):
+        """La prova che riproduce la notte del 12/12 e misura il prima e il dopo.
+
+        Si simulano otto ore in cui ogni tentativo dura 124 secondi (quello che è successo davvero) e
+        si contano le ripartenze. Prima erano 26 ogni 90 minuti; con la resa devono essere poche
+        decine in tutta la notte, non centinaia.
+        """
+        from mirto.recording.recorder import quanto_aspettare
+
+        durata_tentativo, trascorso, ripartenze, durate = 124.0, 0.0, 0, []
+        while trascorso < 8 * 3600:
+            durate.append(durata_tentativo)
+            trascorso += durata_tentativo
+            attesa, _resa = quanto_aspettare(durate)
+            trascorso += attesa
+            ripartenze += 1
+        self.assertLess(ripartenze, 60,
+                        f"{ripartenze} ripartenze in otto ore: con il difetto erano circa 140")

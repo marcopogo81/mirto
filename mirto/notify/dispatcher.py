@@ -32,6 +32,9 @@ RETRY_MAX_AGE = 24 * 3600
 RETRY_MAX_ITEMS = 20
 RATE_LIMIT_MAX_WAIT = 30  # secondi: oltre, l'avviso va in coda invece di tenere fermo tutto
 RETRY_BACKOFF = (60, 300, 900)  # attesa prima del 1°, 2°, 3° e successivi tentativi
+# Lo stesso avviso di salute non si ripete prima di un quarto d'ora: un guasto che continua lo dice una
+# volta. Il 12/12 una camera e' andata offline e tornata online 71 volte in una mattina.
+SALUTE_RIPETI_DOPO = 900
 
 
 @dataclass
@@ -74,6 +77,8 @@ class NotificationDispatcher:
         self.anche: list[Callable[[Event], None]] = []
         self.bot: TelegramBot | None = None
         self._bot_token: str | None = None
+        # Quando è stato detto, l'ultima volta, ciascun avviso di salute: vedi `notify_salute`.
+        self._salute_dette: dict[str, float] = {}
         self._q: queue.Queue = queue.Queue()
         self._pending: list[_Pending] = []
         self._clips_waiting: list[tuple] = []  # clip pronte la cui foto non è ancora partita
@@ -162,12 +167,47 @@ class NotificationDispatcher:
         self._q.put(("event", _Pending(ev, extra_buttons or [])))
 
     def notify_text(self, text: str, force: bool = False) -> None:
-        """Avviso di servizio (camera o nodo offline, ecc.): solo Telegram e solo se inserito.
+        """Avviso legato a un evento: solo Telegram e solo se inserito.
 
-        ``force``: anche a protezione disattivata (dissuasori, che lavorano sempre)."""
+        ``force``: anche a protezione disattivata (dissuasori, che lavorano sempre).
+
+        **Non va usato per dire che Mirto è rotto**: per quello c'è ``notify_salute``, che non guarda
+        la protezione. Vedi il perché lì."""
         if not self.armed() and not force:
             log.info("Sistema disinserito: avviso non inviato (%s)", text)
             return
+        self._q.put(("text", text))
+
+    def notify_salute(self, text: str) -> None:
+        """La salute di Mirto: **parte sempre**, anche a protezione disattivata.
+
+        Il 12/12/2026 Marco ha scoperto dopo una notte intera che la registrazione di una camera era
+        ferma da otto ore. Mirto lo sapeva — nel suo registro, ventisei volte — e non l'aveva detto,
+        perché l'avviso passava da ``notify_text`` e la protezione era spenta:
+
+            09:12:00  Sistema disinserito: avviso non inviato (⚠️ Registrazione di Porta ferma: ...)
+
+        Il cancello della protezione ha senso per «c'è qualcuno alla porta»: a casa, con l'allarme
+        spento, nessuno vuole un messaggio per ogni persona che passa. Non ha senso per «io non sto
+        registrando»: sono due categorie diverse infilate nello stesso canale, e il giorno che inserisci
+        l'allarme e ti serve il video, il video non c'è e nessuno te l'ha detto. **Un programma di
+        sorveglianza che tace i propri guasti è peggio di uno che non li rileva**, perché il silenzio
+        si legge come «tutto bene».
+
+        Ma togliere il cancello e basta sarebbe un rimedio che diventa il guasto: lo stesso giorno la
+        camera è andata offline e tornata online **71 volte**, e settantun messaggi insegnano a non
+        leggere i messaggi. Quindi lo stesso testo non si ripete prima di ``SALUTE_RIPETI_DOPO``: un
+        guasto che continua lo dice una volta, non a ogni minuto.
+        """
+        ora = self.clock()
+        ultima = self._salute_dette.get(text)
+        if ultima is not None and ora - ultima < SALUTE_RIPETI_DOPO:
+            log.debug("Avviso di salute già mandato %.0f s fa, non lo ripeto (%s)", ora - ultima, text)
+            return
+        # La memoria non cresce per sempre: i testi più vecchi del tempo di ripetizione non servono più.
+        self._salute_dette = {t: q for t, q in self._salute_dette.items() if ora - q < SALUTE_RIPETI_DOPO}
+        self._salute_dette[text] = ora
+        log.info("Avviso di salute: %s", text)
         self._q.put(("text", text))
 
     def notify_clip(self, event_id: str, path, caption: str) -> None:

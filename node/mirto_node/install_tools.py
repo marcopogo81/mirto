@@ -28,6 +28,22 @@ CAMERA_PATH = "cam"
 # importato da `recording` perche' questo modulo gira anche dentro l'installazione, dove `recording`
 # non e' ancora al suo posto.
 AUDIO_PATH = CAMERA_PATH + "-audio"
+# Il **flusso piccolo**, deciso con Marco il 12/12/2026.
+#
+# A -75 dBm sui 2,4 GHz il collegamento del nodo non porta il flusso a piena qualita: la registrazione
+# del Mac si rompeva ogni due minuti, 113 sessioni all'ora, 171 MB di avvisi. Il nodo registra la piena
+# qualita sul suo disco, dove la camera e attaccata con un cavo piatto e non passa da nessuna radio; il
+# Mac registra questo, che ci sta dentro a qualunque Wi-Fi. Si tengono entrambe le copie previste da R5
+# (se rubano il Mac il video e sul Raspberry, e viceversa) senza riempire il canale.
+#
+# Il sensore lo produce dall'ISP: **nessuna ricodifica**, nessuna CPU in piu. E `hardwareH264` e non
+# M-JPEG, che e il valore di serie per il flusso secondario e pesa **piu** dell'H.264, non meno.
+#
+# La forma non l'abbiamo indovinata: l'ha detta MediaMTX stesso sul nodo di Marco (`--validate-conf`,
+# v1.21.2). Un secondo percorso con `rpiCameraSecondary: true` e i parametri normali e valido; i
+# parametri `rpiCameraSecondary*` sul percorso principale no («unknown field»).
+BASSO_PATH = CAMERA_PATH + "-basso"
+BASSO_DEFAULTS = {"larghezza": 640, "altezza": 360, "fps": 10, "bitrate": 400}
 
 
 CAM_AVAHI = """<?xml version="1.0" standalone='no'?>
@@ -229,6 +245,17 @@ def mediamtx_yaml(cam: dict, user: str, password: str, tuning: str = "", rec_roo
         "# Le impostazioni della camera stanno in /etc/mirto-node/node.toml, sezione [camera].",
         "logLevel: info",
         "rtspTransports: [tcp]",
+        # **La coda verso chi legge.** Di serie e' 512 pacchetti, e quando si riempie MediaMTX non
+        # rallenta: **scollega il lettore**. Il 12/12/2026 era questo il filo che rompeva la
+        # registrazione del Mac ogni due minuti su un Wi-Fi da -75 dBm:
+        #   coda piena -> lettore buttato fuori -> ffmpeg esce con codice 0 (vede la fine del flusso)
+        #   -> Mirto riparte dopo due secondi -> di nuovo.
+        # Nel registro del nodo: 113 sessioni all'ora, 2.500 «reader is too slow» all'ora, 171 MB di
+        # avvisi. Una coda piu' grande assorbe i singhiozzi invece di buttare fuori chi legge; non
+        # allarga il collegamento, per quello serve il flusso piccolo. Potenza di due obbligatoria,
+        # che MediaMTX controlla da se' («writeQueueSize must be a power of two»), e ogni posto in
+        # coda e' RAM: 4096 su un Raspberry con 2 GB e' qualche decina di MB, non un problema.
+        "writeQueueSize: 4096",
         # API solo locale e con password: il servizio del nodo accende e spegne la registrazione
         f"api: {'yes' if api else 'no'}",
         "apiAddress: 127.0.0.1:9997",
@@ -268,6 +295,19 @@ def mediamtx_yaml(cam: dict, user: str, password: str, tuning: str = "", rec_roo
     ]
     if tuning:
         lines.append(f"    rpiCameraTuningFile: {tuning}")
+    # Il flusso piccolo: un percorso suo, senza registrazione (la piena qualita la registra il nodo).
+    basso = [
+        f"  {BASSO_PATH}:",
+        "    source: rpiCamera",
+        "    rpiCameraSecondary: true",
+        f"    rpiCameraWidth: {int(BASSO_DEFAULTS['larghezza'])}",
+        f"    rpiCameraHeight: {int(BASSO_DEFAULTS['altezza'])}",
+        f"    rpiCameraFPS: {int(BASSO_DEFAULTS['fps'])}",
+        # non «auto»: per un flusso secondario «auto» vuol dire M-JPEG, che pesa piu dell'H.264
+        "    rpiCameraCodec: hardwareH264",
+        f"    rpiCameraBitrate: {int(BASSO_DEFAULTS['bitrate']) * 1000}",
+        f"    rpiCameraIDRPeriod: {max(1, int(BASSO_DEFAULTS['fps']) * 2)}",
+    ]
     coda: list[str] = []
     if pub:
         # Nessun «source»: lo pubblica il servizio del nodo con ffmpeg (`flusso_audio.py`). Il percorso
@@ -294,7 +334,7 @@ def mediamtx_yaml(cam: dict, user: str, password: str, tuning: str = "", rec_roo
                  "    recordSegmentDuration: 60s",
                  "    recordPartDuration: 1s",
                  f"    recordDeleteAfter: {int(delete_after)}s"] if coda else []
-    return "\n".join(lines + coda) + "\n"
+    return "\n".join(lines + basso + coda) + "\n"
 
 
 def read_credentials(path: Path) -> tuple[str, str]:
