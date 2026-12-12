@@ -679,7 +679,16 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         self._finto("iw", f'''
             if [ "$1" = dev ] && [ -z "$2" ]; then echo "	Interface wlan0"; exit 0; fi
             if [ "$3" = link ]; then
+              if [ -n "${{RADIO_STACCATA:-}}" ]; then echo "Not connected."; exit 0; fi
               printf 'Connected to 34:2c:c4:1b:8e:70 (on wlan0)\\n\\tSSID: Casa\\n\\tfreq: 5180\\n\\tsignal: -67 dBm\\n'
+              exit 0
+            fi
+            if [ "$3" = survey ]; then
+              # Tre canali, uno solo «in use»: il rumore da leggere e' quello, non il primo che capita.
+              printf 'Survey data from wlan0\\n\\tfrequency:\\t\\t\\t5160 MHz\\n\\tnoise:\\t\\t\\t\\t-60 dBm\\n'
+              printf 'Survey data from wlan0\\n\\tfrequency:\\t\\t\\t5180 MHz [in use]\\n'
+              printf '\\tnoise:\\t\\t\\t\\t%s dBm\\n' "${{RUMORE_FINTO:--92}}"
+              printf 'Survey data from wlan0\\n\\tfrequency:\\t\\t\\t5200 MHz\\n\\tnoise:\\t\\t\\t\\t-70 dBm\\n'
               exit 0
             fi
             echo "iw $*" >> "{self.registro}"
@@ -711,13 +720,18 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         f.chmod(0o755)
 
     def _gira(self, *, router_risponde: bool, volte: int = 1,
-              nome_si_risolve: bool = True, porta_ascolta: bool = True) -> str:
+              nome_si_risolve: bool = True, porta_ascolta: bool = True,
+              rumore: int | None = None, radio_staccata: bool = False) -> str:
         import os
         import subprocess
         amb = dict(os.environ)
         amb["PATH"] = f"{self.finti}:{amb['PATH']}"
         amb["PING_ESITO"] = "0" if router_risponde else "1"
         amb["AVAHI_ESITO"] = "0" if nome_si_risolve else "1"
+        if rumore is not None:
+            amb["RUMORE_FINTO"] = str(rumore)
+        if radio_staccata:
+            amb["RADIO_STACCATA"] = "1"
         amb["SS_ASCOLTA"] = "si" if porta_ascolta else "no"
         amb["MIRTO_RETE_CONTO"] = str(self.casa / "buco")
         amb["MIRTO_RETE_SORDINA"] = str(self.casa / "sordo")
@@ -842,6 +856,63 @@ class LaGuardiaDellaReteTest(unittest.TestCase):
         detto = self._gira(router_risponde=True)
         self.assertIn("bssid=34:2c:c4:1b:8e:70", detto, "non si saprà a quale antenna era attaccato")
         self.assertIn("freq=5180MHz", detto, "non si saprà se era sulla banda che non passa i muri")
+
+    # --- Il rumore: l'altra metà della misura ---------------------------------------------------------
+    #
+    # Il 12/12 il nodo ha perso il router per 190 minuti su 656, e **il segnale nei minuti di buco era
+    # identico a quello dei minuti buoni**: −74,5 contro −74,4. Il segnale dice quanto forte si sente
+    # il router, non quanto è libera l'aria per rispondergli. Marco, davanti a quei numeri: *«possono
+    # essere i ladri in zona con un jammer?»* — e un jammer non abbassa il segnale, alza il rumore.
+    # Era una domanda che il nostro battito non poteva né confermare né smentire.
+
+    def test_il_battito_dice_anche_il_rumore_e_la_distanza_fra_i_due(self):
+        detto = self._gira(router_risponde=True)
+        self.assertIn("rumore=-92 dBm", detto, "il battito non dice quanto è occupata l'aria")
+        self.assertIn("snr=25", detto, "non dice la distanza fra segnale e rumore, che è il numero "
+                                       "che predice se i pacchetti passano")
+
+    def test_legge_il_rumore_del_canale_in_uso_non_del_primo_che_capita(self):
+        """`survey dump` elenca tutti i canali che la radio conosce, uno solo è quello in uso.
+
+        Il finto `iw` ne mette tre di proposito, con il rumore buono in mezzo: chi prendesse il primo
+        `noise:` leggerebbe −60 e scriverebbe nel registro che l'aria è intasata ogni singolo minuto,
+        per sempre — un allarme che urla sempre non è un allarme.
+        """
+        detto = self._gira(router_risponde=True)
+        self.assertNotIn("rumore=-60", detto, "legge il rumore di un canale su cui non è attaccato")
+        self.assertNotIn("rumore=-70", detto, "legge il rumore di un canale su cui non è attaccato")
+
+    def test_un_canale_intasato_si_vede_nel_numero_non_nel_segnale(self):
+        """Il caso che il 12/12 non si sarebbe potuto distinguere: segnale buono, aria occupata."""
+        detto = self._gira(router_risponde=True, rumore=-70)
+        self.assertIn("segnale=-67 dBm", detto, "il segnale cambia: non è questo il caso da provare")
+        self.assertIn("rumore=-70 dBm", detto)
+        self.assertIn("snr=3", detto, "con tre decibel di margine i pacchetti non passano, e il "
+                                      "battito deve farlo vedere")
+
+    def test_il_rumore_si_chiede_senza_abbandonare_il_canale(self):
+        """`iw scan` gira tutti i canali e per farlo lascia quello in uso.
+
+        Farlo ogni minuto vorrebbe dire **creare noi** il buco che stiamo cercando: un rimedio non deve
+        poter diventare il guasto, e nemmeno una misura. `survey dump` legge contatori che la radio
+        tiene già e non tocca niente.
+        """
+        copione = self.copione()
+        self.assertIn("survey dump", copione, "non chiede mai il rumore")
+        for riga in copione.splitlines():
+            if "iw " in riga and "#" not in riga.split("iw ")[0]:
+                self.assertNotIn(" scan", riga,
+                                 f"la guardia fa uno scan ogni minuto, e lo scan stacca la radio: {riga.strip()}")
+
+    def test_senza_segnale_non_si_inventa_un_rumore(self):
+        """Radio staccata: non c'è un canale in uso, quindi non c'è un rumore da leggere.
+
+        Scriverne uno qualsiasi vorrebbe dire mettere nel registro un numero che non è stato misurato
+        — e quelle sono le righe che poi si leggono come se fossero vere.
+        """
+        detto = self._gira(router_risponde=False, radio_staccata=True)
+        self.assertIn("rumore=- ", detto, "inventa un rumore a radio staccata")
+        self.assertIn("snr=-", detto, "inventa un margine a radio staccata")
 
     def test_con_le_porte_aperte_la_seconda_scala_non_tocca_niente(self):
         detto = self._gira(router_risponde=True, volte=12)

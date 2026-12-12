@@ -66,6 +66,19 @@ The first things that came out of running 0.3.0 on a real house, not on a test b
   for instance»*. Six fixed columns left «Bear» alone on a row of its own and split the objects in
   two: half-rows that look like a layout mistake, because they are one. The longest group decides the
   columns now, so a category learned tomorrow brings its own.
+- **Signal alone is half a measurement, and on 12 December it was the half that didn't matter.** The node
+  lost its router for 190 minutes out of 656, and the signal during those minutes was *identical* to the
+  good ones: −74.5 dBm against −74.4, median −75 either way. A warning built on dBm — the one proposed on
+  9 December — would have said nothing all night. Signal says how loudly the router is heard, not how free
+  the air is to answer it. The beat now carries the noise floor and the gap between the two, which is the
+  number that actually predicts whether packets get through: `rumore=-92 dBm snr=18` means a clear channel,
+  so if packets are dropping it is our own video; `rumore=-80 dBm snr=5` means someone else is sitting on
+  the channel. Marco, looking at those holes: *«could it be thieves in the area with a jammer?»* — the
+  right question to ask of a surveillance product, and a jammer raises the noise without touching the
+  signal, so it was a question our beat could neither confirm nor deny. Now it can. Read with
+  `survey dump` and never `scan`: a scan leaves the channel to walk all of them, and doing that every
+  minute would mean creating the very hole we are looking for — a remedy must not be able to become the
+  fault, and neither must a measurement.
 - **What the Mac leaves lying around is not a sound.** In the sound library on Marco's node, the
   evening of 9 December: a sound called `__natale` that nobody put there — sitting next to his son's
   piano, marked as *ours*, and therefore impossible to remove. It was the Mac's `tar`: for a file with

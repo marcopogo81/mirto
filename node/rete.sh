@@ -76,6 +76,32 @@ un_giro() {
          BSSID="$(printf '%s\n' "$LINK" | sed -n 's/.*Connected to *\([0-9a-fA-F:]*\).*/\1/p' | head -1)"
          FREQ="$(printf '%s\n' "$LINK" | sed -n 's/.*freq: *\([0-9]*\).*/\1/p' | head -1)" ;;
     esac
+    # **Il segnale da solo è mezza misura, e il 12/12 è stata la metà che non serviva.** In 190 minuti
+    # di buco il segnale era identico a quello dei minuti buoni: −74,5 contro −74,4. Un avviso basato
+    # sui dBm non avrebbe detto niente, perché il segnale dice quanto forte si sente il router, non
+    # quanto è libera l'aria per rispondergli.
+    #
+    # Il rumore è l'altra metà, e insieme fanno il numero che conta davvero:
+    #
+    #   segnale −75, rumore −95  →  canale sgombro: se i pacchetti cadono, è il nostro video
+    #   segnale −75, rumore −80  →  qualcuno occupa il canale, e il nostro video c'entra poco
+    #
+    # Marco, il 12/12, davanti a quei buchi: *«possono essere i ladri in zona con un jammer?»*. Un
+    # jammer non abbassa il segnale, alza il rumore — quindi era una domanda che il nostro battito non
+    # poteva né confermare né smentire. Ora può.
+    #
+    # `survey dump` e non `scan`: lo scan abbandona il canale per girarli tutti, e farlo ogni minuto
+    # vorrebbe dire creare noi il buco che stiamo cercando. Un rimedio non deve poter diventare il
+    # guasto, e nemmeno una misura.
+    RUMORE="-"; SNR="-"
+    if [ -n "$SEGNALE" ] && [ "$SEGNALE" != "-" ]; then
+      RUMORE="$(iw dev "$RADIO" survey dump 2>/dev/null \
+                | awk '/\[in use\]/ {q=1} q && /noise:/ {print $2; exit}')"
+      RUMORE="${RUMORE:--}"
+      case "$RUMORE" in
+        -[0-9]*) SNR=$((SEGNALE - RUMORE)) ;;
+      esac
+    fi
   fi
   ROUTER="$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')"
   RISPONDE=no
@@ -146,9 +172,10 @@ un_giro() {
   # L'alimentazione nella stessa riga: un calo di tensione spegne la radio prima di spegnere il nodo, e
   # `throttled` diverso da 0x0 lo dice. Senza questo, davanti a un buco non si saprebbe distinguere una
   # radio capricciosa da un alimentatore che non ce la fa.
-  printf 'vivo da %ss  radio=%s ssid=%s bssid=%s freq=%sMHz segnale=%s dBm  router=%s risponde=%s  buco=%smin  nome=%s porta%s=%s sordo=%smin  alimentazione=%s %s\n' \
+  printf 'vivo da %ss  radio=%s ssid=%s bssid=%s freq=%sMHz segnale=%s dBm rumore=%s dBm snr=%s  router=%s risponde=%s  buco=%smin  nome=%s porta%s=%s sordo=%smin  alimentazione=%s %s\n' \
     "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo '?')" "${RADIO:--}" "${SSID:--}" "${BSSID:--}" \
-    "${FREQ:--}" "$SEGNALE" "${ROUTER:--}" "$RISPONDE" "$BUCO" "$NOME" "$PORTA_MIA" "$PORTA" "$SORDO" \
+    "${FREQ:--}" "$SEGNALE" "${RUMORE:--}" "${SNR:--}" \
+    "${ROUTER:--}" "$RISPONDE" "$BUCO" "$NOME" "$PORTA_MIA" "$PORTA" "$SORDO" \
     "$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2 || true)" \
     "$(vcgencmd measure_temp 2>/dev/null | cut -d= -f2 || true)"
 
