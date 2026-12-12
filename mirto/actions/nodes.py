@@ -35,6 +35,15 @@ class NodeError(RuntimeError):
     e non un guasto: ``motivo``, e i numeri che servono a dirlo con altre parole. La frase del nodo è
     in italiano sempre — è la sua lingua, come il registro — quindi chi vuole dirla a una persona
     guarda ``motivo`` e la scrive nella lingua di chi legge, invece di inoltrare l'italiano.
+
+    ``dati["stato_http"]`` è il numero HTTP, quando il nodo ha risposto: **viaggia come numero, non dentro
+    la frase.** Chi chiama deve poter distinguere «questo file non c'è più» (404) da «il collegamento
+    è caduto», e un numero scritto in una frase non è un numero — per leggerlo bisogna indovinare
+    come è stata composta la frase. Si chiama ``stato_http`` e non ``stato`` perché nelle risposte del
+    nodo ``stato`` è già un'altra cosa (lo stato della registrazione): lo stesso nome per due cose
+    diverse è peggio di due nomi. Il 12/12/2026 lo specchio li ha trattati uguale, perché erano
+    tutt'e due un'eccezione e basta: un solo 404 su uno spezzone che MediaMTX aveva appena cancellato
+    fermava il giro, e dei 172 spezzoni che il nodo aveva ne copiava **uno**.
     """
 
     def __init__(self, message: str, dati: dict | None = None):
@@ -142,7 +151,7 @@ class NodeClient:
                 msg = corpo.get("errore", "")
             except Exception:
                 msg = data[:200].decode(errors="replace")
-            raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", corpo)
+            raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", {**corpo, "stato_http": resp.status})
         if "application/json" in ctype:
             return json.loads(data or b"null")
         return data, ctype
@@ -386,7 +395,7 @@ class NodeClient:
                     msg = json.loads(resp.read()).get("errore", "")
                 except Exception:  # noqa: BLE001
                     msg = ""
-                raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}")
+                raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", {"stato_http": resp.status})
             while not (stop is not None and stop.is_set()):
                 data = resp.read(chunk)
                 if not data:
@@ -431,7 +440,7 @@ class NodeClient:
                     msg = json.loads(resp.read()).get("errore", "")
                 except Exception:  # noqa: BLE001
                     msg = ""
-                raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}")
+                raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", {"stato_http": resp.status})
             with open(tmp, "wb") as f:
                 while not (stop is not None and stop.is_set()):
                     data = resp.read(256 * 1024)
