@@ -255,6 +255,16 @@ def recording_summary(st: dict, modes: dict, names: dict | None = None) -> tuple
         lines.append(f"&nbsp;&nbsp;{mark} {html.escape(r['name'])} – " + " · ".join(x for x in (mode, how, state) if x))
         if r.get("error") and r.get("state") == "error":
             lines.append("&nbsp;&nbsp;&nbsp;&nbsp;" + html.escape(r["error"]))
+    # **L'archivio che sta sul nodo conta come registrato, perche' lo e'.** Il 13/12/2026 questa
+    # riga accendeva il rosso «problema con Porta» mentre il nodo registrava senza un errore e lo
+    # specchio portava a casa tre spezzoni al minuto: guardava solo i propri registratori. Chi legge
+    # non chiede «quale dei tuoi pezzi lavora», chiede se la casa e' registrata.
+    for a in st.get("archivio") or []:
+        quando = _(" · ultimo spezzone {quanto}", quanto=_quanto_fa(time.time() - a["ultimo"])) if a.get("ultimo") else ""
+        prova = _(" · prova dal vivo in corso") if a.get("prova") else ""
+        segno = "●" if a.get("nodo_registra") is not False else "⚠"
+        lines.append(f"&nbsp;&nbsp;{segno} {html.escape(str(a['name']))} – "
+                     + _("registra il nodo, questo computer copia") + quando + prova)
     for cid in st.get("waiting_armed") or []:
         lines.append("&nbsp;&nbsp;○ " + html.escape(str((names or {}).get(cid, cid))) + " – "
                      + _("in pausa: registra solo con la protezione attiva"))
@@ -285,7 +295,13 @@ def recording_summary(st: dict, modes: dict, names: dict | None = None) -> tuple
     bad = [r for r in recs if r.get("state") == "error"]
     if bad:
         return T.ALARM, _("Registrazione: problema con {camera}", camera=bad[0]["name"]), detail
-    rec_n = sum(1 for r in recs if r.get("state") == "recording")
+    # Un nodo che ha smesso di registrare mentre l'archivio e' suo: quello si', e' un allarme vero,
+    # perche' li' il video non lo sta tenendo nessuno.
+    muti = [a for a in (st.get("archivio") or []) if a.get("nodo_registra") is False]
+    if muti:
+        return T.ALARM, _("Registrazione: il nodo di {camera} non registra", camera=muti[0]["name"]), detail
+    dal_nodo = len(st.get("archivio") or [])
+    rec_n = sum(1 for r in recs if r.get("state") == "recording") + dal_nodo
     if rec_n:
         # una camera sola non si dice «1 camere»: in italiano e in inglese sono due frasi diverse,
         # e una riga di stato che sbaglia il plurale e' la prima cosa che si nota (W-01, 19/10)

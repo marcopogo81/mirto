@@ -29,6 +29,7 @@ from ..i18n import _
 from .ffmpeg import FFmpegInfo, detect, popen_flags
 from .recorder import STATE_ERROR, STATE_RECORDING, CameraRecorder
 from ..cameras.source import STATUS_ONLINE
+from . import chi_registra as C
 from .store import RecordingStore, Segment
 
 log = logging.getLogger(__name__)
@@ -267,6 +268,12 @@ class RecordingManager:
         self._specchio_riposo: dict[str, float] = {}
         # Quanti giri di fila sono finiti a mani vuote per lentezza, per camera.
         self._specchio_a_vuoto: dict[str, int] = {}
+        # Chi tiene l'archivio di ogni camera di nodo, da quando, e la prova dal vivo in corso.
+        # Le rese del registratore si tengono qui e non nel registratore, perche' quando l'archivio
+        # passa al nodo il registratore **non esiste piu'**: la memoria di come e' andata deve
+        # sopravvivere a chi l'ha prodotta, se no la decisione si azzera proprio quando serve.
+        self._archivio: dict[str, dict] = {}
+        self._nodo_registra: dict[str, bool | None] = {}
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -397,6 +404,15 @@ class RecordingManager:
                     log.error("Cartella delle registrazioni non disponibile (%s): %s", self.root, exc)
                     sources = {}
                 want = {cid: src for cid, src in sources.items() if self.active_for(cid)}
+            # **Chi tiene l'archivio decide chi tira il flusso.** Se per questa camera l'archivio
+            # sta al nodo, qui non si registra dal vivo: su un collegamento che perde pacchetti il
+            # registratore cadrebbe ogni due minuti, lasciando stracci da centocinquanta kilobyte al
+            # posto dei minuti, e il video intero ce l'ha gia' il nodo. Lo specchio lo porta a casa.
+            # Durante una prova dal vivo invece si registra: la prova e' proprio quella.
+            for cid in list(want):
+                d = self.chi_tiene_l_archivio(cid)
+                if d.chi == C.NODO and not d.prova:
+                    want.pop(cid)
         folders: dict[str, Path] = {}
         for cid, src in want.items():  # creazione delle cartelle fuori dal lucchetto (disco di rete lento)
             try:
@@ -693,7 +709,29 @@ class RecordingManager:
                 "encoder": ff.encoder if ff else "", "ffmpeg_error": ff.error if ff else "",
                 "recorders": recs, "usage": self._spazio(), "pending_clips": len(self.jobs),
                 "waiting_armed": [cid for cid in (getattr(self.cameras, "sources", {}) or {})
-                                  if self.mode_for(cid) != "off" and not self.active_for(cid)]}
+                                  if self.mode_for(cid) != "off" and not self.active_for(cid)],
+                "archivio": self._archivio_in_stato()}
+
+    def _archivio_in_stato(self) -> list[dict]:
+        """Le camere il cui archivio sta sul nodo, per la riga «Registrazione» di *Sistema*.
+
+        Senza questa voce quella riga guarda solo i **propri** registratori, e il 13/12/2026 per
+        questo accendeva il rosso «problema con Porta» mentre il nodo registrava senza un errore e lo
+        specchio portava a casa tre spezzoni al minuto. L'archivio c'era: a mancare era chi lo
+        dicesse. Una riga di stato deve rispondere alla domanda di chi la legge — «la casa e'
+        registrata?» — non a «quale dei miei pezzi sta lavorando».
+        """
+        fuori = []
+        for cid, stato in self._archivio.items():
+            if stato.get("chi") != C.NODO:
+                continue
+            src = (dict(getattr(self.cameras, "sources", {}) or {})).get(cid)
+            ultimi = (self._specchio_fatti.get(cid) or {}).values()
+            fuori.append({"id": cid, "name": getattr(getattr(src, "info", None), "name", "") or cid,
+                          "prova": stato.get("prova_da") is not None,
+                          "ultimo": max(ultimi) if ultimi else None,
+                          "nodo_registra": self._nodo_registra.get(cid)})
+        return fuori
 
     def camera_state(self, cam: dict) -> tuple[str, str]:
         """Cosa sta facendo adesso la registrazione di una camera (per la scheda Impostazioni → Registrazione).
@@ -794,7 +832,12 @@ class RecordingManager:
             res = client.recordings(t0, t1)
         except Exception as exc:  # noqa: BLE001  (nodo spento, versione vecchia senza registrazione…)
             log.info("Registrazioni del nodo per %s non disponibili: %s", cam_id, exc)
+            self._nodo_registra[cam_id] = None   # non lo sappiamo: non si decide su quello che tace
             return None
+        # Il nodo dice anche se sta registrando, e qui e' l'unico posto dove glielo si chiede gia'.
+        # Serve a chi decide chi tiene l'archivio: non si consegna a chi non ce l'ha.
+        stato = (res or {}).get("stato")
+        self._nodo_registra[cam_id] = bool(stato.get("registra")) if isinstance(stato, dict) else None
         cache = cartella if cartella is not None else self.node_cache_dir(cam_id)
         node = getattr(getattr(client, "node", None), "name", "")
         out = []
@@ -829,6 +872,53 @@ class RecordingManager:
     # stretto può durare minuti: metterlo lì vorrebbe dire **tacere i guasti mentre si copia**, cioè
     # un rimedio che diventa il guasto. Qui lo `stop` è l'Event del gestore, che `download_recording`
     # consulta a ogni blocco di 256 KB: chiudere Mirto non aspetta la fine di un file.
+
+    # --- chi tiene l'archivio di una camera di nodo ----------------------------------------------
+    def scelta_archivio(self, cam_id: str) -> str:
+        """Cosa ha chiesto l'utente per il nodo di questa camera: «auto», «nodo» o «mac»."""
+        client = self.node_client_for(cam_id)
+        nodo = str(getattr(getattr(client, "node", None), "id", "") or "")
+        scelte = self.config.get("recording.archivio") or {}
+        scelta = str((scelte or {}).get(nodo) or "auto")
+        return scelta if scelta in C.SCELTE else "auto"
+
+    def _ricorda_le_rese(self, cam_id: str, stato: dict) -> None:
+        """Porta nella memoria del gestore le rese che il registratore ha segnato."""
+        rec = self.recorders.get(cam_id)
+        viste = stato.setdefault("rese", [])
+        for quando in list(getattr(rec, "rese", ()) or ()):
+            if quando not in viste:
+                viste.append(quando)
+        del viste[:-20]
+
+    def chi_tiene_l_archivio(self, cam_id: str, adesso: float | None = None) -> C.Decisione:
+        """Decide, e **ricorda**: la decisione pura sta in `chi_registra`, qui ci sono i fatti.
+
+        Si chiama a ogni `sync()`, cioe' ogni pochi secondi: deve essere a buon mercato e non deve
+        parlare con nessuno. Il nodo lo interroga lo specchio, una volta al minuto, e lascia qui
+        quello che ha sentito.
+        """
+        ora = adesso if adesso is not None else self.clock()
+        stato = self._archivio.setdefault(cam_id, {"chi": C.MAC, "da": ora, "prova_da": None,
+                                                   "riavvii_base": 0, "rese": []})
+        self._ricorda_le_rese(cam_id, stato)
+        rec = self.recorders.get(cam_id)
+        riavvii = max(0, int(getattr(rec, "restarts", 0) or 0) - int(stato["riavvii_base"] or 0))
+        d = C.chi_deve_registrare(C.Fatti(
+            scelta=self.scelta_archivio(cam_id), adesso=ora, rese=tuple(stato["rese"]),
+            nodo_registra=self._nodo_registra.get(cam_id), chi_ora=stato["chi"],
+            da_quando=stato["da"], prova_da=stato["prova_da"],
+            riavvii_nella_prova=riavvii if stato["prova_da"] is not None else 0))
+        if d.perche:
+            log.info("Archivio di %s: %s", cam_id, d.perche)
+        if d.chi != stato["chi"]:
+            stato.update(chi=d.chi, da=ora, prova_da=None)
+        if d.prova and stato["prova_da"] is None:
+            # La prova comincia adesso: da qui in poi i riavvii del registratore si contano da zero.
+            stato.update(prova_da=ora, riavvii_base=int(getattr(rec, "restarts", 0) or 0))
+        elif not d.prova:
+            stato["prova_da"] = None
+        return d
 
     def _camere_da_specchiare(self) -> list[tuple[str, str]]:
         """(id, nome) delle camere di cui vale la pena copiare gli spezzoni dal nodo.
