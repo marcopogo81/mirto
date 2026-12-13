@@ -95,6 +95,33 @@ SPECCHIO_GIRO_MAX = 600.0
 # riposo ritenterebbe a ogni giro: trenta tentativi al minuto su un collegamento che non ce la fa,
 # cioe' il litigio che stiamo cercando di evitare, piu' una riga nel registro ogni due secondi.
 SPECCHIO_RIPOSO = 120.0
+# **Sotto questa velocita' la copia non serve a niente**, e insistere fa solo danno: il nodo produce
+# 90 KB/s di video, e un filo che ne porta meno di 30 non recuperera' mai il ritardo — tiene solo
+# occupato il collegamento che serve alla diretta. Da qui esce la scadenza di ogni spezzone: quanto
+# pesa, diviso questa, con un minuto di grazia per i file piccoli.
+SPECCHIO_MIN_KBS = 30.0
+SPECCHIO_SCADENZA_MINIMA = 60.0
+# L'attesa di una singola lettura, per chi copia in sottofondo. Il valore di serie e' mezzo minuto:
+# per lo specchio e' troppo, perche' mezzo minuto di silenzio e' gia' una risposta e nel frattempo
+# la diretta sta a secco.
+SPECCHIO_ATTESA = 10.0
+# Quante volte di fila si puo' tornare a mani vuote prima di ammettere che non e' una giornata
+# storta ma un collegamento che non regge. Dopo, si sta fermi a lungo e **lo si dice**: la notte fra
+# il 12 e il 13/12 lo specchio ha bussato per otto ore copiando zero, e intanto buttava giu' la
+# camera. Arrendersi dichiarandolo vale piu' che riprovare in silenzio.
+SPECCHIO_RESE_PRIMA_DI_FERMARSI = 3
+SPECCHIO_RIPOSO_LUNGO = 1800.0
+
+
+def spezzone_troppo_lento(exc: Exception) -> bool:
+    """Lo scaricamento e' stato lasciato perche' non arrivava: il collegamento non ce la fa.
+
+    Terzo tipo di guasto, e va distinto dagli altri due per lo stesso motivo per cui il 404 andava
+    distinto dal timeout: dice una cosa diversa. Un file svanito dice «quel minuto non c'e'»; un
+    collegamento caduto dice «riprova fra poco»; questo dice **«non e' un episodio, e' la banda»** —
+    e la risposta giusta non e' riprovare, e' smettere per un pezzo e dirlo.
+    """
+    return bool((getattr(exc, "dati", None) or {}).get("troppo_lento"))
 
 
 def spezzone_svanito(exc: Exception) -> bool:
@@ -234,6 +261,8 @@ class RecordingManager:
         self._specchio_fatti: dict[str, dict[str, float]] = {}
         # Fino a quando lo specchio di quella camera sta fermo, per aver ceduto il passo alla diretta.
         self._specchio_riposo: dict[str, float] = {}
+        # Quanti giri di fila sono finiti a mani vuote per lentezza, per camera.
+        self._specchio_a_vuoto: dict[str, int] = {}
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -773,7 +802,8 @@ class RecordingManager:
                 continue
         return out
 
-    def fetch(self, cam_id: str, seg: RemoteSegment, stop=None) -> Path:
+    def fetch(self, cam_id: str, seg: RemoteSegment, stop=None, attesa: float | None = None,
+              scade_dopo: float | None = None) -> Path:
         """Copia locale di uno spezzone del nodo (scaricato solo se manca o è cambiato, es. quello in scrittura)."""
         client = self.node_client_for(cam_id)
         if client is None:
@@ -784,7 +814,8 @@ class RecordingManager:
         except OSError:
             pass
         # lo spezzone che il nodo sta ancora scrivendo cresce: la copia vale per quello che è stato scaricato
-        seg.size = client.download_recording(seg.name, seg.path, stop=stop)
+        seg.size = client.download_recording(seg.name, seg.path, stop=stop, timeout=attesa,
+                                             scade_dopo=scade_dopo)
         return seg.path
 
     # --- lo specchio: in sottofondo, un giro al minuto -----------------------------------------
@@ -911,12 +942,23 @@ class RecordingManager:
                 break
             try:
                 cartella.mkdir(parents=True, exist_ok=True)
-                self.fetch(cam_id, s, stop=fermati)
+                scadenza = max(SPECCHIO_SCADENZA_MINIMA, (s.size or 0) / 1024 / SPECCHIO_MIN_KBS)
+                self.fetch(cam_id, s, stop=fermati, attesa=SPECCHIO_ATTESA, scade_dopo=scadenza)
             except Exception as exc:  # noqa: BLE001  (nodo che cade a metà, collegamento che singhiozza)
                 if fermati.ceduto:
                     # La camera è caduta mentre scaricavo, e il file è stato mollato a metà: il pezzo
                     # scaricato è rimasto nel temporaneo e l'archivio è pulito.
                     self._cedi_il_passo(cam_id, "la camera è andata offline a metà spezzone")
+                    break
+                if spezzone_troppo_lento(exc):
+                    a_vuoto = self._specchio_a_vuoto.get(cam_id, 0) + 1 if not presi else 1
+                    self._specchio_a_vuoto[cam_id] = a_vuoto
+                    if a_vuoto >= SPECCHIO_RESE_PRIMA_DI_FERMARSI:
+                        self._specchio_riposo[cam_id] = ora + SPECCHIO_RIPOSO_LUNGO
+                        log.warning("Specchio di %s: questo collegamento non regge la seconda copia "
+                                    "(%d giri di fila a mani vuote). Mi fermo per mezz'ora.", cam_id, a_vuoto)
+                    else:
+                        self._cedi_il_passo(cam_id, f"lo spezzone non arriva ({exc})")
                     break
                 if spezzone_svanito(exc):
                     # Il nodo dice «questo file non ce l'ho»: non è un collegamento che annaspa, è un
@@ -929,6 +971,7 @@ class RecordingManager:
                 break  # si molla il giro: su un collegamento che fatica insistere peggiora le cose
             fatti[s.name] = s.end
             presi += 1
+            self._specchio_a_vuoto[cam_id] = 0   # ha portato a casa qualcosa: non e' un collegamento morto
         return presi
 
     def un_giro_di_specchio(self) -> int:

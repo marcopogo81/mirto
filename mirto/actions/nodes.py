@@ -16,6 +16,7 @@ import http.client
 import json
 import logging
 import ssl
+import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -93,6 +94,9 @@ def save_pinned_certificate(node_id: str, pem: str) -> Path:
 def load_pinned_certificate(node_id: str) -> str | None:
     path = certs_dir() / f"{node_id}.pem"
     return path.read_text(encoding="ascii") if path.exists() else None
+
+
+SCARICAMENTO_PEZZO = 32 * 1024   # vedi download_recording: e' ogni quanto si guarda `stop`
 
 
 class NodeClient:
@@ -409,8 +413,24 @@ class NodeClient:
         q = "&".join(f"{k}={v:.0f}" for k, v in (("da", t0), ("a", t1)) if v is not None)
         return self.request("GET", "/registrazioni" + (f"?{q}" if q else ""), timeout=20)
 
-    def download_recording(self, name: str, dest, stop=None) -> int:
-        """Scarica lo spezzone ``name`` dal nodo in ``dest`` (prima in un file temporaneo). Restituisce i byte."""
+    def download_recording(self, name: str, dest, stop=None, timeout: float | None = None,
+                           scade_dopo: float | None = None) -> int:
+        """Scarica lo spezzone ``name`` dal nodo in ``dest`` (prima in un file temporaneo). Restituisce i byte.
+
+        ``scade_dopo`` e' il tempo massimo per l'intero trasferimento. Senza, **uno scaricamento non
+        finisce mai di provarci**: finche' arriva un filo di dati il ciclo continua, e la notte fra
+        il 12 e il 13/12/2026 sul collegamento di Marco quattro spezzoni da 5,4 MB sono rimasti
+        attaccati al filo **cinquanta minuti l'uno**, fino al timeout dall'altra parte:
+
+            05:34:17  Download di 20261213-043100.mp4 interrotto: The write operation timed out
+            06:26:29  Download di 20261213-052138.mp4 interrotto
+
+        In quelle ore la camera di casa non si vedeva: 110 cadute. Chi non ce la fa deve mollare
+        presto, non tenere il filo.
+
+        ``timeout`` e' invece l'attesa di una singola lettura. Chi copia in sottofondo lo tiene
+        corto, perche' per lui un silenzio di mezzo minuto e' gia' una risposta.
+        """
         import re  # noqa: PLC0415
         from pathlib import Path  # noqa: PLC0415
 
@@ -426,8 +446,10 @@ class NodeClient:
         tmp = Path(tmp_name)  # unico per ogni download: due download dello stesso spezzone non si mescolano
         full_path = self.base_path + f"/registrazioni/file?nome={name}"
         headers = sign(self.key, "GET", full_path, b"")
-        conn = http.client.HTTPSConnection(self.host, self.port, timeout=30, context=self._ctx)
+        conn = http.client.HTTPSConnection(self.host, self.port, timeout=timeout or self.timeout,
+                                           context=self._ctx)
         total = 0
+        inizio = time.monotonic()
         try:
             conn.connect()
             der = conn.sock.getpeercert(binary_form=True)
@@ -443,7 +465,16 @@ class NodeClient:
                 raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", {"stato_http": resp.status})
             with open(tmp, "wb") as f:
                 while not (stop is not None and stop.is_set()):
-                    data = resp.read(256 * 1024)
+                    if scade_dopo is not None and time.monotonic() - inizio > scade_dopo:
+                        raise NodeError(
+                            _("Lo spezzone {name} non arriva: lasciato dopo {secondi} secondi", name=name,
+                              secondi=int(time.monotonic() - inizio)), {"troppo_lento": True})
+                    # **Il pezzo e' piccolo apposta.** Qui dentro, fra una lettura e l'altra, c'e'
+                    # l'unico momento in cui si guarda `stop` — cioe' l'unico momento in cui la
+                    # copia puo' cedere il passo alla diretta. Con blocchi da 256 KB, su un
+                    # collegamento che da' 2 KB/s, quel momento arriva una volta ogni due minuti: la
+                    # precedenza c'e' scritta e non si vede. Con 32 KB arriva ogni sedici secondi.
+                    data = resp.read(SCARICAMENTO_PEZZO)
                     if not data:
                         break
                     f.write(data)

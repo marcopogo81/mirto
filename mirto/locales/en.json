@@ -776,6 +776,7 @@
  "Livello adesso:": "Level right now:",
  "Livello giusto: i suoni forti ci stanno dentro con margine.": "Level is right: loud sounds fit with room to spare.",
  "Lo scrive il nodo: <code>mirto-nodo abbina</code>, oppure <code>mirto-pin.txt</code> nella microSD al primo avvio.": "The node shows it: <code>mirto-nodo abbina</code>, or <code>mirto-pin.txt</code> on the microSD at first boot.",
+ "Lo spezzone {name} non arriva: lasciato dopo {secondi} secondi": "Segment {name} is not arriving: dropped after {secondi} seconds",
  "Luce": "Light",
  "Luci": "Lights",
  "Mac": "Mac",
