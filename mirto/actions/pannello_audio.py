@@ -287,6 +287,39 @@ def uscite_per_le_azioni(dispositivi: dict | None) -> list[dict]:
     return fuori
 
 
+SCHEDE_AUDIO = ("jack", "bluetooth", "usb", "microfono")
+
+
+def schede_aperte(solo: str = "") -> tuple[str, ...]:
+    """Quali schede ha la finestra dell'audio, in ordine, a seconda di cosa le si è chiesta.
+
+    **La posizione di una scheda non è il suo nome.** La finestra si apre in tre modi — tutto, solo
+    le uscite, solo il microfono — e fino al 13/12/2026 chi voleva sapere «sono sulla scheda del
+    microfono?» lo chiedeva all'**indice**: `currentIndex() == 3`. Vero solo nella finestra intera.
+    Aprendo il box «Microfono», che ha una scheda sola, l'indice era 0, e succedevano due cose:
+
+    * il riquadro in basso restava visibile e mostrava il **jack** — con «Usa per le azioni» e
+      «Suono di prova», due pulsanti che su un microfono non vogliono dire niente, e che per di più
+      agivano su un altro dispositivo;
+    * il misuratore del livello non partiva mai (`count() > 3` era falso), cioè proprio la cosa per
+      cui quella pagina esiste: parlare e vedere la barra muoversi.
+
+    Un difetto solo, in due posti che dicevano la stessa cosa in due modi. Qui il nome delle schede
+    si dice **una volta**, fuori dall'interfaccia, dove si può provare senza Qt.
+    """
+    if solo == "microfono":
+        return ("microfono",)
+    if solo == "uscite":
+        return ("jack", "bluetooth", "usb")
+    return SCHEDE_AUDIO
+
+
+def scheda_all_indice(solo: str, indice: int) -> str:
+    """Il nome della scheda aperta a quell'indice, o "" se l'indice non è di nessuna."""
+    aperte = schede_aperte(solo)
+    return aperte[indice] if 0 <= indice < len(aperte) else ""
+
+
 def uscita_della_scheda(scheda: str, dispositivi: dict | None, mac: str = "", card: str = "") -> dict:
     """Di quale dispositivo parla il riquadro in basso, guardando quella scheda. ``{}`` se nessuno.
 

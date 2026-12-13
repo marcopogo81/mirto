@@ -63,6 +63,7 @@ from ..actions.pannello_audio import (attesa_scaduta, casse_ricordate, casse_tro
                                       esito_arrivato, etichetta_manopola, firma_esito, giudizio_livello,
                                       livello_da_pcm, microfono_da_mandare, picco_tenuto,
                                       quale_cassa_tenere, quale_trovata_tenere,
+                                      scheda_all_indice, schede_aperte,
                                       uscita_della_scheda, uscita_in_uso,
                                       uscite_per_le_azioni)
 from ..i18n import _
@@ -204,12 +205,14 @@ class AudioDialog(QDialog):
                 vecchia = self.tabs.widget(0)
                 self.tabs.removeTab(0)
                 vecchia.deleteLater()
-            if self.solo != "microfono":
-                self.tabs.addTab(self._tab_jack(), _('Jack'))
-                self.tabs.addTab(self._tab_bluetooth(), _('Bluetooth'))
-                self.tabs.addTab(self._tab_usb(), _('USB'))
-            if self.solo != "uscite":
-                self.tabs.addTab(self._tab_microfono(), _('Microfono'))
+            # Le schede si costruiscono **dall'elenco dei nomi**, lo stesso che poi risponde a
+            # «su quale scheda sono?». Prima erano due elenchi: tre `addTab` qui e una tupla di
+            # quattro nomi là, che combaciavano solo nella finestra intera.
+            costruisci = {"jack": (self._tab_jack, _('Jack')), "bluetooth": (self._tab_bluetooth, _('Bluetooth')),
+                          "usb": (self._tab_usb, _('USB')), "microfono": (self._tab_microfono, _('Microfono'))}
+            for nome in schede_aperte(self.solo):
+                fai, etichetta = costruisci[nome]
+                self.tabs.addTab(fai(), etichetta)
             # Con una pagina sola la fila delle schede non dice niente e ruba una riga: si nasconde.
             self.tabs.tabBar().setVisible(self.tabs.count() > 1)
             if 0 <= aperta < self.tabs.count():
@@ -516,13 +519,17 @@ class AudioDialog(QDialog):
         """La scheda ALSA del dispositivo acceso nella scheda USB, o stringa vuota."""
         return next((s for b, s in getattr(self, "usb_bottoni", []) if b.isChecked()), "")
 
-    SCHEDE = ("jack", "bluetooth", "usb", "microfono")
+    # `SCHEDE` stava qui, e diceva la stessa cosa dei tre `addTab` venti righe più su: due elenchi
+    # che combaciavano solo nella finestra intera. Adesso i nomi li dice `schede_aperte`, una volta
+    # e fuori dall'interfaccia.
+
+    def scheda_corrente(self) -> str:
+        """Il **nome** della scheda aperta, che non è il suo indice: vedi `schede_aperte`."""
+        return scheda_all_indice(self.solo, self.tabs.currentIndex())
 
     def uscita_di_questa_scheda(self) -> dict:
         """Il dispositivo di cui parla il riquadro in basso adesso. ``{}`` se la scheda non ne ha."""
-        i = self.tabs.currentIndex()
-        nome = self.SCHEDE[i] if 0 <= i < len(self.SCHEDE) else ""
-        return uscita_della_scheda(nome, self.disp, self.mac_scelto(), self.usb_scelto())
+        return uscita_della_scheda(self.scheda_corrente(), self.disp, self.mac_scelto(), self.usb_scelto())
 
     def scelta_microfono(self) -> dict | None:
         """Cosa mandare al nodo per il microfono, o None se nessuno l'ha toccato."""
@@ -601,7 +608,7 @@ class AudioDialog(QDialog):
         """
         u = self.uscita_di_questa_scheda()
         # La scheda del microfono non è un'uscita: la riga sparisce invece di parlare d'altro.
-        micro = self.tabs.currentIndex() == 3
+        micro = self.scheda_corrente() == "microfono"
         # `riquadro_visibile` e non `isVisible()`: un widget figlio di una finestra non ancora
         # mostrata risponde «no» comunque, anche subito dopo setVisible(True) — ed è così che il
         # 21/10 una prova giusta ha fatto la CI rossa. Lo stato lo tiene chi lo decide (vedi
@@ -648,7 +655,7 @@ class AudioDialog(QDialog):
         Un misuratore che resta attaccato al flusso mentre nessuno lo guarda occupa uno dei tre posti
         che il nodo concede, e tiene acceso un «arecord» per niente.
         """
-        micro = self.tabs.count() > 3 and self.tabs.currentIndex() == 3
+        micro = self.scheda_corrente() == "microfono"
         puo = getattr(self.ponte, "flusso", None) is not None
         if micro and puo and self.micro_prima.get("acceso_ora"):
             if self._ascolto is None:
