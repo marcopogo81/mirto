@@ -326,7 +326,9 @@ class SettingsDialog(QDialog):
         self.autostart.setToolTip(_('Riparte da solo quando accendi il computer, e si riavvia se si chiude'))
         self.autostart.setChecked(autostart.is_enabled())
         self.prevent_sleep = QCheckBox()
-        self.prevent_sleep.setToolTip(_('Un computer sospeso non sorveglia niente'))
+        self.prevent_sleep.setToolTip(_('Un computer sospeso non sorveglia niente. Su un portatile '
+                                        'col coperchio chiuso e a batteria non basta chiederlo: '
+                                        'tienilo attaccato alla corrente.'))
         self.prevent_sleep.setChecked(bool(self.cfg.get("general.prevent_sleep", True)))
         from PySide6.QtCore import QSettings  # noqa: PLC0415
 
@@ -341,7 +343,7 @@ class SettingsDialog(QDialog):
         self.language.setCurrentIndex(max(0, self.language.findData(self.cfg.get("general.language", "auto"))))
         f.addRow(_("Lingua / Language"), self.language)
         f.addRow(_("Avvia Mirto all'accesso"), self.autostart)
-        f.addRow(_('Impedisci la sospensione del computer'), self.prevent_sleep)
+        f.addRow(_('Chiedi al sistema di non sospendersi'), self.prevent_sleep)
         f.addRow(_('Chiudendo la finestra resta acceso in background'), self.close_background)
         # Qui sono rimaste le cose che valgono per **tutto il programma**. Se ne sono andate, il
         # 25/10: il modello e la soglia delle persone in AI (un modello e la sua soglia sono la

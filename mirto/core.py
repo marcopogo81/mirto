@@ -23,10 +23,13 @@ from .credentials import SecretStore
 from .events import Event, EventStore
 from .notify.dispatcher import NotificationDispatcher
 from .notify.telegram import BotHandlers
+from .system.sonno import Sonno
 from .i18n import _
 
 log = logging.getLogger(__name__)
 
+# Quanto si sta zitti prima di ridire che il computer ha dormito: vedi _maintenance.
+SONNO_RIDILLO = 3600.0
 OFFLINE_ALERT_SECONDS = 120  # avviso se una camera resta non raggiungibile per 2 minuti
 
 # Versione del messaggio «immagine troppo scura». Si alza **quando il testo cambia**: chi l'aveva
@@ -106,6 +109,11 @@ class MirtoCore:
         self.started_at = 0.0
         self._stop = threading.Event()
         self._maint_thread: threading.Thread | None = None
+        self.sonno = Sonno()
+        # Un avviso per sonno sarebbe stato ventinove avvisi, quella notte: si dice la prima volta e
+        # poi non più di una volta all'ora, perché il secondo avviso non aggiunge niente a chi ha già
+        # letto il primo e invece copre tutto il resto.
+        self._sonno_detto = 0.0
         self._offline_since: dict[str, float] = {}
         self._offline_alerted: set[str] = set()
         self._waiting: dict[str, CameraSource] = {}   # camere in attesa del rilevatore
@@ -710,6 +718,18 @@ class MirtoCore:
         last_audio_sync = time.time() - 45  # primo controllo dei microfoni dopo ~15 s (nodi già letti)
         while not self._stop.wait(15):
             now = time.time()
+            # **Questo giro doveva durare quindici secondi: se ne sono passati novecento, la
+            # macchina ha dormito.** È l'unico modo onesto di saperlo — il sistema, interrogato,
+            # risponde che non dormirà (vedi system/sonno.py), e poi dorme. Qui non si chiede
+            # niente a nessuno: si guarda l'orologio prima e dopo.
+            dormito = self.sonno.batti(now)
+            if dormito and now - self._sonno_detto >= SONNO_RIDILLO:
+                self._sonno_detto = now
+                log.warning("Questo computer ha dormito %d minuti: in quel tempo non sorvegliava",
+                            int(dormito // 60))
+                self.notifier.notify_salute(
+                    _('⚠️ Questo computer ha dormito {minuti} minuti: in quel tempo non sorvegliava',
+                      minuti=int(dormito // 60)))
             for cam_id, since in list(self._offline_since.items()):
                 if now - since >= OFFLINE_ALERT_SECONDS and cam_id not in self._offline_alerted:
                     self._offline_alerted.add(cam_id)
