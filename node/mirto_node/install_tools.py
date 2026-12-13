@@ -244,7 +244,10 @@ def api_credentials(path: Path, utente: str = "mirto-api") -> tuple[str, str]:
 
         from . import fs  # noqa: PLC0415
 
-        fs.scrivi(path, f"{utente}:{secrets.token_hex(16)}\n")
+        # Il modo si scrive qui invece di lasciarlo al valore di serie di `fs.scrivi`: questo file è
+        # un segreto, e una scelta che riguarda un segreto merita di stare nella riga che la fa,
+        # dove la si vede leggendo questa funzione e non un'altra.
+        fs.scrivi(path, f"{utente}:{secrets.token_hex(16)}\n", 0o600)
     return read_credentials(path)
 
 

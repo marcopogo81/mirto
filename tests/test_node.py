@@ -4000,8 +4000,33 @@ class LeCredenzialiNasconoDelServizioCheLeLeggeTest(unittest.TestCase):
         self.assertEqual(dati.get("mtx-pub"), "mirto-node",
                          "senza questo il nodo pubblica un flusso muto e lo dice solo a sé stesso")
 
-    def test_i_permessi_restano_stretti(self):
-        """Darlo al servizio non vuol dire darlo a tutti: resta 0600."""
+    def test_i_permessi_chiesti_sono_stretti(self):
+        """Darlo al servizio non vuol dire darlo a tutti: si chiede 0600, e si chiede ovunque.
+
+        Questa guarda **cosa il nodo chiede**, non cosa il sistema operativo riesce a fare: su
+        Windows i permessi POSIX non esistono — `os.chmod` muove solo il bit di sola lettura e un
+        file appena creato si rilegge `0o666` qualunque cosa tu abbia domandato. La prima stesura
+        guardava il file sul disco e basta: su Linux passava, e su Windows ha scoperto che stava
+        rispondendo a un'altra domanda.
+        """
+        from mirto_node import fs, install_tools as it
+
+        modi = []
+        vero = fs.scrivi
+        # La spia **non ha un valore di serie** per il modo: se qualcuno togliesse l'argomento
+        # dalla chiamata, una spia con un valore di serie registrerebbe il proprio e la prova
+        # passerebbe su una scelta che nessuno sta piu' facendo. Cosi' invece esplode.
+        fs.scrivi = lambda p, testo, modo: (modi.append(modo), vero(p, testo, modo))[1]
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                it.publish_credentials(Path(d) / "mtx-pub")
+        finally:
+            fs.scrivi = vero
+        self.assertEqual(modi, [0o600], "la password del flusso non viene chiesta stretta")
+
+    @unittest.skipIf(os.name == "nt", "i permessi POSIX non esistono su Windows: li' la domanda non ha senso")
+    def test_i_permessi_sul_disco_sono_stretti(self):
+        """E dove i permessi esistono — cioè dove il nodo gira davvero — il file li ha per davvero."""
         from mirto_node import install_tools as it
 
         with tempfile.TemporaryDirectory() as d:
