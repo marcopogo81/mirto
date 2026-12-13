@@ -2481,6 +2481,33 @@ class FinestreDiDialogoTest(unittest.TestCase):
         dlg.tabs.setCurrentIndex(0)
         self.assertTrue(dlg.riquadro_visibile, "e torna tornando su un'uscita")
 
+    def test_the_box_is_gone_in_the_microphone_only_window(self):
+        """La prova qui sopra guardava la finestra intera, **che l'applicazione non apre piu'**.
+
+        Dal 6/12 le impostazioni aprono due facce: «Audio» sono le uscite, «Microfono» e' il
+        microfono. In quella del microfono c'e' una scheda sola, quindi l'indice e' 0 — e chi
+        chiedeva «sono sul microfono?» guardando `currentIndex() == 3` rispondeva di no. Risultato:
+        «Usa per le azioni» e «Suono di prova» restavano li', e per di piu' agivano sul jack.
+
+        Marco, 13/12: *«ci sono due tasti ... che per un microfono non ha senso»*. La prova di prima
+        era verde per tutto il tempo: rispondeva per una finestra che nessuno vede piu'.
+        """
+        from mirto.gui.audio_ui import AudioDialog
+
+        ponte, _f = self._ponte_audio()
+        mic = AudioDialog("Ingresso", ponte, solo="microfono")
+        self.assertEqual(mic.scheda_corrente(), "microfono", "la scheda si chiama col suo nome, non col suo posto")
+        self.assertFalse(mic.riquadro_visibile,
+                         "nella pagina del microfono restano due pulsanti che suonano dal jack")
+        self.assertEqual(mic.uscita_di_questa_scheda(), {}, "il microfono non e' un'uscita")
+        usc = AudioDialog("Ingresso", ponte, solo="uscite")
+        usc.tabs.setCurrentIndex(0)
+        self.assertEqual(usc.scheda_corrente(), "jack")
+        self.assertTrue(usc.riquadro_visibile, "sulle uscite il riquadro ci vuole")
+        usc.tabs.setCurrentIndex(2)
+        self.assertEqual(usc.uscita_di_questa_scheda()["chiave"], "usb:UACDemoV10",
+                         "senza le prime tre schede gli indici scorrono: l'USB non e' piu' il terzo di quattro")
+
     def test_a_bluetooth_speaker_says_what_kind_of_thing_it_is(self):
         """Marco, 8/11: *«c'e' il tipo jack, usb + modello, ma manca bluetooth»*."""
         from mirto.actions.pannello_audio import uscite_per_le_azioni

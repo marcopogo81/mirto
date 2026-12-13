@@ -3901,3 +3901,53 @@ class QuestoComputerSaAvvisareTest(unittest.TestCase):
         self.assertTrue(self.engine.recently_active())
         self.engine._active_until["Sirena"] = self.engine.clock() - SOUNDLESS_SECONDS - 1  # noqa: SLF001
         self.assertFalse(self.engine.recently_active(), "ha smesso da un pezzo: non è più sua")
+
+
+class LaSchedaApertaSiChiamaPerNomeNonPerPostoTest(unittest.TestCase):
+    """La finestra dell'audio si apre in tre modi, e l'indice di una scheda cambia con essi.
+
+    Marco, 13/12/2026: *«nelle impostazioni della parte del microfono nel nodo ci sono due tasti
+    "usa nelle azioni" e "suono di prova" che per un microfono non ha senso»*. Non avevano senso
+    davvero, e per di più agivano sul **jack**: chi chiedeva «sono sulla scheda del microfono?» lo
+    chiedeva a `currentIndex() == 3`, vero solo nella finestra intera. Nel box «Microfono», che ha
+    una scheda sola, l'indice è 0.
+
+    Lo stesso sbaglio spegneva il misuratore del livello — cioè proprio la cosa per cui quella
+    pagina esiste: parlare e vedere la barra muoversi.
+    """
+
+    def test_le_schede_dipendono_da_cosa_si_e_chiesto(self):
+        from mirto.actions.pannello_audio import schede_aperte
+
+        self.assertEqual(schede_aperte(""), ("jack", "bluetooth", "usb", "microfono"))
+        self.assertEqual(schede_aperte("uscite"), ("jack", "bluetooth", "usb"))
+        self.assertEqual(schede_aperte("microfono"), ("microfono",))
+
+    def test_nel_box_del_microfono_la_prima_scheda_e_il_microfono(self):
+        """Il caso del difetto: indice 0, e deve chiamarsi «microfono», non «jack»."""
+        from mirto.actions.pannello_audio import scheda_all_indice
+
+        self.assertEqual(scheda_all_indice("microfono", 0), "microfono")
+        self.assertEqual(scheda_all_indice("", 0), "jack", "nella finestra intera lo 0 è il jack")
+        self.assertEqual(scheda_all_indice("", 3), "microfono")
+
+    def test_un_indice_che_non_esiste_non_e_una_scheda(self):
+        """Fra un ridisegno e l'altro Qt può dare -1: non deve diventare «jack» per caso."""
+        from mirto.actions.pannello_audio import scheda_all_indice
+
+        self.assertEqual(scheda_all_indice("microfono", 1), "")
+        self.assertEqual(scheda_all_indice("microfono", -1), "")
+        self.assertEqual(scheda_all_indice("uscite", 3), "", "le uscite sono tre: la quarta non c'è")
+
+    def test_sulla_scheda_del_microfono_non_ce_niente_da_provare(self):
+        """Il riquadro coi due pulsanti si mostra solo se c'è un dispositivo: sul microfono, nessuno."""
+        from mirto.actions.pannello_audio import scheda_all_indice, uscita_della_scheda
+
+        # I dispositivi veri di quella prova, non `None`: con `None` la risposta sarebbe `{}`
+        # comunque, e questa prova passerebbe senza aver provato niente.
+        disp = TabDeiDispositiviTest.DISP
+        self.assertTrue(uscita_della_scheda("jack", disp), "i dispositivi di prova sono vuoti: non provo niente")
+        scheda = scheda_all_indice("microfono", 0)
+        self.assertEqual(uscita_della_scheda(scheda, disp, mac="AA:BB:CC:DD:EE:FF", card="UACDemoV10"), {},
+                         "sulla pagina del microfono comparivano «Usa per le azioni» e «Suono di "
+                         "prova», e suonavano dal jack")
