@@ -265,6 +265,20 @@ def recording_summary(st: dict, modes: dict, names: dict | None = None) -> tuple
         segno = "●" if a.get("nodo_registra") is not False else "⚠"
         lines.append(f"&nbsp;&nbsp;{segno} {html.escape(str(a['name']))} – "
                      + _("registra il nodo, questo computer copia") + quando + prova)
+        # L'audio si dice **solo** se qualcuno l'ha chiesto, e si dice com'è adesso, non com'è
+        # stato impostato: il 13/12/2026 l'audio risultava acceso dappertutto e le registrazioni
+        # erano mute da sette ore. Il motivo arriva dal nodo e si mostra tale e quale, perché è
+        # l'unica cosa che dice dove mettere le mani.
+        aud = a.get("audio")
+        if isinstance(aud, dict):
+            if aud.get("c_e"):
+                lines.append("&nbsp;&nbsp;&nbsp;&nbsp;🎙 " + _("col microfono"))
+            elif aud.get("perche"):
+                lines.append("&nbsp;&nbsp;&nbsp;&nbsp;⚠ "
+                             + _("audio chiesto, registrazioni mute: {perche}",
+                                 perche=html.escape(str(aud["perche"]))))
+            else:
+                lines.append("&nbsp;&nbsp;&nbsp;&nbsp;⚠ " + _("audio chiesto, registrazioni ancora mute"))
     for cid in st.get("waiting_armed") or []:
         lines.append("&nbsp;&nbsp;○ " + html.escape(str((names or {}).get(cid, cid))) + " – "
                      + _("in pausa: registra solo con la protezione attiva"))

@@ -1281,14 +1281,20 @@ class NodoFinto:
         self.dopo_il_download = None      # per far cadere la camera *fra* un file e l'altro
         self.lenti: set[str] = set()      # nomi che non arrivano: il collegamento non ce la fa
         self.scadenze: list[float | None] = []   # quanto tempo gli e' stato dato, file per file
+        # Lo stato che il nodo vero allega all'elenco. `None` = un nodo di versione vecchia, che non
+        # lo manda affatto: quel caso deve restare muto, non diventare un allarme.
+        self.stato: dict | None = None
 
     def recordings(self, t0=None, t1=None):
         if self.esplode:
             raise RuntimeError("nodo spento")
         self.chiesti.append((t0, t1))
-        return {"spezzoni": [{"nome": name_at(a), "inizio": a, "fine": b, "byte": n}
-                             for a, b, n in self.spezzoni
-                             if (t0 is None or b >= t0) and (t1 is None or a <= t1)]}
+        res = {"spezzoni": [{"nome": name_at(a), "inizio": a, "fine": b, "byte": n}
+                            for a, b, n in self.spezzoni
+                            if (t0 is None or b >= t0) and (t1 is None or a <= t1)]}
+        if self.stato is not None:
+            res["stato"] = self.stato
+        return res
 
     def download_recording(self, name, dest, stop=None, timeout=None, scade_dopo=None):
         # La firma e' quella del nodo vero, parametro per parametro: un finto che ne accetta meno
@@ -2185,3 +2191,73 @@ class LaClipSiPortaDietroLAudioTest(unittest.TestCase):
                 M.subprocess.run = vera
             self.assertEqual(err, "lo spezzone e- illeggibile")
             self.assertFalse(out.exists())
+
+
+class LAudioDelNodoArrivaFinoAChiGuardaTest(unittest.TestCase):
+    """Il motivo per cui le registrazioni sono mute deve uscire dal nodo e arrivare in *Sistema*.
+
+    Il 13/12/2026 è rimasto sette ore nel registro del nodo. Qui si prova il pezzo di mezzo: Mirto
+    chiede l'elenco degli spezzoni, il nodo allega il proprio stato, e quello che ne esce finisce
+    nella riga dell'archivio.
+    """
+
+    T = 1_760_000_000.0
+
+    def banco(self, tmp, ora, stato):
+        mgr, sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+        sources["cam"] = N(info=N(name="Porta"), status="online")
+        nodo = NodoFinto([(self.T, self.T + 60, 1000)])
+        nodo.stato = stato
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        mgr._archivio["cam"] = {"chi": C.NODO, "prova_da": None}
+        return mgr
+
+    def voce(self, mgr):
+        righe = mgr._archivio_in_stato()
+        self.assertEqual(len(righe), 1)
+        return righe[0]
+
+    def test_laudio_che_ce_arriva_fino_in_fondo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr = self.banco(tmp, ora, {"registra": True, "audio_chiesto": True,
+                                        "col_microfono": True, "audio_errore": ""})
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertEqual(self.voce(mgr)["audio"], {"c_e": True, "perche": ""})
+
+    def test_il_motivo_arriva_tale_e_quale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr = self.banco(tmp, ora, {"registra": True, "audio_chiesto": True,
+                                        "col_microfono": False,
+                                        "audio_errore": "password per pubblicare non leggibile"})
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertEqual(self.voce(mgr)["audio"],
+                             {"c_e": False, "perche": "password per pubblicare non leggibile"})
+
+    def test_un_nodo_che_laudio_non_lha_chiesto_non_dice_niente(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr = self.banco(tmp, ora, {"registra": True, "audio_chiesto": False})
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertIsNone(self.voce(mgr)["audio"])
+
+    def test_un_nodo_di_versione_vecchia_non_diventa_un_allarme(self):
+        """Nessuno dei due campi: non si sa, e non sapere non è un guasto da mostrare."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr = self.banco(tmp, ora, {"registra": True})
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertIsNone(self.voce(mgr)["audio"])
+
+    def test_un_nodo_che_tace_cancella_quello_che_si_sapeva(self):
+        """Lo stato di mezz'ora fa non è lo stato di adesso: meglio «non so» di una verità scaduta."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr = self.banco(tmp, ora, {"registra": True, "audio_chiesto": True,
+                                        "col_microfono": True, "audio_errore": ""})
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertIsNotNone(self.voce(mgr)["audio"])
+            mgr.node_client_for("cam").esplode = True
+            mgr.node_segments("cam", self.T, self.T + 600)
+            self.assertIsNone(self.voce(mgr)["audio"])

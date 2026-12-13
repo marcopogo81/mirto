@@ -227,12 +227,24 @@ def api_credentials(path: Path, utente: str = "mirto-api") -> tuple[str, str]:
     flusso con l'audio. Sono due utenti distinti e non uno con due permessi: entrambi vivono in un
     file 0600 su localhost, ma un segreto che apre l'API *e* permette di pubblicare sulla camera è
     una cosa sola che fa due danni.
+
+    **Il file si scrive con ``fs.scrivi``, non con ``write_text``.** Chi crea questo file è
+    l'installatore, che gira da root; chi lo legge è il servizio, che gira come ``mirto-node``. Con
+    ``write_text`` il file nasce di root e il servizio non lo apre. Un'installazione completa non se
+    ne accorgeva, perché alla fine ``install.sh`` fa un ``chown -R`` su tutta la cartella; una
+    **riconfigurazione** — accendere l'audio, cambiare disco — no, e il file nato lì restava di root.
+
+    Successo il 13/12/2026: Marco accende il microfono, il nodo crea ``mtx-pub`` da root, e da quel
+    momento pubblica il flusso **senza audio**. Il nodo lo scriveva pure, nel proprio registro
+    (*«Password per pubblicare il flusso con l'audio non leggibile … l'audio non finirà nelle
+    registrazioni»*), dove è rimasto sette ore senza che nessuno potesse leggerlo.
     """
     if not path.exists():
         import secrets  # noqa: PLC0415
 
-        path.write_text(f"{utente}:{secrets.token_hex(16)}\n")
-        path.chmod(0o600)
+        from . import fs  # noqa: PLC0415
+
+        fs.scrivi(path, f"{utente}:{secrets.token_hex(16)}\n")
     return read_credentials(path)
 
 

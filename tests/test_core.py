@@ -5897,3 +5897,57 @@ class UnGruppoUnaRigaTest(unittest.TestCase):
                       f"le colonne sono di nuovo un numero scritto a mano: {riga.strip()}")
         self.assertIn("max(", riga, "non è il gruppo più lungo a decidere quante colonne servono")
         _ast.parse(sorgente)
+
+
+class SeLAudioEStatoChiestoLaRigaDiceSeCEDavveroTest(unittest.TestCase):
+    """Un guasto che sa solo chi lo provoca non è un guasto segnalato.
+
+    Il 13/12/2026 il nodo non riusciva a leggere la password con cui pubblica il flusso col
+    microfono: ha registrato muto per sette ore e l'ha scritto soltanto nel proprio registro, dove
+    nessuno lo legge. In *Sistema* era tutto verde, e lo era onestamente — nessuno aveva chiesto
+    all'audio come stava.
+
+    La riga dice **com'è adesso**, non com'è impostato: il nodo misura quale percorso sta
+    registrando, e solo quello che porta il microfono conta come audio.
+    """
+
+    @staticmethod
+    def riga(archivio):
+        from mirto.gui.sistema import recording_summary
+
+        stato = {"enabled": True, "ffmpeg": "/usr/bin/ffmpeg", "recorders": [], "archivio": archivio}
+        return recording_summary(stato, {})
+
+    def voce(self, audio):
+        return [{"id": "cam", "name": "Porta", "prova": False, "ultimo": None,
+                 "nodo_registra": True, "audio": audio}]
+
+    def test_quando_laudio_ce_lo_dice(self):
+        _l, _t, dettaglio = self.riga(self.voce({"c_e": True, "perche": ""}))
+        self.assertIn("col microfono", dettaglio)
+        self.assertNotIn("mute", dettaglio)
+
+    def test_quando_laudio_manca_dice_anche_perche(self):
+        _l, _t, dettaglio = self.riga(self.voce({"c_e": False, "perche": "nessun microfono su questo nodo"}))
+        self.assertIn("mute", dettaglio, "l'audio manca e la riga non lo dice")
+        self.assertIn("nessun microfono su questo nodo", dettaglio,
+                      "senza il motivo non si sa dove mettere le mani: è il motivo che è rimasto "
+                      "sette ore nel registro del nodo")
+
+    def test_senza_motivo_lo_dice_lo_stesso(self):
+        """Il muxer è appena partito e il registratore non ha ancora cambiato percorso: non è un guasto."""
+        _l, _t, dettaglio = self.riga(self.voce({"c_e": False, "perche": ""}))
+        self.assertIn("ancora mute", dettaglio)
+
+    def test_chi_non_ha_chiesto_laudio_non_se_lo_sente_nominare(self):
+        """Su un nodo senza audio acceso non c'è niente da segnalare, e una riga in più è rumore."""
+        _l, _t, dettaglio = self.riga(self.voce(None))
+        self.assertNotIn("microfono", dettaglio)
+        self.assertNotIn("mute", dettaglio)
+
+    def test_laudio_muto_non_accende_lallarme_rosso(self):
+        """Il video c'è: una registrazione muta non è una casa non sorvegliata, e il rosso si consuma."""
+        livello, titolo, _d = self.riga(self.voce({"c_e": False, "perche": "password non leggibile"}))
+        sano, _t2, _d2 = self.riga(self.voce({"c_e": True, "perche": ""}))
+        self.assertEqual(livello, sano)
+        self.assertNotIn("audio", titolo.lower())

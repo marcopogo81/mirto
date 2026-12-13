@@ -138,26 +138,48 @@ def main(argv=None) -> int:
     # permette al riconoscimento dei suoni di continuare a lavorare mentre l'audio finisce nelle
     # registrazioni (vedi flusso_audio.py).
     flusso = None
-    if rec.get("audio") and mic is not None and camera_cfg(cfg)["attiva"]:
+    if rec.get("audio") and camera_cfg(cfg)["attiva"]:
         from .flusso_audio import FlussoConAudio  # noqa: PLC0415
         from .install_tools import publish_credentials  # noqa: PLC0415
         from .recording import AUDIO_PATH, CAMERA_PATH, RTSP_PORT  # noqa: PLC0415
 
-        try:
-            pu, pp = publish_credentials(folder / "mtx-pub")
-        except (OSError, ValueError) as exc:
-            logging.warning("Password per pubblicare il flusso con l'audio non leggibile (%s): "
-                            "l'audio non finira' nelle registrazioni", exc)
+        # **Se l'audio è stato chiesto e non si può dare, il motivo deve arrivare a Mirto.** Il
+        # 13/12/2026 il nodo non riusciva a leggere `mtx-pub` (nato di root), ha pubblicato un
+        # flusso senza microfono, e l'ha detto soltanto al proprio registro: sette ore in cui
+        # Mirto mostrava tutto verde e le registrazioni erano mute. Un guasto che sa solo chi lo
+        # provoca non è un guasto segnalato. Il motivo viaggia nello stato (`audio_errore`), e di
+        # là *Sistema* lo mostra.
+        motivo = ""
+        if mic is None:
+            # Caso che prima non diceva **niente**: la condizione del vecchio «if» lo scartava in
+            # silenzio, e un nodo con l'audio acceso e il microfono staccato taceva come se tutto
+            # fosse a posto.
+            motivo = "nessun microfono su questo nodo"
+            logging.warning("Audio nelle registrazioni chiesto, ma %s: gli spezzoni di questo nodo "
+                            "resteranno muti", motivo)
         else:
-            dentro = f"rtsp://{pu}:{pp}@127.0.0.1:{RTSP_PORT}"
-            flusso = FlussoConAudio(f"{dentro}/{CAMERA_PATH}", f"{dentro}/{AUDIO_PATH}", mic).start()
-            if recorder is not None:
-                # Il registratore nasce prima del muxer e glielo si collega qui: al prossimo
-                # controllo (un minuto) passa a registrare il percorso con l'audio, e torna al video
-                # da se' se quel muxer cade.
-                recorder.flusso = flusso
-            logging.warning("Audio nelle registrazioni ACCESO: il microfono finisce nelle clip e "
-                            "negli spezzoni di questo nodo")
+            try:
+                pu, pp = publish_credentials(folder / "mtx-pub")
+            except (OSError, ValueError) as exc:
+                motivo = f"password per pubblicare non leggibile ({exc})"
+                logging.warning("Password per pubblicare il flusso con l'audio non leggibile (%s): "
+                                "l'audio non finira' nelle registrazioni", exc)
+            else:
+                dentro = f"rtsp://{pu}:{pp}@127.0.0.1:{RTSP_PORT}"
+                flusso = FlussoConAudio(f"{dentro}/{CAMERA_PATH}", f"{dentro}/{AUDIO_PATH}", mic).start()
+                if recorder is not None:
+                    # Il registratore nasce prima del muxer e glielo si collega qui: al prossimo
+                    # controllo (un minuto) passa a registrare il percorso con l'audio, e torna al
+                    # video da se' se quel muxer cade.
+                    recorder.flusso = flusso
+                # Il muxer **sta partendo**: non è ancora vero che l'audio è negli spezzoni, e lo
+                # diventa al prossimo giro del registratore. La riga di prima lo dava per fatto, e
+                # restava lì a dirlo anche quando il muxer cadeva un minuto dopo. Chi vuole sapere
+                # com'è adesso guarda `col_microfono` nello stato, che si misura.
+                logging.warning("Audio nelle registrazioni: muxer avviato, il registratore passa al "
+                                "percorso col microfono entro un minuto")
+        if recorder is not None:
+            recorder.audio_errore = motivo
     # Una chiave per ogni abbinamento (chiavi/), più quella dell'installazione finché non viene
     # ritirata. Il file «chiave» può non esistere più — è proprio quello che fa
     # «mirto-nodo abbina --revoca installazione» — e il servizio deve partire lo stesso:
