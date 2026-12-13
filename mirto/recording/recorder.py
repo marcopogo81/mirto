@@ -134,6 +134,7 @@ class CameraRecorder:
         self.error = ""
         self.started_at = 0.0
         self.restarts = 0
+        self.rese: deque[float] = deque(maxlen=20)   # quando si e' arreso (orologio di casa)
         self.arresa = False     # ci si e' arresi su questo collegamento (vedi `quanto_aspettare`)
         self.encoder = "copy" if self.copy_mode else ffmpeg.encoder
         self._proc: subprocess.Popen | None = None
@@ -287,6 +288,11 @@ class CameraRecorder:
                 self.error = (f"{self.error} — mi fermo: {TROPPI_RIAVVII} tentativi di fila non hanno "
                               f"tenuto. Riprovo ogni {int(RESA_RIPROVA / 60)} minuti.")
                 self.arresa = True
+                # **Quando si e' arreso, e non solo che si e' arreso.** Chi decide se l'archivio di
+                # questa camera deve passare al nodo conta le rese dentro un'ora: con un booleano
+                # non si distingue «una volta stanotte» da «due volte in dieci minuti», che sono la
+                # differenza fra una giornata storta e un collegamento che non tiene.
+                self.rese.append(time.time())
                 log.warning("Registrazione di %s: mi arrendo (%s)", self.name, self.error)
             else:
                 self.arresa = False

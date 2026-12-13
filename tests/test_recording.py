@@ -1855,6 +1855,82 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
                 mgr.stop(timeout=2)
 
 
+class QuandoLArchivioPassaAlNodoIlMacSmetteDiTirareTest(unittest.TestCase):
+    """La decisione collegata al gestore: chi tiene l'archivio decide **chi tira il flusso**.
+
+    Il 13/12/2026 il registratore dal vivo di «Porta» cadeva e ripartiva una dozzina di volte al
+    giorno — `Operation timed out`, cinque tentativi, resa, quindici minuti, daccapo — e intanto il
+    nodo registrava sulla chiavetta senza un errore. Tenere aperto quel flusso non produceva un
+    archivio: produceva stracci da centocinquanta kilobyte e un semaforo che lampeggiava.
+    """
+
+    T = 1800000000.0
+
+    def banco(self, tmp, ora, **cfg):
+        mgr, sources = make_manager(tmp, lambda: ora[0], **{"mode": "continuous", **cfg})
+        # `latest` serve al registratore vero, che qui parte davvero: senza, il suo filo muore con
+        # un AttributeError che non fa cadere la prova ma sporca l'uscita — e un rumore che si
+        # impara a ignorare e' il posto dove il giorno dopo si nasconde un guasto.
+        sources["cam"] = N(info=N(name="Porta"), status="online", latest=lambda: (None, 0.0, 0))
+        nodo = NodoFinto([(self.T, self.T + 60, 4096)])
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        mgr._nodo_registra["cam"] = True
+        self.addCleanup(lambda: mgr._stop_all(list(mgr.recorders.values())))
+        return mgr, nodo
+
+    def test_con_larchivio_al_nodo_non_si_avvia_il_registratore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10_000]
+            mgr, _nodo = self.banco(tmp, ora)
+            mgr.sync()
+            self.assertIn("cam", mgr.recorders, "non registra nemmeno prima di arrendersi")
+            # Due rese in un'ora: da qui l'archivio è del nodo.
+            mgr._archivio["cam"]["rese"] = [ora[0] - 900, ora[0] - 300]
+            mgr.sync()
+            self.assertNotIn("cam", mgr.recorders,
+                             "continua a tirare il flusso dal vivo dopo che l'archivio è passato al nodo")
+            self.assertEqual(mgr.chi_tiene_l_archivio("cam").chi, "nodo")
+
+    def test_le_rese_sopravvivono_al_registratore_che_le_ha_prodotte(self):
+        """**La memoria deve sopravvivere a chi l'ha prodotta.** Il registratore sparisce proprio
+        quando l'archivio passa al nodo: se le rese stessero lì, la decisione si azzererebbe nel
+        momento esatto in cui serve, e il giro dopo ricomincerebbe a tirare il flusso."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10_000]
+            mgr, _nodo = self.banco(tmp, ora)
+            mgr.sync()
+            mgr.recorders["cam"].rese.extend([ora[0] - 900, ora[0] - 300])
+            mgr.sync()                                   # l'archivio passa al nodo, il registratore sparisce
+            self.assertNotIn("cam", mgr.recorders)
+            self.assertEqual(mgr._archivio["cam"]["rese"], [ora[0] - 900, ora[0] - 300])
+            mgr.sync()                                   # e al giro dopo non ci ripensa
+            self.assertNotIn("cam", mgr.recorders, "ha dimenticato le rese e ha ricominciato a tirare")
+
+    def test_la_scelta_dellutente_passa_dalle_impostazioni(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10_000]
+            mgr, _nodo = self.banco(tmp, ora)
+            self.assertEqual(mgr.scelta_archivio("cam"), "auto", "di serie deve decidere Mirto")
+            mgr.config.d["recording.archivio"] = {"": "nodo"}
+            self.assertEqual(mgr.scelta_archivio("cam"), "nodo")
+            mgr.sync()
+            self.assertNotIn("cam", mgr.recorders, "«sempre il nodo» non viene rispettato")
+
+    def test_lo_stato_dice_chi_tiene_larchivio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10_000]
+            mgr, _nodo = self.banco(tmp, ora)
+            mgr.sync()
+            self.assertEqual(mgr.status().get("archivio"), [],
+                             "elenca una camera che sta registrando qui: la riga direbbe due volte la stessa")
+            mgr.config.d["recording.archivio"] = {"": "nodo"}
+            mgr.sync()
+            voci = mgr.status().get("archivio")
+            self.assertEqual([v["id"] for v in voci], ["cam"])
+            self.assertEqual(voci[0]["name"], "Porta")
+            self.assertIs(voci[0]["nodo_registra"], True)
+
+
 class ChiTieneLArchivioDiUnaCameraDiNodoTest(unittest.TestCase):
     """**La decisione si prova su un tavolo**, senza un nodo, senza una rete, senza aspettare sei ore.
 

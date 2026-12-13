@@ -774,6 +774,57 @@ class RigaRegistrazioneTest(unittest.TestCase):
         self.assertEqual(self.riga(3), "Registrazione · 3 camere")
 
 
+class LaRigaRegistrazioneRispondeAChiLaLeggeTest(unittest.TestCase):
+    """**«La casa è registrata?», non «quale dei miei pezzi sta lavorando?»**
+
+    Il 13/12/2026, alle 12:25, in *Sistema* c'era il pallino rosso «Registrazione: problema con
+    Porta». Era vero del registratore dal vivo del Mac, che su un collegamento che perde pacchetti
+    cadeva ogni due minuti. Ed era falso dell'archivio: il nodo registrava sulla sua chiavetta senza
+    un errore e lo specchio portava a casa tre spezzoni al minuto. Il video c'era, due volte.
+
+    Quella riga guardava solo i propri registratori. È lo stesso difetto della notte prima al
+    contrario: allora diceva «tutto a posto» mentre non guardava niente, qui dice «problema» mentre
+    l'archivio si riempie.
+    """
+
+    @staticmethod
+    def riga(archivio, recs=()):
+        from mirto.gui.sistema import recording_summary
+
+        stato = {"enabled": True, "ffmpeg": "/usr/bin/ffmpeg", "recorders": list(recs),
+                 "archivio": archivio}
+        livello, titolo, dettaglio = recording_summary(stato, {})
+        return livello, titolo, dettaglio
+
+    def test_larchivio_sul_nodo_non_e_un_problema(self):
+        livello, titolo, dettaglio = self.riga([{"id": "cam", "name": "Porta", "prova": False,
+                                                 "ultimo": time.time() - 30, "nodo_registra": True}])
+        self.assertEqual(titolo, "Registrazione · 1 camera", "l'archivio sul nodo non viene contato")
+        self.assertNotIn("problema", titolo)
+        self.assertIn("registra il nodo, questo computer copia", dettaglio)
+        self.assertIn("ultimo spezzone", dettaglio, "non dice da quanto non arriva niente")
+        # Il colore si confronta con quello di una camera che registra qui e sta bene, invece di
+        # importare i colori: quel modulo vuole PySide6, che nel contenitore non c'è.
+        sano, _t, _d = self.riga([], recs=[{"id": "b", "name": "Cucina", "state": "recording", "mode": "copy"}])
+        self.assertEqual(livello, sano, "accende un allarme per un archivio che sta benissimo")
+
+    def test_un_nodo_che_ha_smesso_di_registrare_e_un_allarme_vero(self):
+        """L'altra metà: se l'archivio sta sul nodo e il nodo non registra, non lo tiene nessuno."""
+        livello, titolo, _dettaglio = self.riga([{"id": "cam", "name": "Porta", "prova": False,
+                                                  "ultimo": None, "nodo_registra": False}])
+        sano, _t, _d = self.riga([], recs=[{"id": "b", "name": "Cucina", "state": "recording", "mode": "copy"}])
+        rotto, _t2, _d2 = self.riga([], recs=[{"id": "b", "name": "Cucina", "state": "error", "mode": "copy"}])
+        self.assertIn("non registra", titolo)
+        self.assertNotEqual(livello, sano)
+        self.assertEqual(livello, rotto, "non è lo stesso rosso di un registratore guasto")
+
+    def test_una_camera_sul_nodo_e_una_sul_mac_fanno_due(self):
+        _l, titolo, _d = self.riga([{"id": "a", "name": "Porta", "prova": False, "ultimo": None,
+                                     "nodo_registra": True}],
+                                   recs=[{"id": "b", "name": "Cucina", "state": "recording", "mode": "copy"}])
+        self.assertEqual(titolo, "Registrazione · 2 camere")
+
+
 class RigaReteDelNodoTest(unittest.TestCase):
     """In *Sistema* si deve vedere **come** è attaccato il nodo: cavo o Wi-Fi.
 
