@@ -1190,9 +1190,15 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
         r.ffmpeg = types.SimpleNamespace(path="/finto/ffmpeg")
         r.basso_resolver = (lambda _c: piccolo) if piccolo else None
         r.audio_resolver = (lambda _c: audio) if audio else None
+        # **Il finto deve perdere le credenziali se il programma le perde.** Fino al 13/12/2026 qui
+        # `info.url` e `stream_url()` rispondevano la stessa identica stringa, e quello nascondeva
+        # tutto: nel programma vero `info.url` è **senza** utente e password (restano nel
+        # portachiavi, fuori da configurazione e registri) e `stream_url()` le rimette. Un finto che
+        # non fa questa differenza non può vedere un indirizzo che le perde per strada — ed è
+        # esattamente quello che succedeva passando al flusso del nodo col microfono.
         grande = "rtsp://n.local:8554/cam"
         r.source = types.SimpleNamespace(info=types.SimpleNamespace(url=grande),
-                                         stream_url=lambda: grande)
+                                         stream_url=lambda: "rtsp://marco:segreta@n.local:8554/cam")
         r._stop, r._kick = threading.Event(), threading.Event()
         r._codec = {}
         r.visto = []
@@ -1213,13 +1219,42 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
     def test_senza_flusso_piccolo_registra_il_grande_e_senza_audio(self):
         r = self._rec()
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam")
         self.assertIn("-an", r.visto)
 
     def test_col_flusso_piccolo_registra_quello(self):
         r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-basso")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-basso")
+
+    def test_lindirizzo_col_microfono_porta_le_credenziali(self):
+        """Il 13/12/2026 non le portava, e il nodo rispondeva **401 Unauthorized**.
+
+        Gli indirizzi che il nodo dichiara arrivano nudi di proposito: utente e password stanno nel
+        portachiavi. Chi apre il flusso normale le rimette (`stream_url()`); passando all'indirizzo
+        col microfono si buttava via quell'indirizzo e con lui le credenziali. Cinque 401 di fila,
+        la resa, l'archivio che rimbalza fra computer e nodo, e tre avvisi di salute in una sera.
+        """
+        r = self._rec(audio="rtsp://n.local:8554/cam-audio")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-audio",
+                         "l'indirizzo col microfono parte senza utente e password: il nodo risponde 401")
+
+    def test_lindirizzo_piccolo_porta_le_credenziali(self):
+        """Stesso difetto, stessa riga: il flusso piccolo arriva nudo com'è arrivato quello audio."""
+        r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-basso")
+
+    def test_una_camera_senza_password_resta_senza(self):
+        """Non si inventa un utente dove non ce n'è: una camera aperta si apre aperta."""
+        import types
+
+        r = self._rec(audio="rtsp://n.local:8554/cam-audio")
+        nudo = "rtsp://n.local:8554/cam"
+        r.source = types.SimpleNamespace(info=types.SimpleNamespace(url=nudo), stream_url=lambda: nudo)
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-audio")
 
     def test_col_flusso_piccolo_non_chiede_un_audio_che_non_c_e(self):
         """`cam-basso` è un video solo: chiedergli una traccia audio è chiedere niente a nessuno."""
@@ -1232,7 +1267,7 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
         """Il ramo che si era perso la sua riga: `url` cambiava e `-map 0:a:0?` restava indietro."""
         r = self._rec(audio="rtsp://n.local:8554/cam-audio")
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-audio")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-audio")
         self.assertIn("0:a:0?", r.visto, "chiede il flusso con l'audio e poi non mappa l'audio")
         self.assertNotIn("-an", r.visto)
 

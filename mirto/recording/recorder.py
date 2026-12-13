@@ -364,6 +364,29 @@ class CameraRecorder:
             self._codec[url] = codec
         return self._codec[url]
 
+    def _come_il_flusso(self, alternativo: str) -> str:
+        """Un indirizzo alternativo del nodo si apre con le **stesse credenziali** del flusso normale.
+
+        Gli indirizzi che il nodo dichiara — il flusso piccolo, il flusso col microfono — arrivano
+        **senza utente e password**, ed è voluto: `camera_url` li lascia fuori perché quelle stanno
+        nel portachiavi e non in configurazione né nei registri. Chi apre il flusso normale le
+        rimette da sé (`source.stream_url()`); chi passava a un indirizzo alternativo no, e
+        scriveva nel comando di ffmpeg un indirizzo nudo.
+
+        Il 13/12/2026, riparati i permessi di ``mtx-pub``, il nodo ha cominciato a pubblicare il
+        flusso col microfono. Mirto è passato a quell'indirizzo — *«Registrazione di Porta: nuovo
+        indirizzo, riavvio»* — e MediaMTX ha risposto **401 Unauthorized**, cinque volte di fila,
+        poi la resa. Da lì: niente audio nelle registrazioni del Mac, l'archivio che rimbalza fra
+        computer e nodo a ogni resa, e tre avvisi di salute a Marco in una sera.
+
+        Nessuna prova poteva vederlo: il finto della sorgente rispondeva alla stessa cosa a
+        ``info.url`` e a ``stream_url()``, quindi perdere le credenziali non cambiava niente.
+        """
+        from ..netutil import split_credentials, with_credentials  # noqa: PLC0415
+
+        _nudo, creds = split_credentials(self.source.stream_url())
+        return with_credentials(alternativo, creds) if creds else alternativo
+
     def _copy_once(self) -> bool:
         # Nota: l'indirizzo (con utente e password della camera) è tra gli argomenti di ffmpeg, quindi visibile
         # nell'elenco dei processi agli altri utenti dello stesso computer. Su un Mac personale va bene; è
@@ -383,7 +406,7 @@ class CameraRecorder:
             # nelle registrazioni lo accende una persona, per nodo, e di serie e' spento. Una scelta
             # esplicita batte un'ottimizzazione automatica: se qualcuno ha chiesto l'audio e noi
             # glielo togliessimo per risparmiare banda, avrebbe ragione a non fidarsi piu'.
-            url = con_audio
+            url = self._come_il_flusso(con_audio)
             # «?» perché l'audio può non esserci in questo istante (il muxer sul nodo è appena
             # ripartito): senza, ffmpeg morirebbe e si perderebbe anche il video.
             audio = ["-map", "0:a:0?", "-c:a", "copy"]
@@ -398,7 +421,7 @@ class CameraRecorder:
             # credeva davanti a una camera che cambiava indirizzo ogni volta e si riavviava di
             # continuo. Nel registro di Marco: «avviata» e «ferma» ogni quaranta secondi, e zero file
             # scritti in quaranta minuti.
-            url = piccolo
+            url = self._come_il_flusso(piccolo)
             audio = ["-an"]
         else:
             audio = ["-an"]
