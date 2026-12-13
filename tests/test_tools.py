@@ -2899,3 +2899,32 @@ class LoStrumentoCheMisuraLeMutazioniVaMisuratoTest(unittest.TestCase):
         codice, detto = self.provoca(self.BERSAGLIO, self.FILE, "provoca => provoco")
         self.assertEqual(codice, 1)
         self.assertIn("ne serve una sola", detto)
+
+
+class LaRigaDelSonnoStaSopraLeCamereTest(unittest.TestCase):
+    """Se il computer ha dormito, **tutte le righe sotto parlano di un altro momento.**
+
+    La notte fra il 12 e il 13/12/2026 il MacBook ha dormito ventinove volte col coperchio chiuso e
+    a batteria, e il mattino dopo *Sistema* mostrava pallini verdi dappertutto: erano veri, e
+    dicevano com'era **adesso**. Alla domanda «stanotte la casa era guardata?» non rispondeva
+    nessuno. Quella riga quindi va in cima, prima delle camere, e questo guardiano lo pretende
+    leggendo l'ordine con cui le righe entrano nel pannello — senza Qt, che nel contenitore non c'è.
+    """
+
+    def test_lordine_delle_righe_del_pannello(self):
+        import ast  # noqa: PLC0415
+
+        albero = ast.parse((ROOT / "mirto" / "gui" / "app.py").read_text(encoding="utf-8"))
+        ordini = []
+        for nodo in ast.walk(albero):
+            if not isinstance(nodo, ast.For) or not isinstance(nodo.iter, ast.Tuple):
+                continue
+            nomi = [e.attr for e in nodo.iter.elts
+                    if isinstance(e, ast.Attribute) and e.attr.startswith("row_")]
+            if "row_cams" in nomi:
+                ordini.append(nomi)
+        self.assertTrue(ordini, "non trovo l'elenco delle righe del pannello: il guardiano è cieco")
+        for nomi in ordini:
+            self.assertIn("row_sonno", nomi, "la riga del sonno non entra nel pannello")
+            self.assertLess(nomi.index("row_sonno"), nomi.index("row_cams"),
+                            "la riga del sonno sta sotto le camere: la si legge dopo i pallini verdi")

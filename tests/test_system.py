@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from mirto.system import autostart
+from mirto.system import autostart, sonno
 
 
 class AutostartMacTest(unittest.TestCase):
@@ -162,3 +162,82 @@ Security settings
             with mock.patch.object(portachiavi, "sistema", lambda n=nome: n):
                 self.assertGreater(len(portachiavi.perche_no()), 20, nome)
                 self.assertTrue(portachiavi.supportato(), nome)
+
+
+class ChiSiAccorgeCheIlComputerHaDormitoTest(unittest.TestCase):
+    """**La notte fra il 12 e il 13/12/2026**, MacBook col coperchio chiuso e a batteria.
+
+    Al mattino sul Mac c'erano 17 minuti di video su 540. Il registro dell'alimentazione di macOS
+    diceva ventinove periodi di sonno per almeno sei ore e mezza — quindici-diciotto minuti per
+    volta, con risvegli di due secondi. E per tutta la notte ``caffeinate`` ha tenuto tre richieste
+    di non dormire, con tanto di scritta «THE CAFFEINATE TOOL IS PREVENTING SLEEP». Col coperchio
+    chiuso e a batteria macOS le ignora.
+
+    Mirto però scriveva «Sospensione del Mac disattivata finché Mirto è attivo». Una rassicurazione
+    falsa in un programma di sorveglianza non produce un guasto che si vede: produce una notte che
+    nessuno ha guardato, e di cui non ti accorgi mai.
+
+    Da qui la regola: **non si chiede al sistema se dormirà, si guarda se ha dormito.**
+    """
+
+    def test_un_giro_normale_non_e_un_sonno(self):
+        s = sonno.Sonno()
+        self.assertEqual(s.batti(1000.0), 0.0, "il primo giro non ha un prima: non si misura sul nulla")
+        self.assertEqual(s.batti(1015.0), 0.0)
+        self.assertEqual(s.batti(1032.0), 0.0, "due secondi di ritardo su una macchina carica sono normali")
+        self.assertEqual(s.quante(1100.0), 0)
+        self.assertEqual(s.in_parole(1100.0), "", "si allarma per niente")
+
+    def test_un_quarto_d_ora_di_salto_e_un_sonno(self):
+        """Il sonno più corto di quella notte è stato di novecento secondi, il giro ne dura quindici:
+        fra i due c'è un abisso, e la soglia sta comoda dentro l'abisso."""
+        s = sonno.Sonno()
+        s.batti(1000.0)
+        dormito = s.batti(1900.0)
+        self.assertAlmostEqual(dormito, 900.0 - sonno.PASSO, delta=0.01,
+                               msg="conta come dormito anche il tempo che il giro doveva durare")
+        self.assertEqual(s.quante(1900.0), 1)
+
+    def test_la_notte_di_marco_raccontata_come_la_leggerebbe_lui(self):
+        """Ventinove sonni da un quarto d'ora: il numero che deve uscire è «quante ore di casa non
+        guardata», non «quanti risvegli»."""
+        s = sonno.Sonno()
+        t = 0.0
+        s.batti(t)
+        for _ in range(29):
+            t += 900.0
+            s.batti(t)
+            t += 15.0
+            s.batti(t)
+        self.assertEqual(s.quante(t), 29)
+        self.assertAlmostEqual(s.ore(t), 29 * (900 - sonno.PASSO) / 3600, places=2)
+        riga = s.in_parole(t)
+        self.assertIn("7 ore e", riga)
+        self.assertIn("29", riga)
+        self.assertIn("non sorvegliava", riga, "dice che ha dormito e non dice cosa vuol dire")
+
+    def test_un_sonno_solo_si_dice_al_singolare(self):
+        s = sonno.Sonno()
+        s.batti(0.0)
+        s.batti(3615.0)
+        riga = s.in_parole(3615.0)
+        self.assertIn("1 ore e 0 minuti", riga)
+        self.assertNotIn("riprese", riga, "«in 1 riprese» non lo direbbe nessuno")
+
+    def test_quello_che_e_uscito_dalla_finestra_non_si_conta_piu(self):
+        """«Nelle ultime dodici ore» deve voler dire quello: se no la riga resta accesa per sempre
+        e domani parla di stanotte."""
+        s = sonno.Sonno(finestra=3600.0)
+        s.batti(0.0)
+        s.batti(900.0)
+        self.assertEqual(s.quante(900.0), 1)
+        self.assertEqual(s.quante(900.0 + 3600.0 + 1), 0)
+        self.assertEqual(s.in_parole(900.0 + 3600.0 + 1), "")
+
+    def test_non_guarda_orologi_per_conto_suo(self):
+        """Gli si dice che ora è, e risponde: così si prova per intero su un tavolo, senza
+        addormentare niente e senza aspettare una notte."""
+        import inspect
+        sorgente = inspect.getsource(sonno)
+        self.assertNotIn("time.time", sorgente, "legge l'orologio da sé: non si può più provare a tavolino")
+        self.assertNotIn("import time", sorgente)

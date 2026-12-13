@@ -300,9 +300,10 @@ class MainWindow(QMainWindow):
         self.row_presence = StatusRow(mono=True)
         self.row_audio = StatusRow(mono=True)
         self.row_rec = StatusRow(mono=True)
+        self.row_sonno = StatusRow(mono=True)   # compare solo se questo computer ha dormito
         rows.addWidget(self._build_pair_card())
-        for r in (self.row_boot, self.row_cams, self.row_ai, self.row_rec, self.row_audio, self.row_notify, self.row_nodes,
-                  self.row_smart, self.row_sched, self.row_presence):
+        for r in (self.row_boot, self.row_sonno, self.row_cams, self.row_ai, self.row_rec, self.row_audio,
+                  self.row_notify, self.row_nodes, self.row_smart, self.row_sched, self.row_presence):
             r.apri_chiudi.connect(self._sistema_apri_chiudi)
             rows.addWidget(r)
         rows.addStretch(1)
@@ -1208,6 +1209,7 @@ class MainWindow(QMainWindow):
 
         self._update_audio_row()
         self._update_rec_row()
+        self._update_sonno_row()
 
         errors = dict(core.notifier.last_error)  # copia: il dict cambia in un altro thread
         bot = core.notifier.bot
@@ -1547,6 +1549,25 @@ class MainWindow(QMainWindow):
             self.row_audio.set(T.ARMED, _("Suoni in ascolto ({n})", n=n), tip, detail, **quanto)
         else:
             self.row_audio.set(T.PAUSED, _("Suoni: in attesa di audio dal microfono"), tip, detail, **quanto)
+
+    def _update_sonno_row(self) -> None:
+        """La riga che compare solo quando questo computer ha dormito — e sparisce quando non serve.
+
+        **Sta in cima, sopra le camere**, perché se il computer ha dormito tutto il resto di questa
+        scheda parla di un tempo in cui non stava guardando niente: i pallini verdi delle righe sotto
+        dicono com'è *adesso*, non com'è stata la notte.
+
+        La notte fra il 12 e il 13/12/2026 non c'era, e il mattino dopo l'unico indizio erano 17
+        minuti di video su 540 — un numero che bisognava andarsi a cercare.
+        """
+        core = self.core
+        quanto = getattr(core, "sonno", None)
+        riga = quanto.in_parole(time.time()) if quanto is not None else ""
+        self.row_sonno.setVisible(bool(riga))
+        if riga:
+            self.row_sonno.set(T.ALARM, riga, _('Un computer sospeso non sorveglia niente'),
+                               _('Su un portatile col coperchio chiuso e a batteria il computer si '
+                                 'sospende anche se Mirto chiede di no: tienilo attaccato alla corrente.'))
 
     def _update_rec_row(self) -> None:
         """Riga "Registrazione" in Sistema."""
