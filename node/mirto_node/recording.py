@@ -182,6 +182,12 @@ class NodeRecorder:
         # un dettaglio: la seconda e' una casa non sorvegliata.
         self.percorso = CAMERA_PATH
         self.flusso = flusso          # FlussoConAudio (flusso_audio.py) o None
+        # **L'audio chiesto e l'audio che c'è sono due cose diverse.** Il 13/12/2026 il nodo ha
+        # pubblicato per sette ore un flusso senza microfono — non riusciva a leggere la password
+        # per farlo — e l'ha scritto soltanto nel proprio registro, dove nessuno lo legge. Perché
+        # Mirto possa dirlo a chi guarda, il motivo deve viaggiare con lo stato.
+        self.audio_chiesto = bool(rec.get("audio"))
+        self.audio_errore = ""        # perché l'audio non c'è, quando era stato chiesto
         gb = float(rec.get("massimo_gb") or 0)
         self.max_bytes = int((gb or (0 if self.disk else SD_DEFAULT_GB)) * 1e9)
         self.min_free_pct = float(rec.get("minimo_libero_percento", 10))
@@ -423,9 +429,14 @@ class NodeRecorder:
 
     # --- per l'API del nodo ------------------------------------------------------------
     def status(self) -> dict:
+        # «col_microfono» si **misura**: è vero solo se il percorso che si sta registrando in questo
+        # momento è quello che porta l'audio. Non è «l'audio è acceso nelle impostazioni», che è una
+        # promessa, e il 13/12 era una promessa falsa.
         return {"attiva": self.enabled, "registra": self.recording, "errore": self.error,
                 "disco": self.disk or "microSD", "cartella": str(self.folder),
-                "percorso": self.percorso, **self.usage}
+                "percorso": self.percorso, "audio_chiesto": self.audio_chiesto,
+                "col_microfono": self.percorso == AUDIO_PATH, "audio_errore": self.audio_errore,
+                **self.usage}
 
     def segments(self, t0: float | None = None, t1: float | None = None) -> list[dict]:
         """Gli spezzoni, da **tutte** le cartelle di questo nodo e in ordine di tempo.

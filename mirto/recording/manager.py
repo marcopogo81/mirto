@@ -296,6 +296,7 @@ class RecordingManager:
         # sopravvivere a chi l'ha prodotta, se no la decisione si azzera proprio quando serve.
         self._archivio: dict[str, dict] = {}
         self._nodo_registra: dict[str, bool | None] = {}
+        self._nodo_audio: dict[str, dict] = {}   # per camera: {"c_e": bool, "perche": str}; assente = non chiesto
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -752,7 +753,8 @@ class RecordingManager:
             fuori.append({"id": cid, "name": getattr(getattr(src, "info", None), "name", "") or cid,
                           "prova": stato.get("prova_da") is not None,
                           "ultimo": max(ultimi) if ultimi else None,
-                          "nodo_registra": self._nodo_registra.get(cid)})
+                          "nodo_registra": self._nodo_registra.get(cid),
+                          "audio": self._nodo_audio.get(cid)})
         return fuori
 
     def camera_state(self, cam: dict) -> tuple[str, str]:
@@ -855,11 +857,20 @@ class RecordingManager:
         except Exception as exc:  # noqa: BLE001  (nodo spento, versione vecchia senza registrazione…)
             log.info("Registrazioni del nodo per %s non disponibili: %s", cam_id, exc)
             self._nodo_registra[cam_id] = None   # non lo sappiamo: non si decide su quello che tace
+            self._nodo_audio.pop(cam_id, None)
             return None
         # Il nodo dice anche se sta registrando, e qui e' l'unico posto dove glielo si chiede gia'.
         # Serve a chi decide chi tiene l'archivio: non si consegna a chi non ce l'ha.
         stato = (res or {}).get("stato")
         self._nodo_registra[cam_id] = bool(stato.get("registra")) if isinstance(stato, dict) else None
+        # L'audio di quel nodo: *chiesto* e *presente* sono due cose diverse, e il nodo le tiene
+        # distinte. Si guarda solo quando l'audio è stato chiesto: su un nodo che non lo vuole non
+        # c'è niente da segnalare, e un nodo di versione vecchia non manda nessuno dei due campi.
+        if isinstance(stato, dict) and stato.get("audio_chiesto"):
+            self._nodo_audio[cam_id] = {"c_e": bool(stato.get("col_microfono")),
+                                        "perche": str(stato.get("audio_errore") or "")}
+        else:
+            self._nodo_audio.pop(cam_id, None)
         cache = cartella if cartella is not None else self.node_cache_dir(cam_id)
         node = getattr(getattr(client, "node", None), "name", "")
         out = []

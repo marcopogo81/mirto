@@ -3958,3 +3958,111 @@ class IlFlussoPiccoloPerIlWifiCheNonCeLaFaTest(unittest.TestCase):
         # uscita 0**. Chi si fida del codice di uscita non si accorge di niente.
         self.assertIn("unknown field", installa,
                       "si fida del codice di uscita, che su una configurazione rifiutata era 0")
+
+
+class LeCredenzialiNasconoDelServizioCheLeLeggeTest(unittest.TestCase):
+    """Chi crea il file e chi lo legge non sono la stessa persona.
+
+    Le credenziali le scrive l'installatore, che gira da root dentro «sudo mirto-nodo»; le legge il
+    servizio, che gira come ``mirto-node``. Con ``write_text`` il file nasceva di root e il servizio
+    non lo apriva. Un'installazione completa non se ne accorgeva, perché alla fine ``install.sh`` fa
+    un ``chown -R`` su tutta la cartella; una **riconfigurazione** — accendere l'audio, cambiare
+    disco — no.
+
+    Il 13/12/2026, acceso il microfono, ``mtx-pub`` è nato di root e il nodo ha pubblicato per sette
+    ore un flusso **senza audio**, dicendolo soltanto al proprio registro. Questa prova vale per
+    tutte e due le credenziali, perché il difetto stava nella funzione che le fa entrambe.
+    """
+
+    def setUp(self):
+        from mirto_node import fs
+
+        self.fs = fs
+        self.chiamate: list[tuple] = []
+        self.vecchio_chown, self.vecchio_root = fs.chown, fs.da_root
+        fs.chown = lambda percorso, utente, gruppo: self.chiamate.append((Path(percorso).name, utente))
+        fs.da_root = lambda: True          # come quando gira dentro «sudo mirto-nodo»
+        self.addCleanup(self.ripristina)
+
+    def ripristina(self):
+        self.fs.chown, self.fs.da_root = self.vecchio_chown, self.vecchio_root
+
+    def test_le_credenziali_create_da_root_sono_date_al_servizio(self):
+        from mirto_node import install_tools as it
+
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d)
+            it.api_credentials(conf / "mtx-api")
+            it.publish_credentials(conf / "mtx-pub")
+        dati = dict(self.chiamate)
+        self.assertEqual(dati.get("mtx-api"), "mirto-node",
+                         "senza questo il servizio non comanda l'API che ha appena configurato")
+        self.assertEqual(dati.get("mtx-pub"), "mirto-node",
+                         "senza questo il nodo pubblica un flusso muto e lo dice solo a sé stesso")
+
+    def test_i_permessi_restano_stretti(self):
+        """Darlo al servizio non vuol dire darlo a tutti: resta 0600."""
+        from mirto_node import install_tools as it
+
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "mtx-pub"
+            it.publish_credentials(f)
+            self.assertEqual(f.stat().st_mode & 0o777, 0o600, "la password del flusso è leggibile da altri")
+
+    def test_un_file_gia_buono_non_si_riscrive(self):
+        """Rigenerare la password a ogni riconfigurazione scollegherebbe chi sta già pubblicando."""
+        from mirto_node import install_tools as it
+
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "mtx-pub"
+            primo = it.publish_credentials(f)
+            self.chiamate.clear()
+            self.assertEqual(it.publish_credentials(f), primo)
+            self.assertEqual(self.chiamate, [], "il file c'era già: non andava riscritto")
+
+
+class LoStatoDelNodoMisuraLAudioInveceDiPrometterloTest(unittest.TestCase):
+    """«L'audio è acceso nelle impostazioni» e «l'audio finisce nei file» sono due frasi diverse.
+
+    Il 13/12/2026 la prima era vera e la seconda falsa per sette ore. Lo stato che il nodo manda a
+    Mirto deve rispondere alla seconda, perché è quella che interessa a chi riguarderà una clip — e
+    si risponde guardando **quale percorso si sta registrando adesso**, non la configurazione.
+    """
+
+    @staticmethod
+    def registratore(audio: bool, cartella: Path):
+        from mirto_node.recording import NodeRecorder
+
+        return NodeRecorder({"attiva": True, "audio": audio, "disco": "", "cartella": str(cartella)},
+                            api=object())
+
+    def test_audio_chiesto_ma_percorso_senza_microfono(self):
+        from mirto_node.recording import CAMERA_PATH
+
+        with tempfile.TemporaryDirectory() as d:
+            r = self.registratore(True, Path(d))
+            r.percorso = CAMERA_PATH
+            st = r.status()
+            self.assertTrue(st["audio_chiesto"])
+            self.assertFalse(st["col_microfono"], "lo stato ripete l'impostazione invece di guardare i fatti")
+
+    def test_quando_si_registra_il_percorso_con_laudio_lo_stato_lo_dice(self):
+        from mirto_node.recording import AUDIO_PATH
+
+        with tempfile.TemporaryDirectory() as d:
+            r = self.registratore(True, Path(d))
+            r.percorso = AUDIO_PATH
+            self.assertTrue(r.status()["col_microfono"])
+
+    def test_il_motivo_viaggia_con_lo_stato(self):
+        """Senza il motivo, Mirto può dire «manca» ma non dove mettere le mani."""
+        with tempfile.TemporaryDirectory() as d:
+            r = self.registratore(True, Path(d))
+            r.audio_errore = "nessun microfono su questo nodo"
+            self.assertEqual(r.status()["audio_errore"], "nessun microfono su questo nodo")
+
+    def test_chi_non_ha_chiesto_laudio_lo_dice(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.registratore(False, Path(d)).status()
+            self.assertFalse(st["audio_chiesto"])
+            self.assertFalse(st["col_microfono"])
