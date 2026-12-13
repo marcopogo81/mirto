@@ -396,6 +396,7 @@ class ReviewView(QWidget):
         self.playing = False
         self.day = dt.date.today()
         self.player = None
+        self.audio = None             # l'uscita audio: va tenuta qui, vedi _ensure_player
         self.done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # così le scorciatoie (spazio, frecce) funzionano
 
@@ -584,7 +585,7 @@ class ReviewView(QWidget):
         if self.player is not None:
             return True
         try:
-            from PySide6.QtMultimedia import QMediaPlayer  # noqa: PLC0415
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer  # noqa: PLC0415
             from PySide6.QtMultimediaWidgets import QVideoWidget  # noqa: PLC0415
         except ImportError as exc:
             self._show_empty(_("Lettore video non disponibile: {exc}", exc=exc))
@@ -594,6 +595,18 @@ class ReviewView(QWidget):
         self.video_host.layout().insertWidget(0, self.video, 1)
         self.player = QMediaPlayer(self)
         self.player.setVideoOutput(self.video)
+        # **Un QMediaPlayer di Qt6 nasce muto.** In Qt5 il suono usciva da solo; in Qt6 il lettore
+        # non ha un'uscita audio finché non gliene si dà una, e nessuno se ne accorge guardando il
+        # codice, perché il video si vede benissimo. Risultato: dal primo giorno il doppio clic su un
+        # evento mostrava il video e non faceva sentire niente (Marco, 13/12).
+        #
+        # L'uscita si tiene in un attributo e non in una variabile locale: QAudioOutput non diventa
+        # figlio del lettore quando glielo si passa, quindi se l'unico riferimento è locale Python la
+        # butta via appena finita la funzione — e il silenzio torna, ma stavolta a intermittenza, che
+        # è peggio.
+        self.audio = QAudioOutput(self)
+        self.audio.setVolume(1.0)
+        self.player.setAudioOutput(self.audio)
         self.player.mediaStatusChanged.connect(self._media_status)
         self.player.errorOccurred.connect(self._player_error)
         return True

@@ -2066,3 +2066,122 @@ class ChiTieneLArchivioDiUnaCameraDiNodoTest(unittest.TestCase):
         self.assertIn("prova dal vivo in corso", C.in_parole(f, C.Decisione(C.NODO, prova=True)))
         scelta = self.fatti(scelta="nodo", chi_ora=C.NODO)
         self.assertIn("scelta tua", C.in_parole(scelta, C.Decisione(C.NODO)))
+
+
+@unittest.skipUnless(FF.ok and FF.encoder, "ffmpeg non disponibile")
+class LaClipSiPortaDietroLAudioTest(unittest.TestCase):
+    """Un evento «Sirena o allarme» senza il suono è un evento che non si può verificare.
+
+    Il registratore prende l'audio quando il nodo lo pubblica (``-map 0:a:0?``) e lo scrive negli
+    spezzoni. Fino al 13/12 il ritaglio della clip lo buttava via (``-map 0:v:0``): la traccia non
+    arrivava **dentro il file**, e nessuna impostazione del lettore avrebbe potuto farla sentire.
+
+    Qui gli spezzoni l'audio ce l'hanno davvero e la clip si legge col vero ffmpeg: è l'unico modo
+    di distinguere «la clip ha l'audio» da «la clip è grande abbastanza».
+    """
+
+    DURATA = 4.0
+
+    def spezzone(self, percorso: Path, con_audio: bool) -> None:
+        cmd = [FF.path, "-v", "error", "-y",
+               "-f", "lavfi", "-i", f"color=c=gray:s=320x240:r=10:d={self.DURATA:.0f}"]
+        if con_audio:
+            cmd += ["-f", "lavfi", "-i", f"sine=f=440:d={self.DURATA:.0f}", "-c:a", "aac", "-shortest"]
+        cmd += ["-c:v", FF.encoder, "-pix_fmt", "yuv420p", "-g", "10",
+                "-movflags", "+frag_keyframe+empty_moov+default_base_moof", str(percorso)]
+        subprocess.run(cmd, check=True, capture_output=True)
+
+    def spezzoni(self, cartella: Path, inizio: float, audio: list) -> list:
+        from mirto.recording.store import Segment
+
+        segs = []
+        for i, con_audio in enumerate(audio):
+            p = cartella / f"{int(inizio) + i * int(self.DURATA)}-s{i}.mp4"
+            self.spezzone(p, con_audio)
+            segs.append(Segment(path=p, start=inizio + i * self.DURATA,
+                                end=inizio + (i + 1) * self.DURATA, size=p.stat().st_size))
+        return segs
+
+    def tracce(self, video: Path) -> str:
+        """I flussi che il file contiene davvero, letti con ffmpeg (ffprobe può non esserci)."""
+        res = subprocess.run([FF.path, "-hide_banner", "-i", str(video)], capture_output=True)
+        return res.stderr.decode("utf-8", "replace")
+
+    def test_the_clip_carries_the_audio_of_the_segments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cartella = Path(tmp)
+            inizio = 1_760_000_000.0
+            segs = self.spezzoni(cartella, inizio, [True, True])
+            out = cartella / "clip.mp4"
+            err = M.ffmpeg_concat_clip(FF.path, segs, inizio + 1.0, inizio + 6.0, out, cartella / ".tmp")
+            self.assertEqual(err, "")
+            tracce = self.tracce(out)
+            self.assertIn("Video:", tracce, "nemmeno il video: la clip non è una clip")
+            self.assertIn("Audio:", tracce,
+                          f"la clip non contiene l'audio che gli spezzoni avevano:\n{tracce}")
+
+    def test_a_silent_recording_still_makes_a_clip(self):
+        """La stragrande maggioranza degli spezzoni è muta: chiedere l'audio non deve rompere nulla."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cartella = Path(tmp)
+            inizio = 1_760_000_000.0
+            segs = self.spezzoni(cartella, inizio, [False, False])
+            out = cartella / "clip.mp4"
+            err = M.ffmpeg_concat_clip(FF.path, segs, inizio + 1.0, inizio + 6.0, out, cartella / ".tmp")
+            self.assertEqual(err, "")
+            self.assertGreater(out.stat().st_size, M.MIN_READABLE_BYTES)
+            self.assertNotIn("Audio:", self.tracce(out), "audio uscito dal nulla")
+
+    def test_if_asking_for_the_audio_breaks_the_cut_the_video_is_cut_anyway(self):
+        """Il giorno in cui si accende un microfono, gli spezzoni di prima e di dopo non combaciano.
+
+        Il concat pretende che tutti i file in fila abbiano gli stessi flussi: una clip a cavallo di
+        quel momento può fallire. Prima usciva muta; senza il ripiego non uscirebbe affatto, e una
+        clip muta vale più di una clip che non c'è. Qui il primo tentativo lo si fa fallire di
+        proposito, perché «capiterà da sé» non è una prova.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            cartella = Path(tmp)
+            inizio = 1_760_000_000.0
+            segs = self.spezzoni(cartella, inizio, [False, False])
+            out = cartella / "clip.mp4"
+            vera = M.subprocess.run
+            chiamate = []
+
+            def spia(cmd, *a, **k):
+                chiamate.append(list(cmd))
+                if "0:a:0?" in cmd:
+                    return subprocess.CompletedProcess(cmd, 1, b"", b"Stream map 0:a:0 matches no streams\n")
+                return vera(cmd, *a, **k)
+
+            M.subprocess.run = spia
+            try:
+                err = M.ffmpeg_concat_clip(FF.path, segs, inizio + 1.0, inizio + 6.0, out, cartella / ".tmp")
+            finally:
+                M.subprocess.run = vera
+            self.assertEqual(err, "", "il ripiego al solo video non è scattato: nessuna clip")
+            self.assertTrue(out.exists())
+            self.assertEqual(len(chiamate), 2, f"tentativi fatti: {len(chiamate)}")
+            self.assertIn("0:a:0?", chiamate[0], "il primo tentativo deve chiedere l'audio")
+            self.assertNotIn("0:a:0?", chiamate[1], "il secondo tentativo deve essere senza audio")
+
+    def test_when_both_attempts_fail_the_error_is_the_one_about_the_video(self):
+        """Se fallisce anche senza audio, l'audio non c'entrava: si riporta l'errore vero."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cartella = Path(tmp)
+            inizio = 1_760_000_000.0
+            segs = self.spezzoni(cartella, inizio, [False, False])
+            out = cartella / "clip.mp4"
+            vera = M.subprocess.run
+
+            def spia(cmd, *a, **k):
+                motivo = b"non trovo l-audio\n" if "0:a:0?" in cmd else b"lo spezzone e- illeggibile\n"
+                return subprocess.CompletedProcess(cmd, 1, b"", motivo)
+
+            M.subprocess.run = spia
+            try:
+                err = M.ffmpeg_concat_clip(FF.path, segs, inizio + 1.0, inizio + 6.0, out, cartella / ".tmp")
+            finally:
+                M.subprocess.run = vera
+            self.assertEqual(err, "lo spezzone e- illeggibile")
+            self.assertFalse(out.exists())

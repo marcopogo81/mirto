@@ -172,6 +172,23 @@ class ClipJob:
     give_up: float
 
 
+def _taglia(ffmpeg: str, lst: Path, offset: float, durata: float, tmp: Path, con_audio: bool) -> str:
+    """Un tentativo di ritaglio. "" se il file è venuto fuori, altrimenti l'errore di ffmpeg."""
+    mappe = ["-map", "0:v:0"] + (["-map", "0:a:0?"] if con_audio else [])
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}", "-f", "concat", "-safe", "0",
+           "-i", str(lst), "-t", f"{durata:.2f}", *mappe, "-c", "copy",
+           "-movflags", "+faststart", str(tmp)]
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=120, **popen_flags())
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    if not tmp.exists() or tmp.stat().st_size < MIN_READABLE_BYTES:
+        tmp.unlink(missing_ok=True)
+        err = res.stderr.decode("utf-8", "replace").strip().splitlines()
+        return (err[-1] if err else "clip vuota")[:200]
+    return ""
+
+
 def ffmpeg_concat_clip(ffmpeg: str, segments: list[Segment], t0: float, t1: float, out: Path,
                        workdir: Path) -> str:
     """Ritaglia [t0, t1] dagli spezzoni (senza ricodifica). Restituisce "" se va bene, altrimenti l'errore."""
@@ -194,19 +211,24 @@ def ffmpeg_concat_clip(ffmpeg: str, segments: list[Segment], t0: float, t1: floa
     lst.write_text("".join(righe), encoding="utf-8")
     offset = max(0.0, t0 - segs[0].start)
     tmp = out.with_suffix(".part.mp4")
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{offset:.2f}", "-f", "concat", "-safe", "0",
-           "-i", str(lst), "-t", f"{max(1.0, t1 - t0):.2f}", "-map", "0:v:0", "-c", "copy",
-           "-movflags", "+faststart", str(tmp)]
-    try:
-        res = subprocess.run(cmd, capture_output=True, timeout=120, **popen_flags())
-    except (OSError, subprocess.SubprocessError) as exc:
-        return str(exc)
-    finally:
-        lst.unlink(missing_ok=True)
-    if not tmp.exists() or tmp.stat().st_size < MIN_READABLE_BYTES:
-        tmp.unlink(missing_ok=True)
-        err = res.stderr.decode("utf-8", "replace").strip().splitlines()
-        return (err[-1] if err else "clip vuota")[:200]
+    # **L'audio si porta dietro, se c'è.** Fino al 13/12 qui c'era solo `-map 0:v:0`: il registratore
+    # prendeva l'audio del nodo (`-map 0:a:0?`), lo scriveva negli spezzoni, e poi il ritaglio della
+    # clip lo buttava via. Chi apriva l'evento col doppio clic sentiva silenzio, e non c'era niente
+    # da sentire: la traccia non era proprio dentro al file. Il «?» fa la stessa cosa che fa nel
+    # registratore — chiedere l'audio senza pretenderlo — perché la maggior parte degli spezzoni non
+    # ce l'ha.
+    #
+    # Il ripiego al solo video non è prudenza generica. Il concat vuole che tutti i file in fila
+    # abbiano gli stessi flussi, e il giorno in cui si accende il microfono di un nodo gli spezzoni
+    # di prima e quelli di dopo non ce li hanno: un evento a cavallo di quel momento farebbe fallire
+    # il taglio. Prima quella clip usciva muta; senza ripiego non uscirebbe affatto, e una clip muta
+    # vale più di una clip che non c'è.
+    err = _taglia(ffmpeg, lst, offset, max(1.0, t1 - t0), tmp, con_audio=True)
+    if err:
+        err = _taglia(ffmpeg, lst, offset, max(1.0, t1 - t0), tmp, con_audio=False)
+    lst.unlink(missing_ok=True)
+    if err:
+        return err
     tmp.replace(out)
     return ""
 

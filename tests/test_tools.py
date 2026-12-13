@@ -2928,3 +2928,54 @@ class LaRigaDelSonnoStaSopraLeCamereTest(unittest.TestCase):
             self.assertIn("row_sonno", nomi, "la riga del sonno non entra nel pannello")
             self.assertLess(nomi.index("row_sonno"), nomi.index("row_cams"),
                             "la riga del sonno sta sotto le camere: la si legge dopo i pallini verdi")
+
+
+class IlLettoreDiRivediHaUnUscitaAudioTest(unittest.TestCase):
+    """Il doppio clic su un evento deve far **sentire** la clip, non solo vederla.
+
+    In Qt5 il suono usciva da solo; in Qt6 un ``QMediaPlayer`` nasce muto e resta muto finché non
+    gli si dà un ``QAudioOutput``. È una mancanza che non si vede leggendo il codice — il video si
+    vede benissimo — e infatti è rimasta lì dal primo giorno, finché Marco il 13/12 non ha chiesto
+    perché gli eventi «Sirena o allarme» non facevano sentire niente.
+
+    Il guardiano legge il sorgente invece di costruire la pagina: Qt nel contenitore non c'è, e il
+    difetto sta tutto in una chiamata che manca, che si vede bene anche senza schermo.
+    """
+
+    def _ensure_player(self):
+        import ast  # noqa: PLC0415
+
+        albero = ast.parse((ROOT / "mirto" / "gui" / "review.py").read_text(encoding="utf-8"))
+        for nodo in ast.walk(albero):
+            if isinstance(nodo, ast.FunctionDef) and nodo.name == "_ensure_player":
+                return nodo
+        self.fail("_ensure_player non esiste più: il guardiano è cieco e non lo sa")
+        return None
+
+    def test_il_lettore_riceve_unuscita_audio(self):
+        import ast  # noqa: PLC0415
+
+        funzione = self._ensure_player()
+        chiamate = [n.func.attr for n in ast.walk(funzione)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn("setVideoOutput", chiamate, "nemmeno il video: il guardiano sta guardando la funzione sbagliata")
+        self.assertIn("setAudioOutput", chiamate,
+                      "il lettore non ha un'uscita audio: la clip si vede e non si sente")
+
+    def test_luscita_audio_non_e_una_variabile_locale(self):
+        """``QAudioOutput`` non diventa figlia del lettore: se l'unico riferimento è locale, sparisce.
+
+        Questo è il modo in cui la correzione può essere rifatta sbagliata domani — ``audio =
+        QAudioOutput(self)`` invece di ``self.audio = ...`` — e il silenzio tornerebbe a
+        intermittenza, che è più difficile da capire del silenzio sempre.
+        """
+        import ast  # noqa: PLC0415
+
+        funzione = self._ensure_player()
+        bersagli = [t for n in ast.walk(funzione) if isinstance(n, ast.Assign)
+                    and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                    and n.value.func.id == "QAudioOutput" for t in n.targets]
+        self.assertTrue(bersagli, "nessuna QAudioOutput viene creata in _ensure_player")
+        for t in bersagli:
+            self.assertTrue(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self",
+                            "l'uscita audio finisce in una variabile locale: Python la butta via e torna il silenzio")
