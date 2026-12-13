@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ from mirto_node.server import (ActionError, DETERRENT_BUDGET_SECONDS, DETERRENT_
                                  DeterrentDevice, GeneratedAudioDevice, LedDevice, Node, NodeServer,
                                  PRANK_MAX_MINUTI, SirenDevice, TIMEOUT_CONNESSIONE, fra_quanto)
 
+from mirto.actions import nodes as nodi_mod  # noqa: E402
 from mirto.actions.nodes import NodeClient, NodeConfig, NodeError  # noqa: E402
 from mirto.actions.signing import generate_key  # noqa: E402
 
@@ -1034,7 +1036,18 @@ class NodeRecordingTest(unittest.TestCase):
             # quelle ore la camera di casa non si vedeva. Qui il tempo concesso è zero, così si
             # prova il meccanismo e non la lentezza: quello che conta è che molli e che lo dica
             # con un nome suo, distinto dal 404 e dal collegamento caduto.
-            with self.assertRaises(NodeError) as lento:
+            #
+            # **Zero vuol dire zero, e questo su Windows non era vero.** La prima stesura passava su
+            # Linux e macOS e cadeva su Windows, dove l'orologio monotono ha il passo di ~15 ms: per
+            # un file piccolo servito da localhost, fra l'inizio e il primo giro non passava niente,
+            # e un confronto `>` lasciava correre uno scaricamento a cui era stato dato zero tempo.
+            # Trovata dalla matrice della CI il 13/12/2026, non da me.
+            # L'orologio fermo riproduce qui, su qualunque macchina, la condizione che su Windows
+            # capita da sé: fra l'inizio e il primo giro non è passato niente. Senza, questa prova
+            # resterebbe verde anche col confronto sbagliato, e a dirci la verità sarebbe solo la
+            # CI — cioè dopo, e solo su un sistema su sei.
+            with mock.patch.object(nodi_mod.time, "monotonic", lambda: 1000.0), \
+                    self.assertRaises(NodeError) as lento:
                 client.download_recording(a.name, self.d / "z.mp4", scade_dopo=0)
             self.assertTrue(lento.exception.dati.get("troppo_lento"))
             self.assertFalse((self.d / "z.mp4").exists(), "un file lasciato a metà è finito al suo posto")

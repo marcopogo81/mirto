@@ -465,7 +465,12 @@ class NodeClient:
                 raise NodeError(f"Nodo {self.node.name}: {resp.status} {msg}", {"stato_http": resp.status})
             with open(tmp, "wb") as f:
                 while not (stop is not None and stop.is_set()):
-                    if scade_dopo is not None and time.monotonic() - inizio > scade_dopo:
+                    # `>=` e non `>`: su Windows l'orologio monotono ha il passo di ~15 ms, e
+                    # per un file piccolo servito da localhost fra l'inizio e il primo giro puo'
+                    # non passare **niente** — zero diviso zero di tempo, e un `>` lascerebbe
+                    # correre uno scaricamento a cui era stato dato zero tempo. Lo ha trovato la
+                    # matrice della CI il 13/12/2026: verde su Linux e macOS, rossa su Windows.
+                    if scade_dopo is not None and time.monotonic() - inizio >= scade_dopo:
                         raise NodeError(
                             _("Lo spezzone {name} non arriva: lasciato dopo {secondi} secondi", name=name,
                               secondi=int(time.monotonic() - inizio)), {"troppo_lento": True})
