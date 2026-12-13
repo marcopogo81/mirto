@@ -1338,6 +1338,21 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
 
     T = 1_800_000_000.0
 
+    @staticmethod
+    def _spezzone_locale(cartella, quando: float, byte: int):
+        """Uno spezzone registrato da **questo** computer, come lo lascia ffmpeg.
+
+        La data di modifica del file va messa a mano: lo store calcola la fine di uno spezzone da
+        lì, e un file scritto adesso con un nome del 2027 risulterebbe lungo zero secondi. Non è un
+        dettaglio della prova: è lo stesso calcolo che gira in casa di Marco.
+        """
+        import os  # noqa: PLC0415
+
+        p = cartella / name_at(quando)
+        p.write_bytes(b"x" * byte)
+        os.utime(p, (quando + 60, quando + 60))
+        return p
+
     def banco(self, tmp, ora, spezzoni, stato="online", **cfg):
         mgr, sources = make_manager(tmp, lambda: ora[0], **{"mode": "continuous", **cfg})
         # `status` come lo pubblica CameraSource: «online», «offline», «connecting». Di serie in
@@ -1559,6 +1574,60 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
             self.assertEqual(mgr.un_giro_di_specchio(), 1)
             self.assertEqual(nodo.chiamate, [name_at(self.T + 120)],
                              "ha bussato per un altro spezzone con la camera gia' giu'")
+
+    def test_i_minuti_che_abbiamo_gia_non_si_riscaricano(self):
+        """**Lo specchio riempie i buchi, non raddoppia il pieno.**
+
+        Il 13/12/2026, sul collegamento di Marco, il registratore dal vivo cadeva e ripartiva una
+        dozzina di volte al giorno: sul disco c'erano minuti interi e minuti mancanti, alternati.
+        Senza questo controllo lo specchio riporta dal nodo **anche** i minuti che ci sono gia', e in
+        *Rivedi* finiscono due video della stessa ora con due nomi diversi.
+
+        Lo spezzone locale piu' recente non conta, e va bene cosi': finche' non ne nasce un altro
+        dopo di lui non si sa dove finisca, e tirare a indovinare qui vorrebbe dire dichiarare
+        coperto un minuto che magari e' lungo otto secondi. Al massimo si ricopia un minuto.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096),
+                                              (self.T + 120, self.T + 180, 4096)])
+            cartella = mgr.store.cam_dir("cam", "Porta")
+            cartella.mkdir(parents=True, exist_ok=True)
+            # Due minuti di fila registrati da questo computer: il primo dei due è chiuso dal
+            # secondo. I nomi **non** coincidono con quelli del nodo, ed è il caso vero: il Mac
+            # numera gli spezzoni col proprio orologio, e un minuto che comincia cinque secondi dopo
+            # è lo stesso minuto di casa ma un altro nome. (Con lo stesso nome risponderebbe un
+            # altro controllo, quello del file già sul disco, e questa prova non proverebbe niente:
+            # me l'ha fatto notare il guastatore.)
+            self._spezzone_locale(cartella, self.T + 65, 4096)
+            self._spezzone_locale(cartella, self.T + 125, 4096)
+            self.assertEqual(mgr.un_giro_di_specchio(), 1, "riscarica un minuto che è già qui")
+            self.assertEqual(nodo.scaricati, [name_at(self.T)])
+            self.assertNotIn(name_at(self.T + 60), nodo.chiamate,
+                             "ha chiesto al nodo un minuto che il Mac aveva già registrato")
+
+    def test_uno_straccio_da_centotrenta_kilobyte_non_e_un_minuto(self):
+        """**«Ce l'abbiamo» vuol dire averlo intero.**
+
+        Mentre il registratore del Mac annaspava, al posto di minuti da 5,4 MB nascevano file da
+        137 KB. Contarli come «questo minuto c'è» lascerebbe un buco vero coperto da un file che non
+        mostra niente — ed è il modo migliore di credere di avere un archivio e non averlo.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 100000),
+                                              (self.T + 60, self.T + 120, 100000),
+                                              (self.T + 120, self.T + 180, 100000)])
+            cartella = mgr.store.cam_dir("cam", "Porta")
+            cartella.mkdir(parents=True, exist_ok=True)
+            self._spezzone_locale(cartella, self.T + 65, 2500)     # uno straccio
+            self._spezzone_locale(cartella, self.T + 125, 2500)
+            # Tre su tre: nessuno degli stracci vale come «questo minuto c'è». Il confronto con la
+            # prova qui sopra è il punto — là, con un file intero al posto dello straccio, erano due.
+            self.assertEqual(mgr.un_giro_di_specchio(), 3,
+                             "ha creduto che uno straccio fosse il minuto che manca")
+            self.assertIn(name_at(self.T + 60), nodo.scaricati)
 
     # --- quando il collegamento non ce la fa ------------------------------------------------------
     def test_a_ogni_spezzone_si_da_un_tempo_e_dipende_da_quanto_pesa(self):

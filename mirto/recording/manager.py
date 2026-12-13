@@ -94,6 +94,10 @@ SPECCHIO_GIRO_MAX = 600.0
 # Quando lo specchio cede il passo alla diretta, tanto sta fermo prima di riprovare. Senza questo
 # riposo ritenterebbe a ogni giro: trenta tentativi al minuto su un collegamento che non ce la fa,
 # cioe' il litigio che stiamo cercando di evitare, piu' una riga nel registro ogni due secondi.
+# Quanto deve pesare uno spezzone registrato qui, rispetto a quello del nodo, per dire «questo minuto
+# ce l'abbiamo gia'» e non riportarlo. Non e' un dettaglio estetico: un minuto che qui pesa un
+# quarantesimo non e' lo stesso minuto, e' un buco con sopra un file.
+SPECCHIO_ABBASTANZA = 0.7
 SPECCHIO_RIPOSO = 120.0
 # **Sotto questa velocita' la copia non serve a niente**, e insistere fa solo danno: il nodo produce
 # 90 KB/s di video, e un filo che ne porta meno di 30 non recuperera' mai il ritardo — tiene solo
@@ -916,6 +920,16 @@ class RecordingManager:
         remoti = self.node_segments(cam_id, da, ora, cartella=cartella)
         if remoti is None:
             return 0  # nodo spento o irraggiungibile: si riprova al giro dopo, senza perdere niente
+        # **Lo specchio riempie i buchi, non raddoppia il pieno.** I minuti che questo computer ha
+        # gia' registrato per conto suo non si riscaricano: sarebbero due video della stessa ora, con
+        # due nomi diversi, e in *Rivedi* si vedrebbero come due spezzoni sovrapposti. Cosi' invece
+        # il mestiere dello specchio diventa esatto: **porta a casa i minuti che qui mancano** — e su
+        # un collegamento che fa cadere la diretta ogni due minuti, quei minuti sono tanti.
+        # La fine di uno spezzone locale la calcola lo store, e la tiene onesta da sé: non va mai
+        # oltre la data di modifica del file. Uno straccio di otto secondi copre otto secondi, non
+        # un minuto — quindi qui non serve nessun tetto in più, e un tetto che non serve è una riga
+        # che nessuno può difendere (ci avevo provato: nessuna prova riusciva a vederla).
+        locali = [(s.start, s.end, s.size) for s in self.store.segments(cam_id)]
         presi = 0
         fermati = FinoACheLaCameraVive(self, cam_id)
         for s in sorted(remoti, key=lambda x: x.start, reverse=True):
@@ -931,6 +945,15 @@ class RecordingManager:
                 break
             if s.name in fatti or s.end > ora - SPECCHIO_CHIUSO_DA:
                 continue  # già nostro, oppure il nodo lo sta ancora scrivendo
+            meta = (s.start + s.end) / 2
+            # **«Ce l'abbiamo» vuol dire averlo intero.** Il 12/12, mentre il registratore del Mac
+            # annaspava, al posto di minuti da 5,4 MB nascevano stracci da 137 KB: contarli come
+            # «questo minuto c'è» lascerebbe un buco vero coperto da un file che non mostra niente.
+            # Si guarda anche il peso, e si accetta solo chi ci somiglia.
+            if any(a <= meta <= b and byte >= (s.size or 0) * SPECCHIO_ABBASTANZA
+                   for a, b, byte in locali):
+                fatti[s.name] = s.end      # quel minuto qui c'è già, registrato da noi, e per intero
+                continue
             try:
                 if s.path.exists() and s.path.stat().st_size == s.size:
                     fatti[s.name] = s.end   # c'era già sul disco: niente rete, e non lo si riguarda
