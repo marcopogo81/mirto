@@ -1279,6 +1279,8 @@ class NodoFinto:
         self.guasti: set[str] = set()     # nomi su cui il collegamento cade: un guasto, non un 404
         self.chiamate: list[str] = []     # ogni richiesta partita, anche quelle che non finiscono
         self.dopo_il_download = None      # per far cadere la camera *fra* un file e l'altro
+        self.lenti: set[str] = set()      # nomi che non arrivano: il collegamento non ce la fa
+        self.scadenze: list[float | None] = []   # quanto tempo gli e' stato dato, file per file
 
     def recordings(self, t0=None, t1=None):
         if self.esplode:
@@ -1288,8 +1290,15 @@ class NodoFinto:
                              for a, b, n in self.spezzoni
                              if (t0 is None or b >= t0) and (t1 is None or a <= t1)]}
 
-    def download_recording(self, name, dest, stop=None):
+    def download_recording(self, name, dest, stop=None, timeout=None, scade_dopo=None):
+        # La firma e' quella del nodo vero, parametro per parametro: un finto che ne accetta meno
+        # fa passare le prove e poi rompe sul campo, e un finto che ne accetta di piu' non prova
+        # niente di quello che succede davvero.
         self.chiamate.append(name)
+        self.scadenze.append(scade_dopo)
+        if name in self.lenti:
+            raise NodeError(f"Lo spezzone {name} non arriva: lasciato dopo {int(scade_dopo or 0)} secondi",
+                            {"troppo_lento": True})
         if self.prima_del_download is not None:
             self.prima_del_download(stop)
         # **Come il nodo vero**: `stop` viene consultato ogni 256 KB, e se si accende a meta' il
@@ -1550,6 +1559,65 @@ class LoSpecchioDegliSpezzoniDelNodoTest(unittest.TestCase):
             self.assertEqual(mgr.un_giro_di_specchio(), 1)
             self.assertEqual(nodo.chiamate, [name_at(self.T + 120)],
                              "ha bussato per un altro spezzone con la camera gia' giu'")
+
+    # --- quando il collegamento non ce la fa ------------------------------------------------------
+    def test_a_ogni_spezzone_si_da_un_tempo_e_dipende_da_quanto_pesa(self):
+        """**Senza una scadenza uno scaricamento non finisce mai di provarci.**
+
+        La notte fra il 12 e il 13/12/2026, sul collegamento di Marco, quattro spezzoni da 5,4 MB
+        sono rimasti attaccati al filo cinquanta minuti l'uno — si vede nel registro del nodo, che
+        li ha chiusi lui per timeout dall'altra parte. In quelle ore la camera di casa non si vedeva:
+        110 cadute. Il tempo non e' fisso ma viene da quanto pesa il file: sotto i 30 KB/s la copia
+        non recupera comunque, e tiene occupato il filo che serve alla diretta.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            grosso = 30 * 1024 * 1024
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, grosso)])
+            mgr.un_giro_di_specchio()
+            self.assertEqual(len(nodo.scadenze), 2)
+            # Il file grosso ha piu' tempo del piccolo, e il piccolo non scende sotto il minuto.
+            self.assertAlmostEqual(nodo.scadenze[0], grosso / 1024 / M.SPECCHIO_MIN_KBS, delta=1,
+                                   msg="allo spezzone grosso non si da' il tempo che gli serve")
+            self.assertEqual(nodo.scadenze[1], M.SPECCHIO_SCADENZA_MINIMA,
+                             "a uno spezzone piccolo si da' meno di un minuto")
+
+    def test_un_collegamento_che_non_regge_si_ammette_invece_di_insistere(self):
+        """**Otto ore a bussare copiando zero**, e intanto la camera che cade: e' quello che e'
+        successo quella notte. Dopo tre giri di fila a mani vuote per lentezza non e' una giornata
+        storta, e' la banda: ci si ferma a lungo e **lo si dice**, invece di riprovare in silenzio.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096)])
+            nodo.lenti.add(name_at(self.T))
+            for giro in range(1, M.SPECCHIO_RESE_PRIMA_DI_FERMARSI):
+                self.assertEqual(mgr.un_giro_di_specchio(), 0)
+                self.assertLess(mgr._specchio_riposo["cam"], ora[0] + M.SPECCHIO_RIPOSO_LUNGO,
+                                f"al giro {giro} si arrende gia'")
+                ora[0] += M.SPECCHIO_RIPOSO + 1
+            with self.assertLogs("mirto.recording.manager", "WARNING") as registro:
+                self.assertEqual(mgr.un_giro_di_specchio(), 0)
+            self.assertGreaterEqual(mgr._specchio_riposo["cam"], ora[0] + M.SPECCHIO_RIPOSO_LUNGO - 1,
+                                    "continua a bussare su un collegamento che non ce la fa")
+            self.assertTrue(any("non regge" in r for r in registro.output),
+                            "si arrende senza dirlo: nel registro non resta niente da capire")
+
+    def test_uno_spezzone_che_arriva_azzera_il_conto(self):
+        """Due lenti e uno buono non sono tre lenti: il conto serve a riconoscere una banda che non
+        c'e', non a tenere il muso a un collegamento che ogni tanto fa il suo dovere."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self.banco(tmp, ora, [(self.T, self.T + 60, 4096),
+                                              (self.T + 60, self.T + 120, 4096)])
+            nodo.lenti.add(name_at(self.T + 60))      # il piu' recente non arriva
+            self.assertEqual(mgr.un_giro_di_specchio(), 0)
+            self.assertEqual(mgr._specchio_a_vuoto["cam"], 1)
+            nodo.lenti.clear()
+            ora[0] += M.SPECCHIO_RIPOSO + 1
+            self.assertEqual(mgr.un_giro_di_specchio(), 2)
+            self.assertEqual(mgr._specchio_a_vuoto["cam"], 0, "il conto non si azzera mai piu'")
 
     def test_uno_spezzone_si_molla_anche_a_meta(self):
         """**Non si aspetta la fine dei 5 MB.** Lo ``stop`` che si passa allo scaricamento viene

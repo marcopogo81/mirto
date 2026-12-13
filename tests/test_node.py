@@ -1027,6 +1027,31 @@ class NodeRecordingTest(unittest.TestCase):
             # vorrebbe dire indovinare come è composta la frase.
             self.assertEqual(svanito.exception.dati.get("stato_http"), 404)
             self.assertFalse((self.d / "y.mp4").exists())
+
+            # **Uno scaricamento ha una scadenza, e chi lo guarda deve poterlo riconoscere.** La
+            # notte fra il 12 e il 13/12/2026 quattro spezzoni sono rimasti attaccati al filo
+            # cinquanta minuti l'uno — finché arrivava un filo di dati il ciclo continuava — e in
+            # quelle ore la camera di casa non si vedeva. Qui il tempo concesso è zero, così si
+            # prova il meccanismo e non la lentezza: quello che conta è che molli e che lo dica
+            # con un nome suo, distinto dal 404 e dal collegamento caduto.
+            with self.assertRaises(NodeError) as lento:
+                client.download_recording(a.name, self.d / "z.mp4", scade_dopo=0)
+            self.assertTrue(lento.exception.dati.get("troppo_lento"))
+            self.assertFalse((self.d / "z.mp4").exists(), "un file lasciato a metà è finito al suo posto")
+            self.assertEqual(list(self.d.glob("*.part")), [], "il temporaneo è rimasto lì")
+
+            # **Il pezzo da leggere è piccolo perché è lì che si guarda `stop`**: fra una lettura e
+            # l'altra, e in nessun altro punto. Con blocchi da 256 KB, su un collegamento che dà
+            # 2 KB/s, la copia poteva cedere il passo alla diretta una volta ogni due minuti.
+            class Spia:
+                def __init__(self): self.quante = 0
+                def is_set(self): self.quante += 1; return False
+            spia = Spia()
+            grosso = rec.folder / "20261017-120000.mp4"
+            grosso.write_bytes(b"x" * (200 * 1024))
+            client.download_recording(grosso.name, self.d / "w.mp4", stop=spia)
+            self.assertGreaterEqual(spia.quante, 200 * 1024 // (64 * 1024),
+                                    "legge a blocchi troppo grossi: la precedenza alla diretta arriva tardi")
             self.assertIn("registrazione", client.status())
         finally:
             srv.stop()
