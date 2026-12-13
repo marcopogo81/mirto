@@ -4725,7 +4725,7 @@ class ComandiDelLettoreTest(unittest.TestCase):
     """
 
     EMOJI = {"\u23ee": "⏮", "\u23ed": "⏭", "\u23f8": "⏸", "\u23ef": "⏯", "\u23f9": "⏹"}
-    ICONE = ("ui-play", "ui-pause", "ui-skip-back", "ui-skip-forward")
+    ICONE = ("ui-play", "ui-pause", "ui-skip-back", "ui-skip-forward", "ui-volume", "ui-volume-off")
 
     def test_no_emoji_character_ends_up_on_a_button(self):
         codice = (Path(__file__).resolve().parents[1] / "mirto/gui/review.py").read_text(encoding="utf-8")

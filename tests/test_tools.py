@@ -2979,3 +2979,36 @@ class IlLettoreDiRivediHaUnUscitaAudioTest(unittest.TestCase):
         for t in bersagli:
             self.assertTrue(isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self",
                             "l'uscita audio finisce in una variabile locale: Python la butta via e torna il silenzio")
+
+    def test_ce_un_pulsante_per_togliere_laudio(self):
+        """Si guarda una registrazione anche in ufficio: senza muto, l'audio o c'è sempre o mai.
+
+        Il pulsante deve esistere **e** cambiare davvero stato all'uscita audio: un'icona che
+        cambia disegno senza zittire niente è peggio di nessun pulsante, perché chi la guarda
+        crede di aver zittito.
+        """
+        import ast  # noqa: PLC0415
+
+        sorgente = (ROOT / "mirto" / "gui" / "review.py").read_text(encoding="utf-8")
+        self.assertIn("ui-volume", sorgente, "nessun pulsante per l'audio nella barra del lettore")
+        albero = ast.parse(sorgente)
+        cambia = next((n for n in ast.walk(albero)
+                       if isinstance(n, ast.FunctionDef) and n.name == "_cambia_muto"), None)
+        self.assertIsNotNone(cambia, "il pulsante non ha chi lo ascolta")
+        chiamate = [n.func.attr for n in ast.walk(cambia)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn("setMuted", chiamate, "l'icona cambia ma l'audio no")
+
+    def test_il_muto_chiesto_prima_del_video_vale_lo_stesso(self):
+        """Il lettore nasce al primo video, cioè **dopo** il pulsante.
+
+        Chi preme muto sulla pagina vuota e poi apre un evento non deve sentirselo partire a tutto
+        volume: l'uscita audio nasce già muta se il muto era stato chiesto.
+        """
+        import ast  # noqa: PLC0415
+
+        funzione = self._ensure_player()
+        chiamate = [n.func.attr for n in ast.walk(funzione)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn("setMuted", chiamate,
+                      "il lettore nasce sempre con l'audio acceso: il muto chiesto prima si perde")

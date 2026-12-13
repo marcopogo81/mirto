@@ -397,6 +397,10 @@ class ReviewView(QWidget):
         self.day = dt.date.today()
         self.player = None
         self.audio = None             # l'uscita audio: va tenuta qui, vedi _ensure_player
+        # Il muto dura quanto la sessione, come la velocità qui accanto: non si salva. Chi riguarda
+        # un pomeriggio in ufficio zittisce e basta; ritrovarlo muto domani, senza ricordarsi di
+        # averlo chiesto, è il modo in cui si finisce a credere che l'audio sia di nuovo rotto.
+        self.muto = False
         self.done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # così le scorciatoie (spazio, frecce) funzionano
 
@@ -517,6 +521,10 @@ class ReviewView(QWidget):
         self.speed.setMinimumWidth(84)
         self.speed.currentIndexChanged.connect(lambda _i: self._apply_speed())
         ctl.addWidget(self.speed)
+        # Il muto sta **accanto alla velocità**, non in fondo: sono i due comandi che dicono «come»
+        # si guarda, mentre quelli di destra — foto, esporta — portano via qualcosa dalla pagina.
+        self.mute_button = self._big("", _("Togli l'audio"), self._cambia_muto, icona="ui-volume")
+        ctl.addWidget(self.mute_button)
         ctl.addStretch(1)
         self.clock = QLabel("--:--:--")
         self.clock.setStyleSheet("font-size:24px; font-weight:800; background:transparent; border:none;")
@@ -606,6 +614,10 @@ class ReviewView(QWidget):
         # è peggio.
         self.audio = QAudioOutput(self)
         self.audio.setVolume(1.0)
+        # Il lettore nasce al primo video, che è **dopo** il pulsante: se qualcuno ha già chiesto il
+        # muto, l'uscita deve nascere muta, o il primo evento parte a tutto volume contraddicendo
+        # l'icona che ha davanti.
+        self.audio.setMuted(self.muto)
         self.player.setAudioOutput(self.audio)
         self.player.mediaStatusChanged.connect(self._media_status)
         self.player.errorOccurred.connect(self._player_error)
@@ -959,6 +971,22 @@ class ReviewView(QWidget):
     def _apply_speed(self) -> None:
         if self.player is not None:
             self.player.setPlaybackRate(float(self.speed.currentData() or 1))
+
+    def _cambia_muto(self) -> None:
+        """Zittisce o riaccende il lettore. Lo stato sta qui, non nell'uscita audio, che può non esserci ancora."""
+        self.muto = not self.muto
+        if self.audio is not None:
+            self.audio.setMuted(self.muto)
+        self._mostra_muto()
+
+    def _mostra_muto(self) -> None:
+        """L'icona e il suggerimento dicono **cos'è adesso** e **cosa succede se premi**, insieme.
+
+        Un altoparlante sbarrato da solo non si sa se vuol dire «è muto» o «premi per zittire»: il
+        suggerimento scioglie il dubbio, e sono la stessa informazione vista in due modi.
+        """
+        self.mute_button.setIcon(T.icon("ui-volume-off" if self.muto else "ui-volume", "#FFFFFF", 20))
+        self.mute_button.setToolTip(_("Rimetti l'audio") if self.muto else _("Togli l'audio"))
 
     def _stop_player(self) -> None:
         if self.player is not None:
