@@ -38,6 +38,9 @@ BotTelegram.txt
 
 # Dati personali e appunti privati: restano solo sul Mac, mai nel repository
 DATI_PERSONALI.md
+# Il file che la prova del guardiano dei documenti si crea per controllare di non
+# guardare dentro quello che non e' del progetto (tests/test_docs.py).
+DOCUMENTO_PRIVATO_DI_PROVA.md
 privato/
 _to_delete/
 

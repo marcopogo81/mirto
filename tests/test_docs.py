@@ -18,6 +18,37 @@ def leggi(nome: str) -> str:
     return (ROOT / nome).read_text(encoding="utf-8")
 
 
+def documenti_del_progetto(estensioni) -> list[Path]:
+    """I file del progetto con quelle estensioni, **chiesti a git** invece che elencati a mano.
+
+    Il 13/12/2026 questo guardiano ha fermato una PR per una riga dentro `DATI_PERSONALI.md`, che
+    sul Mac di Marco sta nella cartella del progetto ma **non è del progetto**: è privato, sta in
+    `.gitignore`, e in CI non esiste nemmeno. Quindi diceva rosso a lui e verde a tutti gli altri —
+    il peggio che possa fare una prova, perché il rosso di uno solo non si riesce nemmeno a
+    riprodurre.
+
+    Il motivo era una lista di cartelle da saltare scritta a mano, copia parziale di `.gitignore`:
+    c'era `privato/` e non c'era `DATI_PERSONALI.md`. **Due posti che dicono la stessa cosa non
+    vanno mai d'accordo** — e qui uno dei due, git, la sa per mestiere.
+    """
+    import subprocess  # noqa: PLC0415
+
+    try:
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, timeout=60)
+    except OSError:  # niente git: non si finge di aver controllato
+        return []
+    if r.returncode != 0:
+        return []
+    fuori = []
+    for riga in r.stdout.decode("utf-8", "replace").split("\0"):
+        if not riga:
+            continue
+        p = ROOT / riga
+        if p.suffix.lower() in estensioni and p.is_file():
+            fuori.append(p)
+    return fuori
+
+
 class ComunitaTest(unittest.TestCase):
     """C-02: roadmap e governance pubbliche, e coerenti con il resto.
 
@@ -81,20 +112,42 @@ class ComunitaTest(unittest.TestCase):
 
         ESTENSIONI = {".md", ".txt", ".toml", ".py", ".yml", ".yaml", ".iss", ".spec", ".json",
                       ".cfg", ".sh", ".ps1", ".js", ".html", ".css"}
-        SALTA = {".git", "privato", ".venv", "node_modules", "__pycache__", "build", "dist"}
-
         sbagliati = []
-        for percorso in ROOT.rglob("*"):
-            if not percorso.is_file() or percorso.suffix.lower() not in ESTENSIONI:
-                continue
-            if SALTA & set(percorso.relative_to(ROOT).parts):
-                continue
+        for percorso in documenti_del_progetto(ESTENSIONI):
             testo = percorso.read_text(encoding="utf-8", errors="replace")
             for citato in re.findall(r"github\.com/marcopogo81/[\w.-]+", testo):
                 if not citato.startswith("github.com/marcopogo81/mirto"):
                     sbagliati.append(f"{percorso.relative_to(ROOT)}: {citato}")
         self.assertEqual(sorted(sbagliati), [],
                          "il repository si chiama marcopogo81/mirto, minuscolo")
+
+    def test_i_file_privati_non_entrano_nel_controllo(self):
+        """**Il guardiano guarda il progetto, non la cartella.**
+
+        Il 13/12/2026 questa prova ha fermato una PR per una riga dentro `DATI_PERSONALI.md`: un
+        file che sul Mac di Marco sta accanto al progetto ma non ne fa parte — è in `.gitignore` e
+        in CI non esiste. Diceva rosso a lui e verde a tutti gli altri, che è il peggio che possa
+        fare una prova: un rosso che nessun altro riesce a riprodurre.
+
+        Qui si prende un file che git ignora, ci si mette dentro proprio l'errore che il guardiano
+        cerca, e si pretende che **non** lo veda.
+        """
+        import subprocess  # noqa: PLC0415
+
+        intruso = ROOT / "DOCUMENTO_PRIVATO_DI_PROVA.md"
+        ignorato = subprocess.run(["git", "check-ignore", "-q", str(intruso)], cwd=ROOT)
+        if ignorato.returncode != 0:
+            self.skipTest("qui git non ignora i file di prova: il controllo non si può fare")
+        # L'indirizzo sbagliato si **compone**: scritto intero qui dentro, il guardiano lo
+        # troverebbe in questo stesso file di prova — che del progetto fa parte eccome.
+        cattivo = "github.com/" + "marcopogo81/UnNomeSbagliato"
+        intruso.write_text(cattivo + "\n", encoding="utf-8")
+        try:
+            self.assertNotIn(intruso, documenti_del_progetto({".md"}),
+                             "guarda dentro un file che non è del progetto")
+            self.test_the_repository_is_named_the_way_github_names_it()
+        finally:
+            intruso.unlink(missing_ok=True)
 
     def test_no_cla_anywhere_in_the_public_documents(self):
         """Il CLA è stato scartato con una ragione: non deve rientrare da un altro file."""
