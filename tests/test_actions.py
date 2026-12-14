@@ -3951,3 +3951,135 @@ class LaSchedaApertaSiChiamaPerNomeNonPerPostoTest(unittest.TestCase):
         self.assertEqual(uscita_della_scheda(scheda, disp, mac="AA:BB:CC:DD:EE:FF", card="UACDemoV10"), {},
                          "sulla pagina del microfono comparivano «Usa per le azioni» e «Suono di "
                          "prova», e suonavano dal jack")
+
+
+class ILPuntiDelRecintoDalloSchermoAlFotogrammaTest(unittest.TestCase):
+    """La conversione fra i pixel della finestra e le coordinate del recinto.
+
+    Sta qui e non nella finestra perché è l'unica parte dell'editor che può sbagliare in silenzio:
+    un recinto normalizzato male non dà errore, dà una camera che guarda il posto sbagliato.
+    """
+
+    def test_limmagine_sta_in_mezzo_alle_bande_vuote(self):
+        from mirto.actions.pannello_recinto import riquadro_immagine
+
+        # 16:9 dentro un quadrato: due bande sopra e sotto
+        self.assertEqual(riquadro_immagine(800, 800, 1600, 900), (0, 175, 800, 450))
+        # 4:3 dentro una finestra larga: due bande ai lati
+        self.assertEqual(riquadro_immagine(1000, 600, 640, 480), (100, 0, 800, 600))
+
+    def test_un_riquadro_senza_misura_non_fa_esplodere_niente(self):
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        self.assertEqual(riquadro_immagine(0, 600, 640, 480), (0, 0, 0, 0))
+        self.assertEqual(normalizza(10, 10, (0, 0, 0, 0)), (0.0, 0.0))
+
+    def test_il_clic_si_misura_sullimmagine_non_sulla_finestra(self):
+        """Il guaio vero: normalizzare sulla finestra invece che sull'immagine.
+
+        Il centro dell'immagine deve dare (0.5, 0.5). Se si misurasse sulla finestra darebbe
+        ancora (0.5, 0.5) — per quello il punto di prova è **sul bordo alto dell'immagine**, dove
+        le due misure non possono coincidere: 0 sull'immagine, 0.21875 sulla finestra.
+        """
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(800, 800, 1600, 900)  # (0, 175, 800, 450)
+        self.assertEqual(normalizza(400, 400, riq), (0.5, 0.5))
+        nx, ny = normalizza(400, 175, riq)
+        self.assertAlmostEqual(ny, 0.0, places=6)
+
+    def test_la_mano_che_esce_dallimmagine_segue_il_bordo(self):
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(800, 800, 1600, 900)
+        self.assertEqual(normalizza(400, 20, riq), (0.5, 0.0), "un punto sulla banda nera è finito nel recinto")
+        self.assertEqual(normalizza(-50, 2000, riq), (0.0, 1.0))
+
+    def test_tornare_sullo_schermo_ridà_lo_stesso_punto(self):
+        from mirto.actions.pannello_recinto import a_schermo, normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(1000, 600, 640, 480)
+        for px, py in ((100, 0), (500, 300), (899, 599)):
+            nx, ny = normalizza(px, py, riq)
+            x, y = a_schermo(nx, ny, riq)
+            self.assertAlmostEqual(x, px, places=6)
+            self.assertAlmostEqual(y, py, places=6)
+
+    def test_la_mano_ferma_non_aggiunge_punti(self):
+        from mirto.actions.pannello_recinto import aggiungi
+
+        punti = aggiungi([], (0.5, 0.5))
+        punti = aggiungi(punti, (0.5005, 0.5))
+        self.assertEqual(len(punti), 1, "due punti nello stesso posto sono diventati due punti")
+        punti = aggiungi(punti, (0.9, 0.9))
+        self.assertEqual(len(punti), 2)
+
+    def test_due_punti_non_sono_un_recinto(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        self.assertEqual(ripulisci([(0.1, 0.1), (0.9, 0.9)]), [],
+                         "due punti sono stati salvati come recinto: la camera non saprebbe cosa guardarci")
+        self.assertEqual(ripulisci([]), [])
+        self.assertEqual(len(ripulisci([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])), 3)
+
+    def test_il_giro_chiuso_non_salva_il_punto_doppio(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        giro = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.1)]
+        self.assertEqual(len(ripulisci(giro)), 3, "il punto di partenza è stato salvato due volte")
+
+    def test_roba_che_non_e_un_punto_non_entra_nel_recinto(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        self.assertEqual(ripulisci([(0.1, 0.1), None, (0.9, 0.1), ("a", "b"), (0.9, 0.9)]),
+                         [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+
+
+class ILRecintoSiSalvaSenzaRiaprireLaCameraTest(unittest.TestCase):
+    """Salvare un recinto non deve interrompere la sorveglianza.
+
+    `set_enabled` chiama `reload()`, ed è giusto: cambiare «usa questa camera» vuol dire aprirla o
+    chiuderla davvero. Il recinto no — il rilevatore lo rilegge a ogni fotogramma — e un `reload()`
+    qui sarebbe un buco di qualche secondo nella sorveglianza ogni volta che si sposta una linea.
+    """
+
+    def _manager(self, d):
+        from mirto.cameras.manager import CameraManager
+
+        cfg = Config(Path(d) / "c.yaml")
+        m = CameraManager(cfg)
+        self.riaperture = 0
+        m.reload = lambda *a, **k: setattr(self, "riaperture", self.riaperture + 1)
+        return cfg, m
+
+    def test_il_recinto_finisce_in_configurazione(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual(cfg.get("cameras.overrides")["cam1"]["recinto"],
+                             [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9]])
+
+    def test_salvarlo_non_riapre_la_camera(self):
+        with tempfile.TemporaryDirectory() as d:
+            _cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual(self.riaperture, 0, "salvare un recinto ha riaperto la camera")
+
+    def test_cancellarlo_toglie_la_riga_e_lascia_il_resto(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            cfg.set("cameras.overrides", {"cam1": {"name": "Ingresso", "enabled": True}})
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            m.scrivi_recinto("cam1", [])
+            ov = cfg.get("cameras.overrides")["cam1"]
+            self.assertNotIn("recinto", ov, "il recinto cancellato è rimasto in configurazione")
+            self.assertEqual(ov["name"], "Ingresso", "cancellare il recinto ha portato via il nome")
+
+    def test_resta_scritto_anche_dopo_aver_chiuso_il_programma(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual((Config(Path(d) / "c.yaml").get("cameras.overrides") or {})
+                             .get("cam1", {}).get("recinto"),
+                             [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9]],
+                             "il recinto non era stato scritto su disco")

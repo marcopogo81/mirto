@@ -486,6 +486,7 @@ class MainWindow(QMainWindow):
         self.single = CameraTile("", "")
         self.single.double_clicked.connect(lambda _id: self._show_grid())
         self.single.photo_requested.connect(self._snapshot_camera)
+        self.single.recinto_richiesto.connect(self._disegna_recinto)
         self.single.setToolTip(_('Doppio clic per tornare alla griglia'))
         self.stack = QStackedWidget()
         self.stack.addWidget(self.grid)
@@ -1017,6 +1018,40 @@ class MainWindow(QMainWindow):
             return
         open_file(f)
         self._info(_('Foto salvata in {f}', f=f))
+
+    def _disegna_recinto(self, cam_id: str) -> None:
+        """La matita sul riquadro: disegna la parte di immagine che Mirto deve guardare.
+
+        Si parte dall'ultimo fotogramma vero di **questa** camera, non da una foto salvata: il
+        recinto si disegna sulla scena di adesso, con la macchina parcheggiata dov'è adesso.
+        """
+        from .recinto_ui import RecintoDialog  # noqa: PLC0415
+        from .widgets import frame_to_qimage  # noqa: PLC0415
+
+        src = self.core.cameras.sources.get(cam_id)
+        frame = src.latest()[0] if src is not None else None
+        if frame is None:
+            self._popup(_('Nessuna immagine disponibile da questa camera in questo momento.'))
+            return
+        ov = (self.core.config.get("cameras.overrides") or {}).get(cam_id, {}) or {}
+        # il riquadro in cui finirà è al massimo lo schermo: la finestra si può allargare mentre è
+        # aperta, e l'immagine non si riconverte più — quindi si tiene la misura buona per il caso
+        # peggiore, in pixel veri (su un Mac Retina sono il doppio di quelli della finestra).
+        schermo = self.screen() or QApplication.primaryScreen()
+        if schermo is not None:
+            g, r = schermo.availableGeometry(), float(schermo.devicePixelRatio() or 1.0)
+            dentro = (int(g.width() * r), int(g.height() * r))
+        else:
+            dentro = (1920, 1080)
+        dlg = RecintoDialog(self.core.cameras.display_name(src.info),
+                            frame_to_qimage(frame, dentro=dentro),
+                            ov.get("recinto") or [], self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        punti = dlg.punti()
+        self.core.cameras.scrivi_recinto(cam_id, punti)
+        self._info(_('Recinto salvato: Mirto guarda solo lì.') if punti
+                   else _('Recinto tolto: Mirto guarda tutta l\'inquadratura.'))
 
     def _snapshot(self) -> None:
         files = self.core.snapshot_all(data_dir() / "prove")
@@ -1591,6 +1626,7 @@ class MainWindow(QMainWindow):
         tile = CameraTile(cam_id, name)
         tile.double_clicked.connect(self._show_single)
         tile.photo_requested.connect(self._snapshot_camera)
+        tile.recinto_richiesto.connect(self._disegna_recinto)
         self.tiles[cam_id] = tile
         self._relayout()
 

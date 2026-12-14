@@ -286,3 +286,116 @@ class LInterruttoreDelMicrofonoStaNellaSchedaDellHardwareTest(unittest.TestCase)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaFinestraDelRecintoTest(unittest.TestCase):
+    """La matita sul riquadro e la finestra dove si disegna il recinto.
+
+    Marco, 14/12: *«la funzione di editing la esponi mettendo l'icona di una matita sotto la
+    preview nella griglia»*. Queste prove girano solo dove c'è PySide6 — cioè in CI e sul Mac di
+    Marco, non dove questo codice viene scritto. Sono l'unico modo per sapere che la finestra si
+    costruisce davvero invece di morire nel suo costruttore, come il 14/11.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _immagine(self, larghezza=1600, altezza=900):
+        import numpy as np
+
+        from mirto.gui.widgets import frame_to_qimage
+
+        return frame_to_qimage(np.full((altezza, larghezza, 3), 80, np.uint8))
+
+    def _finestra(self, punti=()):
+        from mirto.gui.recinto_ui import RecintoDialog
+
+        dlg = RecintoDialog("Ingresso", self._immagine(), list(punti))
+        self.addCleanup(dlg.deleteLater)
+        return dlg
+
+    def _tela(self, punti=(), lato=800):
+        """La tela da sola, della misura che dico io: il disegno si prova sulle sue coordinate,
+        e dentro alla finestra la misura la decide il layout, non questa prova."""
+        from mirto.gui.recinto_ui import TelaRecinto
+
+        tela = TelaRecinto(self._immagine(), list(punti))
+        self.addCleanup(tela.deleteLater)
+        tela.resize(lato, lato)
+        return tela
+
+    def test_la_matita_sta_accanto_alla_foto_e_non_ci_finisce_sopra(self):
+        from mirto.gui.widgets import CameraTile
+
+        t = CameraTile("cam1", "Ingresso")
+        self.addCleanup(t.deleteLater)
+        t.resize(480, 320)
+        matita, foto = t.recinto_btn, t.photo_btn
+        self.assertLess(matita.x() + matita.width(), foto.x(),
+                        "la matita e il pulsante Foto sono uno sopra l'altro")
+        self.assertGreaterEqual(matita.x(), 0, "la matita è uscita dal riquadro")
+
+    def test_la_matita_dice_di_che_camera_parla(self):
+        from mirto.gui.widgets import CameraTile
+
+        t = CameraTile("cam1", "Ingresso")
+        self.addCleanup(t.deleteLater)
+        visti = []
+        t.recinto_richiesto.connect(visti.append)
+        t.recinto_btn.click()
+        self.assertEqual(visti, ["cam1"], "la matita non ha detto quale camera")
+
+    def test_la_finestra_si_apre_col_recinto_che_c_era(self):
+        dlg = self._finestra([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+        self.assertEqual(len(dlg.tela.punti), 3)
+        self.assertEqual(len(dlg.punti()), 3, "il recinto di prima è sparito aprendo la finestra")
+
+    def test_si_disegna_tenendo_premuto_e_quello_che_esce_e_un_recinto(self):
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+
+        tela = self._tela()
+        x, y, w, h = tela.riquadro()
+        self.assertGreater(w, 0, "l'immagine non ha trovato posto nella finestra")
+
+        def manda(tipo, px, py, bottone=Qt.MouseButton.LeftButton):
+            ev = QMouseEvent(tipo, QPointF(QPoint(int(px), int(py))), Qt.MouseButton.LeftButton,
+                             bottone, Qt.KeyboardModifier.NoModifier)
+            self.app.sendEvent(tela, ev)
+
+        manda(QMouseEvent.Type.MouseButtonPress, x + w * 0.2, y + h * 0.2)
+        for frazione in (0.4, 0.6, 0.8):
+            manda(QMouseEvent.Type.MouseMove, x + w * frazione, y + h * 0.2)
+        manda(QMouseEvent.Type.MouseMove, x + w * 0.8, y + h * 0.8)
+        manda(QMouseEvent.Type.MouseButtonRelease, x + w * 0.8, y + h * 0.8,
+              bottone=Qt.MouseButton.NoButton)
+
+        punti = tela.punti
+        self.assertGreaterEqual(len(punti), 3, "tenere premuto e trascinare non ha disegnato niente")
+        self.assertTrue(all(0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0 for nx, ny in punti))
+        # il giro è stato fatto nella parte alta a sinistra: il recinto deve stare lì
+        self.assertLess(max(ny for _nx, ny in punti), 0.9)
+
+    def test_togli_il_recinto_lo_toglie_e_lo_dice(self):
+        dlg = self._finestra([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+        dlg.cancella_btn.click()
+        self.assertEqual(dlg.punti(), [], "«Togli il recinto» non ha tolto niente")
+        self.assertIn("Nessun recinto", dlg.stato.text(),
+                      "la finestra continua a dire che c'è un recinto")
+
+    def test_una_camera_senza_immagine_non_fa_esplodere_la_finestra(self):
+        from mirto.gui.recinto_ui import RecintoDialog
+
+        dlg = RecintoDialog("Ingresso", None, [])
+        self.addCleanup(dlg.deleteLater)
+        dlg.tela.resize(600, 400)
+        self.assertEqual(dlg.tela.riquadro(), (0, 0, 0, 0))
+        dlg.tela.grab()        # si disegna lo stesso, e scrive che non c'è immagine
+        self.assertEqual(dlg.punti(), [])
+        self.assertIn("Nessun recinto", dlg.stato.text())

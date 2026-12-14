@@ -140,10 +140,25 @@ L'installazione dai sorgenti su Windows è descritta nell'[Appendice B](#appendi
 
 - **Griglia camere**: una casella per ogni camera attiva, con nome e stato sopra il video. **Doppio clic**
   ingrandisce una camera; **Torna alla griglia** (o un altro doppio clic) torna indietro. Passando il mouse
-  sopra una camera compare il pulsante **Foto**; il **tasto destro** offre **Foto ora** e **Ingrandisci / torna
-  alla griglia**. Il cursore in basso a destra regola la grandezza delle anteprime. L'ultima casella
+  sopra una camera compaiono il pulsante **Foto** e la **matita** (*Disegna il recinto*); il **tasto destro**
+  offre **Foto ora**, **Disegna il recinto** e **Ingrandisci / torna alla griglia**. Il cursore in basso a
+  destra regola la grandezza delle anteprime. L'ultima casella
   tratteggiata apre **Camere e microfoni**.
 - **Camere e microfoni**: tutte le camere che il computer vede, per sceglierle e gestirle (vedi [5](#5-camere-e-microfoni)).
+
+#### Il recinto: dove Mirto guarda
+
+Una camera inquadra più di quello che interessa: il cancello, ma anche la strada; il giardino, ma anche il
+balcone del vicino. La **matita** sul riquadro della camera apre *Disegna il recinto*: tieni premuto e traccia
+a mano il giro della parte da sorvegliare.
+
+- Fuori dal recinto Mirto **non guarda**: niente movimento, niente riconoscimento, niente avvisi. Le auto che
+  passano e i rami che si muovono smettono anche di costare lavoro al computer.
+- Basta che **tocchi**: una persona conta anche se entra nel recinto solo con un piede o con una spalla.
+- **La registrazione non cambia.** I filmati e le clip degli eventi contengono sempre tutta l'inquadratura: il
+  recinto dice dove *guardare*, non cosa *tenere*.
+- **Togli il recinto** riporta la camera a guardare tutto. Un recinto vale solo per la camera su cui è
+  disegnato, e resta valido anche se la camera cambia risoluzione.
 - **Rivedi**: le registrazioni giorno per giorno (vedi [9](#9-registrazione-e-rivedi)).
 - **Nodi**: tutti i nodi abbinati in una tabella (vedi [12.4](#124-la-tabella-dei-nodi)).
 

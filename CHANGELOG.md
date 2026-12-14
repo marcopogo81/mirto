@@ -7,6 +7,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **You can now draw a fence on a camera's picture, and Mirto only looks inside it.** Marco put a
+  camera up and wanted the gate watched, not the street that shares the frame with it. The fence is
+  a **freehand polygon**, not a rectangle, because a driveway or a crooked gate does not fit in a
+  rectangle without bringing half the road in with it; a person counts if their box merely
+  **touches** it, so somebody half in and half out is in; and it governs the **motion detector**
+  too, not just the AI — what moves outside does not even wake the recogniser, so branches and
+  passing cars stop costing CPU. **Recording is untouched**: videos and event clips always contain
+  the whole frame. The fence says where to *look*, not what to *keep*.
+- Detections outside the fence are discarded **before** the confirmation window, not after:
+  otherwise a person walking past in the street fills the window and takes the place of the one
+  entering the garden a second later, and the event that matters arrives late or not at all.
+- The fence is read **on every frame**, so a line you move is in force from the next frame, with no
+  restart; saving it does not reopen the camera, which would be a few seconds' hole in the
+  surveillance every time. Points are stored normalised (0–1), so a fence drawn on a small preview
+  still holds at full resolution and survives a change of resolution. Fewer than three points is no
+  fence at all and means *watch everything* — a half-erased fence can never blind a camera.
+
 - **A computer now copies a node's recordings instead of pulling its live stream.** The second copy
   that makes Mirto worth having without a cloud — steal the node and the video is on the computer,
   steal the computer and it is on the node — was built by recording the node's **live stream** over
