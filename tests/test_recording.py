@@ -2576,3 +2576,85 @@ class PrimaOPoiArrivaTuttoEIlRecentePerPrimoTest(unittest.TestCase):
                     break
             self.assertEqual(len(nodo.scaricati), self.QUANTI,
                              f"ha scaricato {len(nodo.scaricati)} file per {self.QUANTI} spezzoni")
+
+
+class UnoSpezzoneScaricatoPortaLaDataDelMinutoCheContieneTest(unittest.TestCase):
+    """Marco, 14/12/2026, guardando l'archivio dopo una notte di buchi:
+
+        14:00  14:03  14:06  14:10  14:13  14:16  14:19  14:22  14:25  14:28 …
+
+    **Uno spezzone ogni tre minuti, regolare come un metronomo**, e lì fermo. Non era il
+    collegamento: era la data dei file.
+
+    Lo store calcola la durata di uno spezzone dalla distanza dal successivo, e la tiene onesta non
+    andando mai oltre la data di modifica del file. Su un file appena scaricato quella data è
+    *adesso*, quindi la difesa non scattava: un minuto seguito dal prossimo tre minuti dopo
+    risultava lungo tre minuti, e lo specchio saltava i due in mezzo **per sempre**, convinto di
+    averli già.
+
+    Lo stesso sbaglio si vedeva anche in *Rivedi*, dove i tratti scaricati erano disegnati più
+    lunghi del vero — e nessuno dei due sintomi faceva pensare all'altro.
+
+    Il 13/12 avevo messo un tetto nello specchio («uno spezzone non copre più di un minuto») e poi
+    l'avevo tolto perché nessuna mutazione lo faceva vedere a una prova. Era indifendibile davvero:
+    curava il sintomo in un posto solo, mentre la data sbagliata stava a monte e sporcava anche la
+    barra del tempo.
+    """
+
+    T = 1_760_000_000.0
+
+    def banco(self, tmp, ora, spezzoni):
+        mgr, sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+        sources["cam"] = N(info=N(name="Porta"), status="online")
+        nodo = NodoFinto(spezzoni)
+        nodo.stato = {"registra": True, "dal": spezzoni[0][0]}
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        return mgr, nodo
+
+    def test_il_file_scaricato_ha_la_data_della_sua_fine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            quando = ora[0] - 3600
+            mgr, _nodo = self.banco(tmp, ora, [(quando, quando + 60, 4096)])
+            remoti = mgr.node_segments("cam", quando - 60, ora[0])
+            f = mgr.fetch("cam", remoti[0])
+            self.assertAlmostEqual(f.stat().st_mtime, quando + 60, delta=1,
+                                   msg="il file porta l'ora in cui è stato copiato, non quella del video")
+
+    def test_i_minuti_in_mezzo_non_si_perdono(self):
+        """Il caso del 14/12, per intero: si copia uno spezzone ogni tre e poi si offrono quelli in mezzo.
+
+        Gli spezzoni radi li porta a casa **lo specchio**, non la prova: è il loro essere scaricati
+        che faceva il danno, e una prova che se li scrive da sé con la data giusta non vedrebbe
+        niente — è il motivo per cui il 13/12 non riuscivo a costruire questo caso.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            base = ora[0] - 3600
+            radi = [(base + i * 180, base + i * 180 + 60, 4096) for i in range(6)]
+            mgr, nodo = self.banco(tmp, ora, radi)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(mgr.store.segments("cam")), len(radi), "il primo giro non ha copiato tutto")
+            # Adesso il nodo offre anche i minuti in mezzo, che prima non aveva.
+            mezzo = [(a + 60, a + 120, 4096) for a, _b, _n in radi] + [(a + 120, a + 180, 4096) for a, _b, _n in radi]
+            nodo.spezzoni = radi + mezzo
+            mgr._specchio_fatti["cam"].clear()      # come dopo un riavvio di Mirto
+            mgr._specchio_riposo.pop("cam", None)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(mgr.store.segments("cam")), len(radi) + len(mezzo),
+                             "i minuti in mezzo sono stati saltati: lo specchio crede di averli già")
+
+    def test_quello_che_si_ha_davvero_non_si_riscarica(self):
+        """Archivio fitto e già scaricato: il giro dopo non deve toccare la rete."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            base = ora[0] - 3600
+            fitti = [(base + i * 60, base + (i + 1) * 60, 4096) for i in range(10)]
+            mgr, nodo = self.banco(tmp, ora, fitti)
+            mgr.specchia_una("cam")
+            quanti = len(nodo.scaricati)
+            mgr._specchio_fatti["cam"].clear()
+            mgr._specchio_riposo.pop("cam", None)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(nodo.scaricati), quanti,
+                             f"ha riscaricato roba che aveva: {nodo.scaricati[quanti:]}")

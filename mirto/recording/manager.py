@@ -18,6 +18,7 @@ registrazione si sospende e arriva un avviso.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -928,6 +929,22 @@ class RecordingManager:
         # lo spezzone che il nodo sta ancora scrivendo cresce: la copia vale per quello che è stato scaricato
         seg.size = client.download_recording(seg.name, seg.path, stop=stop, timeout=attesa,
                                              scade_dopo=scade_dopo)
+        # **La data del file dice quando quel minuto è finito, non quando l'abbiamo copiato.**
+        #
+        # Lo store calcola la durata di uno spezzone dalla distanza dal successivo, e la tiene
+        # onesta non andando mai oltre la data di modifica del file. Su un file appena scaricato
+        # quella data è *adesso*: la difesa non scatta, e uno spezzone da un minuto seguito dal
+        # prossimo tre minuti dopo risulta lungo tre minuti.
+        #
+        # Si vedeva in due posti, e nessuno dei due sembrava avere a che fare con l'altro: la barra
+        # del tempo di *Rivedi* disegnava i tratti scaricati più lunghi del vero, e lo specchio
+        # saltava **per sempre** i minuti in mezzo, convinto di averli già. Il 14/12/2026
+        # l'archivio di Marco si è fermato a **uno spezzone ogni tre minuti**, regolare come un
+        # metronomo, ed è così che l'abbiamo trovato.
+        try:
+            os.utime(seg.path, (seg.end, seg.end))
+        except OSError:
+            pass
         return seg.path
 
     # --- lo specchio: in sottofondo, un giro al minuto -----------------------------------------
@@ -1108,9 +1125,9 @@ class RecordingManager:
         # il mestiere dello specchio diventa esatto: **porta a casa i minuti che qui mancano** — e su
         # un collegamento che fa cadere la diretta ogni due minuti, quei minuti sono tanti.
         # La fine di uno spezzone locale la calcola lo store, e la tiene onesta da sé: non va mai
-        # oltre la data di modifica del file. Uno straccio di otto secondi copre otto secondi, non
-        # un minuto — quindi qui non serve nessun tetto in più, e un tetto che non serve è una riga
-        # che nessuno può difendere (ci avevo provato: nessuna prova riusciva a vederla).
+        # oltre la data di modifica del file. Perché quella difesa funzioni, i file che lo specchio
+        # scarica devono portare la data del minuto che contengono — ci pensa `fetch`, e il perché
+        # è scritto lì.
         locali = [(s.start, s.end, s.size) for s in self.store.segments(cam_id)]
         presi = 0
         fermati = FinoACheLaCameraVive(self, cam_id)
