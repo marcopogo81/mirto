@@ -297,6 +297,7 @@ class RecordingManager:
         self._archivio: dict[str, dict] = {}
         self._nodo_registra: dict[str, bool | None] = {}
         self._nodo_audio: dict[str, dict] = {}   # per camera: {"c_e": bool, "perche": str}; assente = non chiesto
+        self._nodo_dal: dict[str, float] = {}    # da quando il nodo ha registrazioni: decide quanto indietro guardare
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -884,6 +885,9 @@ class RecordingManager:
             log.info("Registrazioni del nodo per %s non disponibili: %s", cam_id, exc)
             self._nodo_registra[cam_id] = None   # non lo sappiamo: non si decide su quello che tace
             self._nodo_audio.pop(cam_id, None)
+            # `dal` lo si **tiene**: dice da quando il nodo conserva, non se adesso risponde. Un
+            # nodo che tace per un minuto non ha buttato via la notte, e dimenticarlo rimpicciolirebbe
+            # la finestra proprio nel giro in cui serve larga.
             return None
         # Il nodo dice anche se sta registrando, e qui e' l'unico posto dove glielo si chiede gia'.
         # Serve a chi decide chi tiene l'archivio: non si consegna a chi non ce l'ha.
@@ -892,6 +896,8 @@ class RecordingManager:
         # L'audio di quel nodo: *chiesto* e *presente* sono due cose diverse, e il nodo le tiene
         # distinte. Si guarda solo quando l'audio è stato chiesto: su un nodo che non lo vuole non
         # c'è niente da segnalare, e un nodo di versione vecchia non manda nessuno dei due campi.
+        if isinstance(stato, dict) and stato.get("dal"):
+            self._nodo_dal[cam_id] = float(stato["dal"])
         if isinstance(stato, dict) and stato.get("audio_chiesto"):
             self._nodo_audio[cam_id] = {"c_e": bool(stato.get("col_microfono")),
                                         "perche": str(stato.get("audio_errore") or "")}
@@ -1021,6 +1027,33 @@ class RecordingManager:
         self._specchio_riposo[cam_id] = self.clock() + SPECCHIO_RIPOSO
         log.info("Specchio di %s in pausa: %s", cam_id, perche)
 
+    def _fin_dove_guardare(self, cam_id: str, ora: float) -> float:
+        """Da quando chiedere al nodo i suoi spezzoni: **da quando il nodo dice di averne**.
+
+        Era una costante, `SPECCHIO_FINESTRA`, tre ore — tagliata sulla misura dell'anello della
+        microSD, che di ore ne teneva tre e mezza. Il 12/12/2026 Marco ha attaccato al nodo una
+        chiavetta da 32 GB e il nodo ha cominciato a tenerne **29**: da quel momento la finestra
+        diceva una cosa e il nodo ne aveva un'altra, e la differenza non la vedeva nessuno perché
+        nessuno dei due numeri sta scritto accanto all'altro.
+
+        Si è visto il 14/12: il portatile ha dormito la notte col coperchio chiuso, al risveglio gli
+        mancavano otto ore, e lo specchio **non le ha mai chieste** — erano fuori dalle tre ore.
+        Marco: *«ma non dovrebbe recuperare i filmati che gli mancano?»*. Doveva, e non poteva.
+
+        Il numero giusto non si indovina e non si configura: lo **dichiara il nodo**, in `dal` (la
+        data del suo spezzone più vecchio), ed è lo stesso dato con cui il pannello scrive «29 h di
+        video». Più indietro di quanto si conserva qui non si va: scaricare un video per cancellarlo
+        al giro dopo è lavoro sprecato su un collegamento che ne ha poco.
+
+        Finché il nodo non ha ancora risposto una volta, resta la finestra di prima: al primo giro
+        non si sa, e non sapere non è una scusa per chiedere tutto.
+        """
+        da = ora - SPECCHIO_FINESTRA
+        dal = self._nodo_dal.get(cam_id)
+        if dal:
+            da = min(da, float(dal))
+        return max(da, ora - float(self.cfg("retention_days", 7)) * 86400)
+
     def specchia_una(self, cam_id: str, nome: str = "") -> int:
         """Copia gli spezzoni del nodo che qui mancano. Restituisce quanti ne ha portati a casa.
 
@@ -1061,7 +1094,7 @@ class RecordingManager:
         # Il nome è esatto e non ha versi: serve a non riscaricare in eterno quello che `cleanup()`
         # ha appena potato, e a non richiedere mai più uno spezzone che sul nodo non c'è più.
         fatti = self._specchio_fatti.setdefault(cam_id, {})
-        da = ora - SPECCHIO_FINESTRA
+        da = self._fin_dove_guardare(cam_id, ora)
         for n, fine in list(fatti.items()):
             if fine < da:
                 del fatti[n]          # fuori dalla finestra: non lo chiederemo più comunque
