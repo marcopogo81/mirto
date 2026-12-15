@@ -2261,3 +2261,65 @@ class LAudioDelNodoArrivaFinoAChiGuardaTest(unittest.TestCase):
             mgr.node_client_for("cam").esplode = True
             mgr.node_segments("cam", self.T, self.T + 600)
             self.assertIsNone(self.voce(mgr)["audio"])
+
+
+class UnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
+    """«Questa camera una clip degli ultimi trenta secondi la può dare adesso?»
+
+    Marco, 15/12: *«se chiedo video mi dice che non è connessa, invece foto funziona, ma video
+    qualche giorno fa funzionava»*. Aveva due camere: una che registrava da giorni e la camera del
+    Mac, con la registrazione accesa ma ferma dal 12 dicembre. Serviva una domanda che le
+    distinguesse, e «l'interruttore è acceso» non la distingue.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 1_800_000_000.0
+        self.patch = mock.patch.object(M, "CameraRecorder", FakeRecorder)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def clock(self):
+        return self.now
+
+    def _mgr(self, **cfg):
+        mgr, sources = make_manager(self.tmp.name, self.clock, mode="continuous", **cfg)
+        sources["viva"] = N(info=N(id="viva", name="Porta", kind="net", url=None))
+        sources["ferma"] = N(info=N(id="ferma", name="Mac", kind="local", url=None))
+        # la camera viva ha appena scritto; quella ferma ha smesso tre giorni fa
+        touch(mgr.store.cam_dir("viva", "Porta"), self.now - 60)
+        touch(mgr.store.cam_dir("ferma", "Mac"), self.now - 3 * 86400)
+        return mgr
+
+    def test_chi_registra_adesso_dice_si_e_chi_ha_smesso_dice_no(self):
+        mgr = self._mgr()
+        self.assertTrue(mgr.puo_dare_una_clip("viva", 30))
+        self.assertFalse(mgr.puo_dare_una_clip("ferma", 30),
+                         "una camera ferma da tre giorni ha detto di saper dare una clip di adesso")
+
+    def test_linterruttore_acceso_non_basta(self):
+        """Il cuore della faccenda: tutte e due hanno la registrazione accesa."""
+        mgr = self._mgr()
+        self.assertEqual(mgr.mode_for("viva"), "continuous")
+        self.assertEqual(mgr.mode_for("ferma"), "continuous")
+        self.assertNotEqual(mgr.puo_dare_una_clip("viva", 30), mgr.puo_dare_una_clip("ferma", 30),
+                            "con l'interruttore acceso su tutte e due, le camere sono diventate indistinguibili")
+
+    def test_con_la_registrazione_spenta_dice_no(self):
+        mgr = self._mgr(cameras={"viva": "off"})
+        self.assertFalse(mgr.puo_dare_una_clip("viva", 30))
+
+    def test_con_la_protezione_disinserita_una_camera_armed_only_dice_no(self):
+        mgr = self._mgr(armed_only={"viva": True})
+        mgr.config.d["actions.armed"] = False
+        self.assertFalse(mgr.puo_dare_una_clip("viva", 30))
+        mgr.config.d["actions.armed"] = True
+        self.assertTrue(mgr.puo_dare_una_clip("viva", 30))
+
+    def test_il_rifiuto_non_dice_piu_questa_camera(self):
+        """Il nome lo mette chi chiama, che lo sa: «questa camera» non diceva quale."""
+        mgr = self._mgr()
+        _path, err = mgr.live_clip("ferma", 30)
+        self.assertNotIn("Questa camera", err)
+        self.assertIn("non sta registrando", err)

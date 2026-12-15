@@ -5978,3 +5978,93 @@ class SeLAudioEStatoChiestoLaRigaDiceSeCEDavveroTest(unittest.TestCase):
         sano, _t2, _d2 = self.riga(self.voce({"c_e": True, "perche": ""}))
         self.assertEqual(livello, sano)
         self.assertNotIn("audio", titolo.lower())
+
+
+class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
+    """`/video` senza nome: quale camera sceglie.
+
+    Marco, 15/12: *«se chiedo video mi dice che non è connessa, invece foto funziona, ma video
+    qualche giorno fa funzionava»*. Aveva due camere con la registrazione accesa: «Porta», che
+    registrava da giorni, e la camera del Mac, ferma dal 12 dicembre. `/foto` prendeva la prima che
+    desse un fotogramma e funzionava; `/clip` prendeva la prima con l'interruttore acceso -- che
+    era quella ferma -- le chiedeva «stai registrando?», e rispondeva di no. Il messaggio non
+    diceva nemmeno **quale** camera avesse risposto, e il rifiuto non finiva nel log: la risposta
+    esisteva solo nella chat di Telegram.
+    """
+
+    class Registrazione:
+        """Finta registrazione che distingue quello che distingue quella vera.
+
+        Due camere con l'interruttore acceso uguale e una sola capace di dare la clip: se il finto
+        rispondesse allo stesso modo a tutte e due non proverebbe niente.
+        """
+
+        def __init__(self, accese, capaci):
+            self.accese, self.capaci = accese, capaci
+            self.chieste: list[str] = []
+
+        def mode_for(self, cam_id: str) -> str:
+            return "continuous" if cam_id in self.accese else "off"
+
+        def puo_dare_una_clip(self, cam_id: str, seconds: float) -> bool:
+            return cam_id in self.capaci
+
+        def live_clip(self, cam_id: str, seconds: float):
+            self.chieste.append(cam_id)
+            if cam_id not in self.capaci:
+                return None, "non sta registrando in questo momento."
+            out = Path(tempfile.mkdtemp()) / "clip.mp4"
+            out.write_bytes(b"VIDEO")
+            return out, ""
+
+    def _handlers(self, accese, capaci, nomi=("Mac", "Porta")):
+        from mirto.core import CoreHandlers
+
+        class Sorgente:
+            def __init__(self, cam_id, name):
+                self.info = CameraInfo(cam_id, name, index=0)
+
+        sorgenti = {}
+        for cam_id, nome in zip(("ferma", "viva"), nomi, strict=True):
+            sorgenti[cam_id] = Sorgente(cam_id, nome)
+        reg = self.Registrazione(accese, capaci)
+        core = type("Core", (), {"cameras": type("C", (), {"sources": sorgenti})(), "recording": reg})()
+        return CoreHandlers(core), reg
+
+    def test_salta_la_camera_ferma_e_prende_quella_che_registra(self):
+        h, reg = self._handlers(accese={"ferma", "viva"}, capaci={"viva"})
+        res = h.clip("", 30)
+        self.assertIsInstance(res, tuple, f"invece della clip ha risposto: {res!r}")
+        self.assertEqual(reg.chieste, ["viva"], "ha chiesto la clip alla camera ferma")
+        self.assertIn("Porta", res[1])
+
+    def test_la_prima_della_fila_va_bene_se_registra(self):
+        """Non deve scartare la prima per partito preso: se registra, è lei."""
+        h, reg = self._handlers(accese={"ferma", "viva"}, capaci={"ferma", "viva"})
+        res = h.clip("", 30)
+        self.assertEqual(reg.chieste, ["ferma"])
+        self.assertIsInstance(res, tuple)
+
+    def test_se_nessuna_registra_il_rifiuto_dice_quale_camera(self):
+        h, reg = self._handlers(accese={"ferma", "viva"}, capaci=set())
+        res = h.clip("", 30)
+        self.assertIsInstance(res, str)
+        self.assertTrue(res.startswith("Mac"), f"il rifiuto non dice quale camera: {res!r}")
+        self.assertIn("non sta registrando", res)
+
+    def test_col_nome_si_rispetta_il_nome_anche_se_quella_camera_e_ferma(self):
+        """Chi scrive «/video mac» vuole quella, e se è ferma vuole sapere che è ferma."""
+        h, reg = self._handlers(accese={"ferma", "viva"}, capaci={"viva"})
+        res = h.clip("mac", 30)
+        self.assertEqual(reg.chieste, ["ferma"], "il nome scritto da chi chiede è stato ignorato")
+        self.assertTrue(res.startswith("Mac"))
+
+    def test_senza_nessuna_registrazione_accesa_lo_dice(self):
+        h, reg = self._handlers(accese=set(), capaci=set())
+        self.assertEqual(h.clip("", 30), "Nessuna camera registra.")
+        self.assertEqual(reg.chieste, [])
+
+    def test_un_nome_che_non_esiste_resta_camera_non_trovata(self):
+        h, reg = self._handlers(accese={"ferma", "viva"}, capaci={"viva"})
+        self.assertEqual(h.clip("cucina", 30), "Camera non trovata.")
+        self.assertEqual(reg.chieste, [])

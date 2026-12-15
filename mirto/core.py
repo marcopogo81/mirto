@@ -965,14 +965,27 @@ class CoreHandlers(BotHandlers):
         srcs = list(c.cameras.sources.values())
         q = camera_query.strip().lower()
         chosen = next((s for s in srcs if q and q in s.info.name.lower()), None)
-        if chosen is None:
-            recording = [s for s in srcs if c.recording.mode_for(s.info.id) != "off"]
-            chosen = recording[0] if recording and not q else None
+        if chosen is None and not q:
+            # **Senza nome si prende una camera che la clip la sa dare davvero**, non la prima con
+            # l'interruttore acceso. Marco, 15/12: «se chiedo video mi dice che non è connessa,
+            # invece foto funziona, ma video qualche giorno fa funzionava». Aveva due camere: una
+            # che registrava da giorni e la camera del Mac, con la registrazione accesa ma ferma dal
+            # 12 dicembre. /foto prendeva la prima che desse un fotogramma e funzionava; /clip
+            # prendeva la prima con l'interruttore acceso, le chiedeva «stai registrando?», quella
+            # diceva no, e il messaggio non diceva nemmeno quale camera avesse risposto.
+            accese = [s for s in srcs if c.recording.mode_for(s.info.id) != "off"]
+            # Se nessuna può dare la clip si tiene comunque la prima accesa: cosi il messaggio dice
+            # **perché** invece di un generico «nessuna camera registra».
+            chosen = next((s for s in accese if c.recording.puo_dare_una_clip(s.info.id, seconds)),
+                          accese[0] if accese else None)
         if chosen is None:
             return _("Camera non trovata.") if q else _("Nessuna camera registra.")
         path, err = c.recording.live_clip(chosen.info.id, seconds)
         if path is None:
-            return err
+            # Il rifiuto finisce anche nel log: il 15/12 non c'era modo di sapere dal log perché
+            # Telegram avesse detto di no, e la risposta stava solo nella chat di Marco.
+            log.info("Clip rifiutata per «%s»: %s", chosen.info.name, err)
+            return _('{camera}: {perche}', camera=chosen.info.name, perche=err)
         try:
             data = path.read_bytes()
         finally:

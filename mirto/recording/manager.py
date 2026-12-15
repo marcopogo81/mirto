@@ -558,20 +558,46 @@ class RecordingManager:
                 except Exception:
                     log.exception("Errore nella gestione della clip")
 
-    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
-        """Clip degli ultimi ``seconds`` secondi (per /clip su Telegram). Restituisce (file, "") o (None, errore)."""
-        if self.mode_for(cam_id) == "off" or not self.enabled:
-            return None, _("La registrazione di questa camera è spenta (Impostazioni → Registrazione).")
-        if not self.active_for(cam_id):
-            return None, _("Questa camera registra solo con la protezione attiva.")
-        if not (self.ffmpeg and self.ffmpeg.ok):
-            return None, _("Registrazione non disponibile.")
+    def spezzoni_per_clip(self, cam_id: str, seconds: float) -> list[Segment]:
+        """Gli spezzoni da cui si taglierebbe una clip degli ultimi ``seconds`` secondi.
+
+        Sta fuori da `live_clip` perché serve anche **prima** di scegliere la camera: chi chiede una
+        clip senza dire quale camera deve poter prendere una che la clip la sa dare davvero, non la
+        prima con l'interruttore acceso (Marco, 15/12: «/video mi dice che non è connessa, invece
+        foto funziona»; aveva la registrazione accesa su una camera che non registrava dal 12).
+        """
         now = self.clock()
-        segs = self.store.between(self.segments(cam_id), now - seconds, now)
+        return self.store.between(self.segments(cam_id), now - seconds, now)
+
+    def puo_dare_una_clip(self, cam_id: str, seconds: float) -> bool:
+        """Questa camera una clip degli ultimi ``seconds`` secondi la può dare adesso?"""
+        ff = self.ensure_ffmpeg()
+        return bool(self.enabled and self.active_for(cam_id) and ff and ff.ok
+                    and self.spezzoni_per_clip(cam_id, seconds))
+
+    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
+        """Clip degli ultimi ``seconds`` secondi (per /clip su Telegram). Restituisce (file, "") o (None, errore).
+
+        Gli errori NON dicono «questa camera»: chi chiama sa il nome e lo mette davanti. Fino al
+        15/12 dicevano «questa camera», e quando /clip sceglieva da sé la camera sbagliata il
+        messaggio non diceva quale fosse — si capiva solo che qualcosa non registrava.
+        """
+        if self.mode_for(cam_id) == "off" or not self.enabled:
+            return None, _("la registrazione è spenta (Impostazioni → Registrazione).")
+        if not self.active_for(cam_id):
+            return None, _("registra solo con la protezione attiva.")
+        # `ensure_ffmpeg` e non `self.ffmpeg`: appena avviato Mirto il filo della registrazione puo
+        # non aver ancora cercato ffmpeg, e `self.ffmpeg` e None -- rispondere «non disponibile»
+        # quando ffmpeg c'e e basta cercarlo e una bugia che dura il primo minuto.
+        ff = self.ensure_ffmpeg()
+        if not (ff and ff.ok):
+            return None, _("registrazione non disponibile.")
+        now = self.clock()
+        segs = self.spezzoni_per_clip(cam_id, seconds)
         if not segs:
-            return None, _("Questa camera non sta registrando in questo momento.")
+            return None, _("non sta registrando in questo momento.")
         out = self.root / ".tmp" / f"clip-{int(now)}-{abs(hash(cam_id)) % 10000}.mp4"
-        err = ffmpeg_concat_clip(self.ffmpeg.path, segs, now - seconds, now, out, self.root / ".tmp")
+        err = ffmpeg_concat_clip(ff.path, segs, now - seconds, now, out, self.root / ".tmp")
         return (None, err) if err else (out, "")
 
     # --- spazio e conservazione -----------------------------------------------------------
