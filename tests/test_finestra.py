@@ -306,6 +306,12 @@ class LaFinestraDelRecintoTest(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication([])
 
+    @property
+    def P(self):
+        from mirto.actions import pannello_recinto
+
+        return pannello_recinto
+
     def _immagine(self, larghezza=1600, altezza=900):
         import numpy as np
 
@@ -370,31 +376,80 @@ class LaFinestraDelRecintoTest(unittest.TestCase):
         self.assertEqual(len(dlg.tela.punti), 3)
         self.assertEqual(len(dlg.punti()), 3, "il recinto di prima è sparito aprendo la finestra")
 
-    def test_si_disegna_tenendo_premuto_e_quello_che_esce_e_un_recinto(self):
+    def _clic(self, tela, px, py, tipo=None, bottone=None):
         from PySide6.QtCore import QPoint, QPointF, Qt
         from PySide6.QtGui import QMouseEvent
 
+        tipo = tipo or QMouseEvent.Type.MouseButtonPress
+        bottone = bottone or Qt.MouseButton.LeftButton
+        premuti = Qt.MouseButton.NoButton if tipo == QMouseEvent.Type.MouseButtonRelease else bottone
+        self.app.sendEvent(tela, QMouseEvent(tipo, QPointF(QPoint(int(px), int(py))), bottone,
+                                             premuti, Qt.KeyboardModifier.NoModifier))
+
+    def _posa(self, tela, px, py):
+        """Un clic completo: premi e rilascia nello stesso posto."""
+        from PySide6.QtGui import QMouseEvent
+
+        self._clic(tela, px, py)
+        self._clic(tela, px, py, tipo=QMouseEvent.Type.MouseButtonRelease)
+
+    def test_si_mettono_i_punti_a_clic_e_quello_che_esce_e_un_recinto(self):
         tela = self._tela()
         x, y, w, h = tela.riquadro()
-        self.assertGreater(w, 0, "l'immagine non ha trovato posto nella finestra")
-
-        def manda(tipo, px, py, bottone=Qt.MouseButton.LeftButton):
-            ev = QMouseEvent(tipo, QPointF(QPoint(int(px), int(py))), Qt.MouseButton.LeftButton,
-                             bottone, Qt.KeyboardModifier.NoModifier)
-            self.app.sendEvent(tela, ev)
-
-        manda(QMouseEvent.Type.MouseButtonPress, x + w * 0.2, y + h * 0.2)
-        for frazione in (0.4, 0.6, 0.8):
-            manda(QMouseEvent.Type.MouseMove, x + w * frazione, y + h * 0.2)
-        manda(QMouseEvent.Type.MouseMove, x + w * 0.8, y + h * 0.8)
-        manda(QMouseEvent.Type.MouseButtonRelease, x + w * 0.8, y + h * 0.8,
-              bottone=Qt.MouseButton.NoButton)
-
-        punti = tela.punti
-        self.assertGreaterEqual(len(punti), 3, "tenere premuto e trascinare non ha disegnato niente")
+        self.assertGreater(w, 0, "l'immagine non ha trovato posto nel riquadro")
+        for fx, fy in ((0.2, 0.2), (0.6, 0.2), (0.6, 0.7), (0.2, 0.7)):
+            self._posa(tela, x + w * fx, y + h * fy)
+        punti = self.P.ripulisci(tela.punti)
+        self.assertEqual(len(punti), 4, "quattro clic non hanno fatto quattro punti")
         self.assertTrue(all(0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0 for nx, ny in punti))
-        # il giro è stato fatto nella parte alta a sinistra: il recinto deve stare lì
-        self.assertLess(max(ny for _nx, ny in punti), 0.9)
+
+    def test_un_punto_si_prende_e_si_trascina(self):
+        """Il gesto che mancava: Marco, 15/12, «i vertici non si possono modificare»."""
+        from PySide6.QtGui import QMouseEvent
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.2)                      # prende il secondo
+        self.assertEqual(tela.preso, 1, "il punto sotto al cursore non è stato preso")
+        self._clic(tela, x + w * 0.5, y + h * 0.1, tipo=QMouseEvent.Type.MouseMove)
+        self._clic(tela, x + w * 0.5, y + h * 0.1, tipo=QMouseEvent.Type.MouseButtonRelease)
+        punti = tela.punti
+        self.assertEqual(len(punti), 3, "trascinare ha aggiunto o tolto un punto")
+        self.assertAlmostEqual(punti[1][0], 0.5, places=2)
+        self.assertAlmostEqual(punti[1][1], 0.1, places=2)
+        self.assertAlmostEqual(punti[0][0], 0.2, places=2, msg="si è mosso anche un punto che non andava toccato")
+
+    def test_si_trascina_un_lato_e_nasce_un_punto_in_mezzo(self):
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._posa(tela, x + w * 0.5, y + h * 0.2)    # in mezzo al lato di sopra
+        self.assertEqual(len(tela.punti), 5, "cliccando su un lato non è nato un punto")
+        self.assertAlmostEqual(tela.punti[1][0], 0.5, places=2,
+                               msg="il punto nuovo non è finito fra i due estremi di quel lato")
+
+    def test_il_tasto_destro_toglie_un_punto(self):
+        from PySide6.QtCore import Qt
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.8, bottone=Qt.MouseButton.RightButton)
+        self.assertEqual(len(tela.punti), 3, "il tasto destro non ha tolto il punto")
+        self.assertIsNone(tela.preso, "il tasto destro ha anche afferrato qualcosa")
+
+    def test_il_tasto_destro_non_scende_sotto_i_tre_punti(self):
+        from PySide6.QtCore import Qt
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.8, bottone=Qt.MouseButton.RightButton)
+        self.assertEqual(len(tela.punti), 3, "il recinto si è ridotto a due punti")
+
+    def test_il_passo_indietro_toglie_lultimo_e_poi_svuota(self):
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        tela.togli_ultimo()
+        self.assertEqual(len(tela.punti), 3)
+        tela.togli_ultimo()
+        self.assertEqual(tela.punti, [], "sotto i tre è rimasto un mezzo recinto")
 
     def test_togli_il_recinto_lo_toglie_e_lo_dice(self):
         dlg = self._finestra([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])

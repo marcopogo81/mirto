@@ -4005,12 +4005,13 @@ class ILPuntiDelRecintoDalloSchermoAlFotogrammaTest(unittest.TestCase):
             self.assertAlmostEqual(x, px, places=6)
             self.assertAlmostEqual(y, py, places=6)
 
-    def test_la_mano_ferma_non_aggiunge_punti(self):
+    def test_due_clic_nello_stesso_posto_non_fanno_due_vertici(self):
+        """Un vertice doppio sotto a quello che si vede non si può né afferrare né togliere."""
         from mirto.actions.pannello_recinto import aggiungi
 
         punti = aggiungi([], (0.5, 0.5))
         punti = aggiungi(punti, (0.5005, 0.5))
-        self.assertEqual(len(punti), 1, "due punti nello stesso posto sono diventati due punti")
+        self.assertEqual(len(punti), 1, "due clic nello stesso posto hanno fatto due vertici")
         punti = aggiungi(punti, (0.9, 0.9))
         self.assertEqual(len(punti), 2)
 
@@ -4083,3 +4084,106 @@ class ILRecintoSiSalvaSenzaRiaprireLaCameraTest(unittest.TestCase):
                              .get("cam1", {}).get("recinto"),
                              [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9]],
                              "il recinto non era stato scritto su disco")
+
+
+class IVerticiDelRecintoSiAfferranoESiSpostanoTest(unittest.TestCase):
+    """Prendere, spostare, infilare e togliere un vertice.
+
+    Marco, 15/12, dopo aver provato la prima versione a mano libera: *«il disegno è quasi
+    impossibile da fare in quanto i vertici non si possono modificare, deve essere una cosa
+    semplice ma funzionale»*. Un tratto a mano libera o viene giusto al primo colpo o si rifà da
+    capo. Queste sono le regole dei quattro gesti che l'hanno sostituito, e lavorano su punti
+    **dello schermo**: chi clicca mira a quello che vede.
+    """
+
+    QUADRATO = [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0)]
+
+    def test_si_prende_il_vertice_sotto_al_cursore(self):
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        self.assertEqual(maniglia_vicina(self.QUADRATO, (302, 98)), 1)
+        self.assertEqual(maniglia_vicina(self.QUADRATO, (100, 300)), 3)
+
+    def test_lontano_da_tutti_non_si_prende_niente(self):
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        self.assertIsNone(maniglia_vicina(self.QUADRATO, (200, 200)),
+                          "il centro del recinto ha afferrato un vertice che è a cento pixel")
+        self.assertIsNone(maniglia_vicina([], (200, 200)))
+
+    def test_il_raggio_e_lo_stesso_in_tutte_le_direzioni(self):
+        """In pixel e non in coordinate del recinto: su un'immagine 16:9 un raggio normalizzato
+        sarebbe un'ellisse, e un vertice si prenderebbe più facilmente di fianco che di sopra."""
+        from mirto.actions.pannello_recinto import RAGGIO_MANIGLIA, maniglia_vicina
+
+        d = RAGGIO_MANIGLIA - 1
+        for dx, dy in ((d, 0), (-d, 0), (0, d), (0, -d)):
+            self.assertEqual(maniglia_vicina(self.QUADRATO, (100 + dx, 100 + dy)), 0,
+                             f"spostandosi di {dx},{dy} il vertice non si prende più")
+
+    def test_fra_due_vertici_sovrapposti_si_prende_quello_di_sopra(self):
+        """Quello di sotto non si vede: trascinarlo sembrerebbe un disegno rotto."""
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        doppio = [(100.0, 100.0), (200.0, 100.0), (100.0, 100.0)]
+        self.assertEqual(maniglia_vicina(doppio, (100, 100)), 2)
+
+    def test_spostare_un_vertice_non_tocca_gli_altri(self):
+        from mirto.actions.pannello_recinto import sposta
+
+        fuori = sposta(self.QUADRATO, 1, (280.0, 120.0))
+        self.assertEqual(fuori[1], (280.0, 120.0))
+        self.assertEqual(fuori[0], self.QUADRATO[0])
+        self.assertEqual(len(fuori), 4)
+
+    def test_un_vertice_che_non_esiste_lascia_tutto_com_e(self):
+        from mirto.actions.pannello_recinto import sposta
+
+        self.assertEqual(sposta(self.QUADRATO, 9, (0.0, 0.0)), self.QUADRATO)
+        self.assertEqual(sposta(self.QUADRATO, -1, (0.0, 0.0)), self.QUADRATO)
+
+    def test_si_clicca_un_lato_e_si_sa_dove_infilare_il_punto(self):
+        from mirto.actions.pannello_recinto import inserisci, lato_vicino
+
+        dove = lato_vicino(self.QUADRATO, (200, 102))   # il lato in alto
+        self.assertEqual(dove, 1)
+        fuori = inserisci(self.QUADRATO, dove, (200.0, 102.0))
+        self.assertEqual(fuori[1], (200.0, 102.0))
+        self.assertEqual(len(fuori), 5)
+        self.assertEqual(fuori[0], self.QUADRATO[0], "il punto nuovo è finito dalla parte sbagliata")
+
+    def test_anche_il_lato_che_chiude_il_giro_si_puo_spezzare(self):
+        """Senza, l'unico lato mai spezzabile sarebbe proprio quello che chiude il recinto."""
+        from mirto.actions.pannello_recinto import lato_vicino
+
+        self.assertEqual(lato_vicino(self.QUADRATO, (102, 200)), 4)
+
+    def test_cliccare_lontano_da_ogni_lato_non_infila_niente(self):
+        from mirto.actions.pannello_recinto import lato_vicino
+
+        self.assertIsNone(lato_vicino(self.QUADRATO, (200, 200)))
+        self.assertIsNone(lato_vicino([(10.0, 10.0)], (10, 10)), "un punto solo non ha lati")
+
+    def test_la_distanza_da_un_lato_si_misura_dal_segmento_non_dalla_retta(self):
+        """Il prolungamento del lato non è il lato: cliccare dieci metri oltre l'angolo non deve
+        contare come cliccare sul lato."""
+        from mirto.actions.pannello_recinto import distanza_da_segmento
+
+        self.assertAlmostEqual(distanza_da_segmento((200, 110), (100, 100), (300, 100)), 10.0)
+        self.assertAlmostEqual(distanza_da_segmento((400, 100), (100, 100), (300, 100)), 100.0)
+        self.assertAlmostEqual(distanza_da_segmento((50, 100), (100, 100), (100, 100)), 50.0)
+
+    def test_si_toglie_un_vertice_col_tasto_destro(self):
+        from mirto.actions.pannello_recinto import togli
+
+        cinque = [*self.QUADRATO, (150.0, 350.0)]
+        self.assertEqual(len(togli(cinque, 2)), 4)
+        self.assertNotIn((300.0, 300.0), togli(cinque, 2))
+
+    def test_sotto_i_tre_non_si_toglie_piu(self):
+        """Un recinto di due punti non è un recinto: sparirebbe senza che nessuno l'abbia chiesto."""
+        from mirto.actions.pannello_recinto import togli
+
+        tre = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+        self.assertEqual(togli(tre, 0), tre, "il recinto si è ridotto a due punti")
+        self.assertEqual(togli(togli(tre, 0), 1), tre)

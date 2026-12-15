@@ -7,6 +7,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **The fence editor works on vertices you can grab, not a freehand stroke.** Marco, after trying
+  the first version: *"the drawing is nearly impossible because the vertices can't be modified"*.
+  A freehand stroke is either right on the first try or redrawn from scratch, and it leaves
+  hundreds of points that can be neither seen nor grabbed. Four gestures now: click to place a
+  point, drag a point to move it, drag an edge to insert one in the middle, right-click a point to
+  remove it. The handles are drawn, because a vertex you can't see is one you don't know you can
+  take. Right-click stops removing at three points, so a fence never vanishes without being asked
+  to. Hit-testing is in screen pixels, not fence coordinates: on a 16:9 picture a normalised radius
+  would be an ellipse, and a vertex would be easier to grab from the side than from above.
+
 - **`/video` on Telegram now picks a camera that can actually produce a clip.** Marco had two
   cameras with recording switched on: the one that had been recording for days, and the Mac's own
   camera, switched on but stopped since 12 December. `/foto` picks the first camera that gives a

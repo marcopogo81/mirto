@@ -17,9 +17,16 @@ questo `riquadro_immagine` esiste e viene usata da tutte e due le conversioni.
 
 from __future__ import annotations
 
-# Due punti più vicini di così, sul disegno a mano libera, sono lo stesso punto: tenerli tutti
-# vorrebbe dire salvare qualche migliaio di coordinate per un recinto che ne vale venti.
+# Due punti più vicini di così sono lo stesso punto: cliccare due volte senza spostarsi non deve
+# lasciare un vertice doppio sotto a quello che si vede, impossibile da afferrare e da togliere.
 PASSO_MINIMO = 0.012
+
+# Quanto vicino bisogna cliccare, **in pixel dello schermo**, per prendere un vertice o un lato.
+# In pixel e non in coordinate del recinto perché il dito e il mouse lavorano sullo schermo: su
+# un'immagine 16:9 lo stesso numero normalizzato sarebbe un'ellisse, più largo che alto, e un
+# vertice si prenderebbe più facilmente di fianco che di sopra.
+RAGGIO_MANIGLIA = 11.0
+RAGGIO_LATO = 8.0
 
 
 def riquadro_immagine(larghezza: int, altezza: int, img_l: int, img_a: int):
@@ -66,10 +73,87 @@ def lontano_abbastanza(punto, ultimo, passo: float = PASSO_MINIMO) -> bool:
 
 
 def aggiungi(punti, punto, passo: float = PASSO_MINIMO) -> list:
-    """Il disegno mentre la mano si muove: lista nuova, col punto in fondo se serve davvero."""
+    """Un punto in fondo al recinto, se non è dove c'è già quello di prima."""
     fuori = list(punti)
     if lontano_abbastanza(punto, fuori[-1] if fuori else None, passo):
         fuori.append((float(punto[0]), float(punto[1])))
+    return fuori
+
+
+# --- afferrare quello che si vede ------------------------------------------------------------
+#
+# Tutte e tre le funzioni qui sotto lavorano su punti **dello schermo**, non del recinto: chi
+# clicca mira a quello che vede, e la distanza che conta è quella fra il cursore e il disegno.
+
+
+def maniglia_vicina(punti_schermo, punto, raggio: float = RAGGIO_MANIGLIA):
+    """Quale vertice si sta afferrando, o None. A parità di distanza vince **l'ultimo disegnato**.
+
+    L'ultimo e non il primo: due vertici sovrapposti si separano trascinando quello di sopra, che
+    è quello che si vede; se si prendesse quello di sotto il disegno non si muoverebbe e sembrerebbe
+    rotto.
+    """
+    migliore, distanza = None, raggio * raggio
+    for i, (x, y) in enumerate(punti_schermo):
+        dx, dy = float(punto[0]) - x, float(punto[1]) - y
+        d = dx * dx + dy * dy
+        if d <= distanza:
+            migliore, distanza = i, d
+    return migliore
+
+
+def distanza_da_segmento(punto, a, b) -> float:
+    """Quanto dista il punto dal segmento a-b (non dalla retta: i capi contano)."""
+    px, py = float(punto[0]), float(punto[1])
+    ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+    vx, vy = bx - ax, by - ay
+    lungo = vx * vx + vy * vy
+    if lungo <= 0:
+        return ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / lungo))
+    return ((px - ax - t * vx) ** 2 + (py - ay - t * vy) ** 2) ** 0.5
+
+
+def lato_vicino(punti_schermo, punto, raggio: float = RAGGIO_LATO):
+    """Su quale lato si sta cliccando, o None. Il numero è **dove andrebbe infilato** il punto nuovo.
+
+    Il recinto è chiuso, quindi l'ultimo lato è quello che torna al primo vertice: senza, l'unico
+    lato che non si potrebbe mai spezzare sarebbe proprio quello che chiude il giro.
+    """
+    punti = list(punti_schermo)
+    if len(punti) < 2:
+        return None
+    migliore, distanza = None, float(raggio)
+    for i in range(len(punti)):
+        d = distanza_da_segmento(punto, punti[i], punti[(i + 1) % len(punti)])
+        if d <= distanza:
+            migliore, distanza = i + 1, d
+    return migliore
+
+
+def sposta(punti, indice: int, punto) -> list:
+    """Il vertice ``indice`` va dove dice ``punto``. Un indice che non c'è lascia tutto com'è."""
+    fuori = list(punti)
+    if 0 <= indice < len(fuori):
+        fuori[indice] = (float(punto[0]), float(punto[1]))
+    return fuori
+
+
+def inserisci(punti, indice: int, punto) -> list:
+    """Un vertice nuovo in mezzo, al posto ``indice``."""
+    fuori = list(punti)
+    fuori.insert(max(0, min(indice, len(fuori))), (float(punto[0]), float(punto[1])))
+    return fuori
+
+
+def togli(punti, indice: int) -> list:
+    """Via un vertice. **Sotto i tre non si toglie più**: un recinto di due punti non è un recinto,
+    e sparirebbe senza che chi lo sta modificando abbia chiesto di toglierlo."""
+    from ..detection import recinto as R  # noqa: PLC0415
+
+    fuori = list(punti)
+    if 0 <= indice < len(fuori) and len(fuori) > R.MINIMO_PUNTI:
+        fuori.pop(indice)
     return fuori
 
 

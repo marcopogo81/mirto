@@ -146,8 +146,9 @@ Installing from source on Windows is described in [Appendix B](#appendix-b-insta
 #### The fence: where Mirto looks
 
 A camera frames more than you care about: the gate, but also the street; the garden, but also the
-neighbour's balcony. The **pencil** on the camera tile opens *Draw the fence*: hold the button down and trace
-around the part you want watched.
+neighbour's balcony. The **pencil** on the camera tile opens *Draw the fence*: **click on the picture** to place the
+points around the part you want watched. **Drag a point** to move it, **drag an edge** to add one in
+the middle, **right-click a point** to remove it. A fence needs at least three points.
 
 - Outside the fence Mirto **does not look**: no motion, no recognition, no alerts. Passing cars and moving
   branches also stop costing the computer any work.

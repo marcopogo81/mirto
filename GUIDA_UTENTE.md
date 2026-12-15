@@ -149,8 +149,9 @@ L'installazione dai sorgenti su Windows è descritta nell'[Appendice B](#appendi
 #### Il recinto: dove Mirto guarda
 
 Una camera inquadra più di quello che interessa: il cancello, ma anche la strada; il giardino, ma anche il
-balcone del vicino. La **matita** sul riquadro della camera apre *Disegna il recinto*: tieni premuto e traccia
-a mano il giro della parte da sorvegliare.
+balcone del vicino. La **matita** sul riquadro della camera apre *Disegna il recinto*: **clicca sull'immagine** per
+mettere i punti del giro da sorvegliare. **Trascina un punto** per spostarlo, **trascina un lato**
+per aggiungerne uno in mezzo, **tasto destro su un punto** per toglierlo. Servono almeno tre punti.
 
 - Fuori dal recinto Mirto **non guarda**: niente movimento, niente riconoscimento, niente avvisi. Le auto che
   passano e i rami che si muovono smettono anche di costare lavoro al computer.
