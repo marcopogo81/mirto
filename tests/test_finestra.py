@@ -331,12 +331,26 @@ class LaFinestraDelRecintoTest(unittest.TestCase):
         return tela
 
     def test_la_matita_sta_accanto_alla_foto_e_non_ci_finisce_sopra(self):
+        """I due pulsanti non si devono sovrapporre.
+
+        L'evento di ridimensionamento si manda a mano. `resize()` su un riquadro che non e' mai
+        stato mostrato non fa chiamare `resizeEvent` -- su macOS, il 15/12, i due pulsanti sono
+        rimasti tutti e due a (0, 0) e la prova e' caduta sul proprio allestimento invece che sul
+        codice. Mostrare il riquadro aprirebbe una finestra vera in mezzo alla suite; mandare
+        l'evento prova la stessa cosa che importa qui, cioe' **l'aritmetica di `resizeEvent`**.
+        Che Qt quell'evento lo mandi davvero e' compito di Qt, non di questo codice.
+        """
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QResizeEvent
+
         from mirto.gui.widgets import CameraTile
 
         t = CameraTile("cam1", "Ingresso")
         self.addCleanup(t.deleteLater)
         t.resize(480, 320)
+        self.app.sendEvent(t, QResizeEvent(t.size(), QSize(0, 0)))
         matita, foto = t.recinto_btn, t.photo_btn
+        self.assertGreater(foto.x(), 0, "il pulsante Foto non e' stato messo al suo posto")
         self.assertLess(matita.x() + matita.width(), foto.x(),
                         "la matita e il pulsante Foto sono uno sopra l'altro")
         self.assertGreaterEqual(matita.x(), 0, "la matita è uscita dal riquadro")
