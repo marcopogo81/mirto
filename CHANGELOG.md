@@ -7,6 +7,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **`/video` on Telegram now picks a camera that can actually produce a clip.** Marco had two
+  cameras with recording switched on: the one that had been recording for days, and the Mac's own
+  camera, switched on but stopped since 12 December. `/foto` picks the first camera that gives a
+  frame, so it worked; `/clip` picked the first camera with the switch on — the stopped one — asked
+  it "are you recording right now?", and it said no. Two different questions, and with two cameras
+  they diverge. Checked against the facts before touching the code: running `segments_in`'s own
+  arithmetic over the 3553 real segments for every second of two hours, the recording camera would
+  have answered yes 100% of the time, so it was never the one refusing.
+- **The refusal now says which camera.** It used to say "this camera is not recording right now" and
+  not say which, which is why an afternoon went into wondering why a camera that was visibly
+  recording claimed it wasn't — it wasn't that one. The refusal is also written to the log now: it
+  wasn't, so the reason existed only inside the Telegram chat.
+- Asking by name is still honoured even when that camera is stopped: somebody who writes
+  `/video mac` wants to be told the Mac is stopped, not handed another camera's video.
+
 - **You can now draw a fence on a camera's picture, and Mirto only looks inside it.** Marco put a
   camera up and wanted the gate watched, not the street that shares the frame with it. The fence is
   a **freehand polygon**, not a rectangle, because a driveway or a crooked gate does not fit in a
