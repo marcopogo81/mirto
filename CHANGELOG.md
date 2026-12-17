@@ -7,6 +7,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **The day's summary in *Review* has a line of its own.** It used to sit at the end of the button
+  row, where it had to shorten to make room: with *Delete…* beside it, "77 hours · 4 min only on
+  the node" read as "rs · 4 min only on the node". A number read half way is worse than no number,
+  because it looks like a different number. The line now wraps instead of truncating, and hides
+  itself when there is nothing to say, so it leaves no gap.
+
 - **The fence editor writes in the picture which side is watched.** Marco drew a fence the wrong
   way round without noticing and said: *"you have to give clear messages"*. Dimming the outside is
   not a message — it reads just as easily as "this is the highlighted part". Now a label sits

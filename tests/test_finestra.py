@@ -166,6 +166,55 @@ class LaPaginaRivediTest(unittest.TestCase):
         self.addCleanup(vista.deleteLater)
         return vista
 
+    def test_il_riassunto_della_giornata_ha_una_riga_sua(self):
+        """Marco, 17/12: *«il testo affianco ad elimina non ha spazio, dagli una riga sua»*.
+
+        Stava in fondo alla riga dei pulsanti e lì si accorciava per far posto: di
+        «77 ore · 4 min solo sul nodo» si leggeva «re · 4 min solo sul nodo». Un numero che si
+        legge a metà è peggio di un numero che non c'è, perché sembra un numero diverso.
+        """
+        vista = self._vista()
+        riga_dei_pulsanti = vista.wipe_button.parentWidget().layout()
+        self.assertIsNotNone(riga_dei_pulsanti)
+
+        def dentro(lay, cercato) -> bool:
+            for i in range(lay.count()):
+                voce = lay.itemAt(i)
+                if voce.widget() is cercato:
+                    return True
+                if voce.layout() is not None and dentro(voce.layout(), cercato):
+                    return True
+            return False
+
+        self.assertTrue(dentro(riga_dei_pulsanti, vista.wipe_button),
+                        "questa prova non guarda la riga giusta: «Elimina…» non e' li' dentro")
+        riga_sola = None
+        for i in range(riga_dei_pulsanti.count()):
+            voce = riga_dei_pulsanti.itemAt(i)
+            if voce.layout() is not None and dentro(voce.layout(), vista.wipe_button):
+                riga_sola = voce.layout()
+        self.assertIsNotNone(riga_sola, "«Elimina…» non sta in una riga sua dentro al riquadro")
+        self.assertFalse(dentro(riga_sola, vista.info),
+                         "il riassunto e' tornato nella stessa riga di «Elimina…», dove si accorcia")
+
+    def test_il_riassunto_sparisce_quando_non_ha_niente_da_dire(self):
+        """Una riga vuota lascerebbe un buco, e un buco si legge come «qui manca qualcosa».
+
+        Si chiede `isHidden()` e non `isVisible()`: in una prova la finestra non e' aperta, quindi
+        `isVisible()` e' falso per tutti e la prova passerebbe per il motivo sbagliato. Me l'ha
+        ricordato la trappola scritta del progetto, non me ne ero accorto da solo.
+        """
+        vista = self._vista()
+        vista._dillo("")                                      # noqa: SLF001
+        self.assertTrue(vista.info.isHidden(), "la riga vuota e' rimasta li' a fare da buco")
+        vista._dillo("4 min solo sul nodo")                   # noqa: SLF001
+        self.assertFalse(vista.info.isHidden(), "il riassunto non si e' fatto rivedere")
+        self.assertEqual(vista.info.text(), "4 min solo sul nodo")
+
+    def test_il_riassunto_va_a_capo_invece_di_tagliarsi(self):
+        vista = self._vista()
+        self.assertTrue(vista.info.wordWrap(), "senza andare a capo il testo lungo si taglia di nuovo")
+
     def test_eliminare_una_camera_senza_registrazioni_la_toglie_davvero(self):
         """Il difetto del 15/11, visto da Marco: «dice che non c'è niente da cancellare in bagno e
         lascia tutto lì com'è senza fare niente».

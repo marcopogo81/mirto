@@ -436,13 +436,16 @@ class ReviewView(QWidget):
                                         self._svuota_camera)
         self.wipe_button.setObjectName("danger")
         top.addWidget(self.wipe_button)
-        top.addSpacing(10)
+        top.addStretch(1)
+        # Il riassunto della giornata ha **una riga sua**, sotto ai pulsanti. Stava in fondo alla
+        # stessa riga, e lì doveva accorciarsi per far posto: il 17/12, con «Elimina…» accanto, di
+        # «77 ore · 4 min solo sul nodo» si leggeva «re · 4 min solo sul nodo». Marco: *«il testo
+        # affianco ad elimina non ha spazio, dagli una riga sua»*. Un numero che si legge a metà
+        # non è un numero: è peggio di non scriverlo, perché sembra un numero diverso.
         self.info = QLabel()
         self.info.setStyleSheet(f"color:{T.MUTED};")
-        self.info.setMinimumWidth(10)  # testo lungo: si accorcia invece di allargare la finestra
-        self.info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.info.setWordWrap(True)
         self.info.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(self.info, 1)
         # «top» non si aggiunge qui: va dentro il riquadro dei comandi, come prima riga. Vedi sotto.
 
         self.video_host = QWidget()
@@ -473,6 +476,7 @@ class ReviewView(QWidget):
         # scegliere il giorno sono lo stesso gesto di scegliere il minuto, e i gesti che fanno la
         # stessa cosa stanno insieme. Sopra il video resta il video.
         play.addLayout(top)
+        play.addWidget(self.info)
         riga_sotto = QFrame()
         riga_sotto.setFrameShape(QFrame.Shape.HLine)
         riga_sotto.setStyleSheet(f"color:{T.LINE}; background:{T.LINE}; border:none; max-height:1px;")
@@ -740,6 +744,16 @@ class ReviewView(QWidget):
 
         self._run(lambda: rec.node_segments(cam, t0, t1), done)
 
+    def _dillo(self, testo: str) -> None:
+        """Scrive il riassunto, e **nasconde la riga quando non c'è niente da dire**.
+
+        Una riga vuota lascerebbe un buco fra i pulsanti e la barra del tempo, e un buco in
+        un'interfaccia si legge come «qui manca qualcosa». Tutti scrivono da questa porta, così
+        la riga non può restare aperta e vuota per una strada dimenticata.
+        """
+        self.info.setText(testo)
+        self.info.setVisible(bool(testo))
+
     def _update_info(self) -> None:
         t0, t1 = TL.day_bounds(self.day)
         recorded = sum(b - a for a, b in TL.spans(self.segments, t0, t1))
@@ -755,7 +769,7 @@ class ReviewView(QWidget):
                                         "Impostazioni → Registrazione."))
         else:
             self.cam_combo.setToolTip("")
-        self.info.setText(text)
+        self._dillo(text)
 
     def _load(self, start_at: float | None = None) -> None:
         self._stop_player()
@@ -841,7 +855,7 @@ class ReviewView(QWidget):
             if folder is not None and folder.is_dir():
                 open_file(folder)
                 return
-        self.info.setText(_("Nessun file per questo giorno"))
+        self._dillo(_("Nessun file per questo giorno"))
 
     def _reload_today(self) -> None:
         if self.day == dt.date.today() and self.cam_id:
@@ -866,7 +880,7 @@ class ReviewView(QWidget):
         if pos is None:
             self.bar.set_cursor(t)
             self.clock.setText(TL.fmt_clock(t))
-            self.info.setText(_("Nessuna registrazione dopo le {hhmm}", hhmm=TL.fmt_clock(t, seconds=False)))
+            self._dillo(_("Nessuna registrazione dopo le {hhmm}", hhmm=TL.fmt_clock(t, seconds=False)))
             return
         self.empty.hide()
         self.video.show()
@@ -884,7 +898,7 @@ class ReviewView(QWidget):
         self.pending_offset = offset
         if isinstance(segment, RemoteSegment) and not self._cached(segment):
             # solo sul nodo: si scarica (in background) e poi si apre, se nel frattempo non si è andati altrove
-            self.info.setText(_("Scarico dal nodo {node} il minuto delle {hhmm}…", node=segment.node,
+            self._dillo(_("Scarico dal nodo {node} il minuto delle {hhmm}…", node=segment.node,
                                 hhmm=TL.fmt_clock(segment.start, seconds=False)))
             cam = self.cam_id
 
@@ -892,7 +906,7 @@ class ReviewView(QWidget):
                 if self.current is not segment:
                     return
                 if isinstance(result, str):
-                    self.info.setText(_("Non riesco a scaricare dal nodo: {err}", err=result))
+                    self._dillo(_("Non riesco a scaricare dal nodo: {err}", err=result))
                     return
                 self._update_info()
                 self._open(segment, self.pending_offset or 0.0, reload=True)
@@ -952,7 +966,7 @@ class ReviewView(QWidget):
     def _player_error(self, _err, message: str) -> None:
         """File non leggibile: lo si dice e si passa allo spezzone successivo."""
         log.warning("Lettore: %s (%s)", message, self.current.path if self.current else "")
-        self.info.setText(_("Video non leggibile ({msg}): passo al successivo", msg=message))
+        self._dillo(_("Video non leggibile ({msg}): passo al successivo", msg=message))
         if self.current is not None:
             nxt = TL.next_segment(self.segments, self.current)
             if nxt is not None:
@@ -1031,12 +1045,12 @@ class ReviewView(QWidget):
             ref = self.bar.day0 if forward else self.bar.day1
         e = TL.neighbor_event(self.events, ref, forward)
         if e is None:
-            self.info.setText(_("Nessun altro evento dopo questo") if forward
+            self._dillo(_("Nessun altro evento dopo questo") if forward
                               else _("Nessun altro evento prima di questo"))
             return
         self.seek(e["ts"] - PRE_EVENT)
         self.cur_event_ts = e["ts"]
-        self.info.setText(_("Evento delle {hhmm}", hhmm=TL.fmt_clock(e["ts"])))
+        self._dillo(_("Evento delle {hhmm}", hhmm=TL.fmt_clock(e["ts"])))
 
     # --- foto ed esportazione ------------------------------------------------------------
     def _done(self, pair) -> None:
@@ -1094,16 +1108,16 @@ class ReviewView(QWidget):
         if not path:
             return
         out = Path(path if path.lower().endswith(".mp4") else path + ".mp4")
-        self.info.setText(_("Esportazione in corso…"))
+        self._dillo(_("Esportazione in corso…"))
 
         def done(err: str) -> None:
             if err:
                 QMessageBox.warning(self, _("Esporta"), err)
-                self.info.setText("")
+                self._dillo("")
                 return
             from .app import open_file  # noqa: PLC0415
 
-            self.info.setText(_("Esportato: {name}", name=out.name))
+            self._dillo(_("Esportato: {name}", name=out.name))
             open_file(out.parent)
 
         cam, segs = self.cam_id, list(self.segments)  # anche le clip degli eventi (camere «solo eventi»)
