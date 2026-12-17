@@ -149,6 +149,8 @@ A camera frames more than you care about: the gate, but also the street; the gar
 neighbour's balcony. The **pencil** on the camera tile opens *Draw the fence*: **click on the picture** to place the
 points around the part you want watched. **Drag a point** to move it, **drag an edge** to add one in
 the middle, **right-click a point** to remove it. A fence needs at least three points.
+The picture says which side is watched: **"Mirto looks here"** inside the fence, **"not watched"**
+on the dimmed part. With no fence it says **"Mirto watches the whole frame"**.
 
 - Outside the fence Mirto **does not look**: no motion, no recognition, no alerts. Passing cars and moving
   branches also stop costing the computer any work.

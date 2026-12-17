@@ -152,6 +152,8 @@ Una camera inquadra più di quello che interessa: il cancello, ma anche la strad
 balcone del vicino. La **matita** sul riquadro della camera apre *Disegna il recinto*: **clicca sull'immagine** per
 mettere i punti del giro da sorvegliare. **Trascina un punto** per spostarlo, **trascina un lato**
 per aggiungerne uno in mezzo, **tasto destro su un punto** per toglierlo. Servono almeno tre punti.
+L'immagine dice da che parte guarda: **«Mirto guarda qui»** dentro al recinto, **«qui non guarda»**
+sulla parte scurita. Senza recinto scrive **«Mirto guarda tutta l'inquadratura»**.
 
 - Fuori dal recinto Mirto **non guarda**: niente movimento, niente riconoscimento, niente avvisi. Le auto che
   passano e i rami che si muovono smettono anche di costare lavoro al computer.

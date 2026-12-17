@@ -4187,3 +4187,79 @@ class IVerticiDelRecintoSiAfferranoESiSpostanoTest(unittest.TestCase):
         tre = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
         self.assertEqual(togli(tre, 0), tre, "il recinto si è ridotto a due punti")
         self.assertEqual(togli(togli(tre, 0), 1), tre)
+
+
+class LeScritteDiconoDaCheParteGuardaTest(unittest.TestCase):
+    """Dove mettere «Mirto guarda qui» e «qui non guarda».
+
+    Marco, 17/12, dopo aver disegnato un recinto al contrario senza accorgersene: *«devi dare dei
+    messaggi chiari»*. Lo scuro fuori dal recinto non dice da che parte: si può leggere come
+    «questa è la parte evidenziata» tanto quanto il contrario.
+    """
+
+    QUADRATO = [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0)]
+    RIQUADRO = (0, 0, 400, 400)
+
+    def test_la_scritta_di_dentro_sta_dentro(self):
+        from mirto.actions.pannello_recinto import posto_dentro
+        from mirto.detection.recinto import _dentro
+
+        p = posto_dentro(self.QUADRATO)
+        self.assertIsNotNone(p)
+        self.assertTrue(_dentro(p[0], p[1], self.QUADRATO))
+
+    def test_anche_in_un_recinto_a_elle_la_scritta_sta_dentro(self):
+        """Il caso che il baricentro sbaglia: in una L il baricentro cade **fuori**, e la scritta
+        «Mirto guarda qui» finirebbe nella parte che Mirto non guarda."""
+        from mirto.actions.pannello_recinto import posto_dentro
+        from mirto.detection.recinto import _dentro
+
+        elle = [(0.0, 0.0), (300.0, 0.0), (300.0, 100.0), (100.0, 100.0),
+                (100.0, 300.0), (0.0, 300.0)]
+        baricentro = (sum(x for x, _ in elle) / 6, sum(y for _, y in elle) / 6)
+        self.assertFalse(_dentro(baricentro[0], baricentro[1], elle),
+                         "questa L non serve a niente come prova: il baricentro ci cade dentro")
+        p = posto_dentro(elle)
+        self.assertIsNotNone(p)
+        self.assertTrue(_dentro(p[0], p[1], elle), "la scritta è finita fuori dal recinto")
+
+    def test_la_scritta_sta_lontana_dai_bordi(self):
+        from mirto.actions.pannello_recinto import distanza_da_segmento, posto_dentro
+
+        p = posto_dentro(self.QUADRATO)
+        vicino = min(distanza_da_segmento(p, self.QUADRATO[k], self.QUADRATO[(k + 1) % 4])
+                     for k in range(4))
+        self.assertGreater(vicino, 50.0, "la scritta è stata messa appiccicata a un bordo")
+
+    def test_senza_recinto_non_c_e_dove_scrivere(self):
+        from mirto.actions.pannello_recinto import posto_dentro, posto_fuori
+
+        self.assertIsNone(posto_dentro([(10.0, 10.0), (20.0, 20.0)]))
+        self.assertIsNone(posto_fuori([], self.RIQUADRO))
+
+    def test_la_scritta_di_fuori_sta_fuori(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+        from mirto.detection.recinto import _dentro
+
+        p = posto_fuori(self.QUADRATO, self.RIQUADRO)
+        self.assertIsNotNone(p)
+        self.assertFalse(_dentro(p[0], p[1], self.QUADRATO), "«qui non guarda» è finito dentro al recinto")
+
+    def test_se_il_recinto_copre_tutto_non_si_scrive_fuori(self):
+        """Niente da dire: non c'è nessun fuori da indicare."""
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        tutto = [(-10.0, -10.0), (410.0, -10.0), (410.0, 410.0), (-10.0, 410.0)]
+        self.assertIsNone(posto_fuori(tutto, self.RIQUADRO))
+
+    def test_la_scritta_di_fuori_resta_nel_riquadro(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        x, y, w, h = self.RIQUADRO
+        px, py = posto_fuori(self.QUADRATO, self.RIQUADRO)
+        self.assertTrue(x <= px <= x + w and y <= py <= y + h, "la scritta è uscita dall'immagine")
+
+    def test_un_riquadro_senza_misura_non_fa_esplodere_niente(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        self.assertIsNone(posto_fuori(self.QUADRATO, (0, 0, 0, 0)))

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import html
 
-from PySide6.QtCore import QPointF, QRect, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
@@ -153,6 +153,8 @@ class TelaRecinto(QWidget):
         p.drawPixmap(QRect(x, y, w, h), self.pix)
         riq = (x, y, w, h)
         schermo = [P.a_schermo(nx, ny, riq) for nx, ny in self.punti]
+        if not schermo:
+            self._scritte(p, schermo, riq)
         if schermo:
             if len(schermo) >= 2:
                 strada = QPainterPath()
@@ -186,6 +188,54 @@ class TelaRecinto(QWidget):
                 for i, (sx, sy) in enumerate(schermo):
                     ax, ay = schermo[(i + 1) % len(schermo)]
                     p.drawEllipse(QPointF((sx + ax) / 2, (sy + ay) / 2), 2.5, 2.5)
+        self._scritte(p, schermo, riq)
+
+    def _scritte(self, p, schermo, riq) -> None:
+        """Da che parte guarda, scritto **nell'immagine**.
+
+        Marco, 17/12: «devi dare dei messaggi chiari». Aveva disegnato un recinto al contrario
+        senza accorgersene, e aveva ragione lui: lo scuro non dice da che parte: si può leggere
+        come «questa è la parte evidenziata» tanto quanto il contrario. Una scritta dentro e una
+        fuori non si leggono in due modi.
+        """
+        x, y, w, h = riq
+        if not R.valido(self.punti):
+            self._etichetta(p, (x + w / 2, y + h / 2), _('Mirto guarda tutta l\'inquadratura'),
+                            QColor(T.ARMED), centrata=True)
+            return
+        dentro = P.posto_dentro(schermo)
+        if dentro is not None:
+            self._etichetta(p, dentro, _('Mirto guarda qui'), QColor(T.ARMED), centrata=True)
+        fuori = P.posto_fuori(schermo, riq)
+        if fuori is not None:
+            self._etichetta(p, fuori, _('qui non guarda'), QColor("#C9D4E0"))
+
+    def _etichetta(self, p, dove, testo: str, colore, centrata: bool = False) -> None:
+        """Scritta leggibile sopra a qualunque immagine: targhetta scura dietro, mai testo nudo.
+
+        Una scritta senza targhetta sparisce sopra a un muro chiaro, ed è proprio sopra alle
+        immagini che non si controllano che deve restare leggibile.
+        """
+        p.setPen(Qt.PenStyle.NoPen)
+        font = p.font()
+        font.setPointSizeF(12.0 if centrata else 10.5)
+        font.setBold(centrata)
+        p.setFont(font)
+        larghezza = p.fontMetrics().horizontalAdvance(testo)
+        altezza = p.fontMetrics().height()
+        px = dove[0] - larghezza / 2 if centrata else dove[0] - larghezza
+        py = dove[1] - altezza / 2
+        # **La targhetta si riporta dentro all'immagine.** Il posto di fuori è un angolo qualsiasi
+        # dei quattro, e ancorare sempre a destra manda la scritta oltre il bordo quando l'angolo è
+        # a sinistra: il 17/12, su un disegno di prova, «qui non guarda» si leggeva «da».
+        x, y, w, h = self.riquadro()
+        px = min(max(px, x + 10), x + w - larghezza - 10)
+        py = min(max(py, y + 8), y + h - altezza - 8)
+        p.setBrush(QColor(11, 15, 20, 205))
+        p.drawRoundedRect(QRectF(px - 8, py - 3, larghezza + 16, altezza + 6), 6, 6)
+        p.setPen(QPen(colore))
+        p.drawText(QRectF(px, py, larghezza, altezza),
+                   int(Qt.AlignmentFlag.AlignCenter), testo)
 
 
 

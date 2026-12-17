@@ -178,3 +178,61 @@ def ripulisci(punti, passo: float = PASSO_MINIMO) -> list:
     from ..detection import recinto as R  # noqa: PLC0415
 
     return fuori if len(fuori) >= R.MINIMO_PUNTI else []
+
+
+# --- dove scrivere da che parte guarda ---------------------------------------------------------
+#
+# Marco, 17/12, dopo aver disegnato un recinto al contrario senza accorgersene: *«devi dare dei
+# messaggi chiari»*. La parte fuori dal recinto si scurisce, ma lo scuro non dice **da che parte**:
+# si può leggere come «questa è la parte che guardo, evidenziata» tanto quanto il contrario. Quindi
+# la risposta va scritta nell'immagine, una scritta dentro e una fuori, e per scriverle serve
+# sapere dove ci stanno. Sono due conti puri, e si possono provare.
+
+
+def posto_dentro(punti_schermo, passo: int = 12):
+    """Un punto **dentro** al poligono dove si può scrivere, o None.
+
+    Non il baricentro: il baricentro di un poligono a L o a mezzaluna cade **fuori**, e la scritta
+    «Mirto guarda qui» finirebbe nella parte che Mirto non guarda — cioè direbbe esattamente il
+    contrario di quello che deve dire. Si setaccia invece l'interno e si tiene il punto più lontano
+    da ogni bordo, che è anche quello dove una scritta sta più comoda.
+    """
+    from ..detection import recinto as R  # noqa: PLC0415
+
+    punti = [(float(x), float(y)) for x, y in punti_schermo]
+    if len(punti) < R.MINIMO_PUNTI:
+        return None
+    xs = [p[0] for p in punti]
+    ys = [p[1] for p in punti]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    migliore, lontananza = None, -1.0
+    for i in range(passo + 1):
+        for j in range(passo + 1):
+            x = x0 + (x1 - x0) * i / passo
+            y = y0 + (y1 - y0) * j / passo
+            if not R._dentro(x, y, punti):
+                continue
+            d = min(distanza_da_segmento((x, y), punti[k], punti[(k + 1) % len(punti)])
+                    for k in range(len(punti)))
+            if d > lontananza:
+                migliore, lontananza = (x, y), d
+    return migliore
+
+
+def posto_fuori(punti_schermo, riq, margine: float = 14.0):
+    """Un angolo del riquadro che sta **fuori** dal poligono, o None se il recinto li copre tutti.
+
+    Un angolo e non un posto qualsiasi: la scritta «qui non guarda» deve stare dove non copre la
+    scena, e gli angoli sono il posto che si guarda per ultimo.
+    """
+    from ..detection import recinto as R  # noqa: PLC0415
+
+    punti = [(float(x), float(y)) for x, y in punti_schermo]
+    x, y, w, h = riq
+    if w <= 0 or h <= 0 or len(punti) < R.MINIMO_PUNTI:
+        return None
+    for ax, ay in ((x + margine, y + h - margine), (x + w - margine, y + h - margine),
+                   (x + margine, y + margine), (x + w - margine, y + margine)):
+        if not R._dentro(ax, ay, punti):
+            return (ax, ay)
+    return None

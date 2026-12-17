@@ -7,6 +7,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **The fence editor writes in the picture which side is watched.** Marco drew a fence the wrong
+  way round without noticing and said: *"you have to give clear messages"*. Dimming the outside is
+  not a message — it reads just as easily as "this is the highlighted part". Now a label sits
+  inside the fence ("Mirto looks here") and another on the dimmed part ("not watched"), and with no
+  fence at all the picture says so too. The inside label is placed at the point farthest from every
+  edge, not at the centroid: the centroid of an L-shaped or crescent fence falls *outside* it, and
+  the label would have said the exact opposite of what it means. Labels are clamped inside the
+  picture — anchored to a corner on the left, "not watched" used to run off the edge and read "ed".
+
 - **The fence editor works on vertices you can grab, not a freehand stroke.** Marco, after trying
   the first version: *"the drawing is nearly impossible because the vertices can't be modified"*.
   A freehand stroke is either right on the first try or redrawn from scratch, and it leaves

@@ -468,3 +468,30 @@ class LaFinestraDelRecintoTest(unittest.TestCase):
         dlg.tela.grab()        # si disegna lo stesso, e scrive che non c'è immagine
         self.assertEqual(dlg.punti(), [])
         self.assertIn("Nessun recinto", dlg.stato.text())
+
+    def test_la_tela_scrive_da_che_parte_guarda_in_tutti_e_tre_i_casi(self):
+        """Che si disegni davvero non lo prova nessuna asserzione qui: prova che non esplode.
+
+        `paintEvent` sbaglia in silenzio -- un'eccezione dentro a un `QPainter` lascia la finestra
+        vuota senza dire niente -- quindi la prova fa disegnare davvero la tela (`grab()`) nei tre
+        stati in cui si trova: senza recinto, con un recinto valido, e con un recinto che copre
+        tutta l'immagine, dove il posto per la scritta di fuori non esiste.
+        """
+        for nome, punti in (
+            ("senza recinto", []),
+            ("recinto normale", [(0.2, 0.2), (0.7, 0.25), (0.6, 0.8)]),
+            ("recinto che copre tutto", [(-0.1, -0.1), (1.1, -0.1), (1.1, 1.1), (-0.1, 1.1)]),
+        ):
+            with self.subTest(nome):
+                tela = self._tela(punti)
+                self.assertFalse(tela.grab().isNull(), f"la tela non si e' disegnata: {nome}")
+
+    def test_la_scritta_di_dentro_cade_dentro_al_recinto(self):
+        from mirto.detection.recinto import _dentro
+
+        tela = self._tela([(0.1, 0.1), (0.9, 0.1), (0.9, 0.5), (0.5, 0.5), (0.5, 0.9), (0.1, 0.9)])
+        schermo = tela._punti_schermo()
+        dove = self.P.posto_dentro(schermo)
+        self.assertIsNotNone(dove)
+        self.assertTrue(_dentro(dove[0], dove[1], schermo),
+                        "«Mirto guarda qui» e' finito nella parte che Mirto non guarda")
