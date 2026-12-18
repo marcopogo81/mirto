@@ -332,6 +332,24 @@ class IlRilascioAspettaLeProveTest(unittest.TestCase):
         # PyYAML legge la chiave «on:» come il booleano True (YAML 1.1)
         return d[True] if True in d else d["on"]
 
+    def test_la_pulizia_non_tocca_mai_lultima_release(self):
+        """Marco, 18/12: «manteniamo solo l'ultima sempre».
+
+        «Sempre» vuol dire che la pulizia parte da sé a ogni release pubblicata, non quando uno se
+        ne ricorda. E non deve mai toccare quella appena uscita: una pulizia che cancella l'unica
+        versione scaricabile e' peggio del disordine che toglie.
+        """
+        pulizia = self.carica("pulizia-release.yml")
+        inneschi = self.inneschi(pulizia)
+        self.assertIn("release", inneschi, "la pulizia non parte da sé quando esce una release")
+        self.assertEqual(inneschi["release"]["types"], ["published"],
+                         "deve partire quando la release e' PUBBLICATA, non quando e' ancora bozza")
+        testo = (ROOT / ".github" / "workflows" / "pulizia-release.yml").read_text(encoding="utf-8")
+        self.assertIn('[ "$TAG" = "$ULTIMA" ] && continue', testo,
+                      "non salta la release piu' recente: cancellerebbe anche quella")
+        self.assertIn("sbom", testo, "non tiene l'SBOM, che il README promette per ogni release")
+        self.assertIn("SHA256SUMS", testo, "non tiene le impronte, che il README promette")
+
     def test_the_builds_wait_for_the_tests(self):
         rilascio = self.carica("release.yml")
         lavori = rilascio["jobs"]
