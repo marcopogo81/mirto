@@ -7,6 +7,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-18
+
+### Found by using it
+
+A week of running 0.4.0 on a real house. Every entry below starts with something that did not work
+when Marco needed it, and most of them had been broken for longer than anyone had noticed.
+
+- **The mirror now looks back as far as the node actually keeps, not a fixed three hours.** Marco
+  deliberately shut the laptop for a night to test the recovery, and in the morning the night was
+  missing: the mirror only ever asked the node for the last three hours, so anything older was
+  never requested again — a hole that could never be filled. The window is now the node's own
+  retention (77 hours on his stick), bounded by when that node started holding the archive. On the
+  17th this pulled back 770 minutes — twelve hours and fifty minutes of video that existed only on
+  the node — in a little over an hour, oldest hours last: 1317 segments, and the empty nights
+  filled in.
+- **A downloaded segment now carries the time of the minute it contains, not the time it was
+  downloaded.** The archive works out where a recording ends from the file's modification time, so
+  a copied file stamped with its download time quietly disabled that check, and coverage could not
+  be trusted.
+- **An alternative node address is opened with the credentials of the normal stream.** Without
+  them the node answered 401, and MediaMTX says 401 both for "not authorised" and for "no such
+  path" — so the log looked like a password problem when it was an address problem.
+
 - **`/clip` on Telegram now asks the node for the minutes the local copy does not have yet, and
   never refuses outright.** Marco: *"video and audio have never worked when I was out of the
   house"*. Video had nothing to do with being out of the house either. His camera is recorded by
