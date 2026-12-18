@@ -7,6 +7,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **`/clip` on Telegram now asks the node for the minutes the local copy does not have yet, and
+  never refuses outright.** Marco: *"video and audio have never worked when I was out of the
+  house"*. Video had nothing to do with being out of the house either. His camera is recorded by
+  the node and **copied** to the Mac, and a copy always lags by minutes — on the evening of the
+  18th it was ten minutes behind. `/clip 30` asked for the last thirty seconds, which a copy never
+  has, and answered "not recording right now": true and useless, while the camera was recording
+  perfectly a metre away. The command now tops up from the node (the same path *Review* has always
+  used to open a minute that is only on the node, and which can fetch even the segment still being
+  written), and whatever it does send carries its age in the caption. Refusing was the worst
+  answer: somebody asking for video from outside wants to see, not to be right.
+
 - **`/ascolta` on Telegram now uses the node that actually has the microphone.** Marco: *"video and
   audio have never worked when I was out of the house"*. Audio had nothing to do with being out of
   the house: the command looked for an enabled action of kind "audio", he had twelve actions and

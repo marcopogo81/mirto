@@ -577,30 +577,101 @@ class RecordingManager:
         return bool(self.enabled and self.active_for(cam_id) and ff and ff.ok
                     and self.spezzoni_per_clip(cam_id, seconds))
 
-    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
-        """Clip degli ultimi ``seconds`` secondi (per /clip su Telegram). Restituisce (file, "") o (None, errore).
+    # Oltre questo, quello che la copia locale ha in mano non è più «adesso» e si chiede al nodo.
+    RITARDO_TOLLERATO = 3.0
+    # Quanto tempo si dà al nodo per mandare i minuti che mancano: chi chiede un video da Telegram
+    # aspetta, ma non all'infinito. Scaduto, si manda quello che c'è dicendo di quando è.
+    ATTESA_NODO = 25.0
 
-        Gli errori NON dicono «questa camera»: chi chiama sa il nome e lo mette davanti. Fino al
-        15/12 dicevano «questa camera», e quando /clip sceglieva da sé la camera sbagliata il
-        messaggio non diceva quale fosse — si capiva solo che qualcosa non registrava.
+    def _completa_dal_nodo(self, cam_id: str, t0: float, t1: float) -> int:
+        """Si fa dare dal nodo i minuti che la copia non ha ancora. Torna quanti ne ha portati a casa.
+
+        È la stessa strada che *Rivedi* usa da sempre per aprire un minuto che sta solo sul nodo, e
+        `fetch` sa prendere **anche lo spezzone che il nodo sta ancora scrivendo**: per questo di lì
+        si arriva fino ad adesso, mentre la copia per costruzione no.
+
+        I file finiscono nella cartella della camera e non nella cache: quello che si è sceso per
+        mandare un video resta come registrazione, invece di essere scaricato una seconda volta dallo
+        specchio fra un minuto.
+        """
+        cartella = self.store.cam_dir(cam_id)
+        try:
+            remoti = self.node_segments(cam_id, t0, t1, cartella=cartella)
+        except Exception as exc:  # noqa: BLE001
+            log.info("Clip: il nodo di %s non ha risposto: %s", cam_id, exc)
+            return 0
+        if not remoti:
+            return 0
+        scade = self.clock() + self.ATTESA_NODO
+        presi = 0
+        for seg in sorted(remoti, key=lambda r: r.start, reverse=True):   # prima il più recente
+            if self.clock() >= scade:
+                break
+            try:
+                self.fetch(cam_id, seg, scade_dopo=scade - self.clock())
+                presi += 1
+            except Exception as exc:  # noqa: BLE001
+                log.info("Clip: spezzone %s non scaricato: %s", getattr(seg, "name", "?"), exc)
+                break
+        return presi
+
+    def clip_adesso(self, cam_id: str, seconds: float) -> tuple[Path | None, str, float]:
+        """La clip degli ultimi ``seconds`` secondi. Torna ``(file, errore, ritardo)``.
+
+        ``ritardo`` è **quanto è vecchia la fine di quello che si è tagliato**, e serve a chi scrive
+        il messaggio: una clip di dieci minuti fa va mandata lo stesso, ma dicendolo.
+
+        Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. Il video non
+        c'entrava con l'essere fuori casa. La sua camera è registrata dal nodo e **copiata** qui, e
+        una copia arriva sempre con qualche minuto di ritardo: `/clip 30` chiedeva gli ultimi trenta
+        secondi, che in una copia non ci sono mai, e si rispondeva «non sta registrando in questo
+        momento». Era vero e inutile: la camera registrava benissimo, un metro più in là.
+
+        Adesso, se quello che c'è non arriva fino ad adesso, i minuti che mancano si chiedono al
+        nodo; e se nemmeno così si arriva, si manda **quello che c'è** dicendo di quando è. Rifiutare
+        era la risposta peggiore: chi chiede un video da fuori casa vuole vedere, non avere ragione.
         """
         if self.mode_for(cam_id) == "off" or not self.enabled:
-            return None, _("la registrazione è spenta (Impostazioni → Registrazione).")
+            return None, _("la registrazione è spenta (Impostazioni → Registrazione)."), 0.0
         if not self.active_for(cam_id):
-            return None, _("registra solo con la protezione attiva.")
-        # `ensure_ffmpeg` e non `self.ffmpeg`: appena avviato Mirto il filo della registrazione puo
-        # non aver ancora cercato ffmpeg, e `self.ffmpeg` e None -- rispondere «non disponibile»
-        # quando ffmpeg c'e e basta cercarlo e una bugia che dura il primo minuto.
+            return None, _("registra solo con la protezione attiva."), 0.0
         ff = self.ensure_ffmpeg()
         if not (ff and ff.ok):
-            return None, _("registrazione non disponibile.")
+            return None, _("registrazione non disponibile."), 0.0
+
         now = self.clock()
         segs = self.spezzoni_per_clip(cam_id, seconds)
+        fine = max((s.end for s in segs), default=0.0)
+        if now - fine > self.RITARDO_TOLLERATO and self._completa_dal_nodo(cam_id, now - seconds, now):
+            now = self.clock()
+            segs = self.spezzoni_per_clip(cam_id, seconds)
+            fine = max((s.end for s in segs), default=0.0)
         if not segs:
-            return None, _("non sta registrando in questo momento.")
+            # niente nemmeno nella finestra chiesta: si allarga a quello che c'è, invece di rifiutare
+            tutti = self.segments(cam_id)
+            leggibili = [s for s in tutti if s.size >= MIN_READABLE_BYTES]
+            if not leggibili:
+                return None, _("non ha ancora registrato niente."), 0.0
+            fine = max(s.end for s in leggibili)
+            segs = self.store.between(tutti, fine - seconds, fine)
+
+        t1 = min(now, fine)
+        # il ritardo si calcola **prima** del taglio e si restituisce anche se il taglio fallisce:
+        # «non sono riuscito a tagliarlo, e comunque era di tre giorni fa» sono due notizie, e chi
+        # legge il messaggio ha bisogno di tutte e due
+        ritardo = max(0.0, now - t1)
         out = self.root / ".tmp" / f"clip-{int(now)}-{abs(hash(cam_id)) % 10000}.mp4"
-        err = ffmpeg_concat_clip(ff.path, segs, now - seconds, now, out, self.root / ".tmp")
-        return (None, err) if err else (out, "")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        err = ffmpeg_concat_clip(ff.path, segs, t1 - seconds, t1, out, self.root / ".tmp")
+        if err:
+            out.unlink(missing_ok=True)
+            return None, err, ritardo
+        return out, "", ritardo
+
+    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
+        """Come `clip_adesso`, senza il ritardo: resta per chi la clip la vuole e basta."""
+        path, err, _ritardo = self.clip_adesso(cam_id, seconds)
+        return path, err
 
     # --- spazio e conservazione -----------------------------------------------------------
     def _protected(self) -> list[tuple[str, float, float]]:

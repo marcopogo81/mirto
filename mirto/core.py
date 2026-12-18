@@ -980,7 +980,7 @@ class CoreHandlers(BotHandlers):
                           accese[0] if accese else None)
         if chosen is None:
             return _("Camera non trovata.") if q else _("Nessuna camera registra.")
-        path, err = c.recording.live_clip(chosen.info.id, seconds)
+        path, err, ritardo = c.recording.clip_adesso(chosen.info.id, seconds)
         if path is None:
             # Il rifiuto finisce anche nel log: il 15/12 non c'era modo di sapere dal log perché
             # Telegram avesse detto di no, e la risposta stava solo nella chat di Marco.
@@ -990,8 +990,13 @@ class CoreHandlers(BotHandlers):
             data = path.read_bytes()
         finally:
             path.unlink(missing_ok=True)
-        when = time.strftime("%d/%m/%Y %H:%M:%S")
-        return data, _("🎞 {camera} – ultimi {s} s – {when}", camera=chosen.info.name, s=seconds, when=when), \
+        when = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(time.time() - ritardo))
+        # **Quando il video è vecchio lo si dice.** Una camera registrata dal nodo e copiata qui
+        # arriva con qualche minuto di ritardo: mandare «ultimi 30 s» con l'ora di adesso sarebbe
+        # dire una cosa falsa su un video vero, che è peggio che non mandarlo.
+        eta = "" if ritardo < 90 else _(" · di {min} min fa", min=int(round(ritardo / 60)))
+        return data, _("🎞 {camera} – ultimi {s} s – {when}{eta}", camera=chosen.info.name, s=seconds,
+                       when=when, eta=eta), \
             f"Mirto_{''.join(ch if ch.isalnum() else '_' for ch in chosen.info.name)[:40]}.mp4"
 
     def pause(self, minutes: float) -> str:

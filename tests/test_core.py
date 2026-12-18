@@ -5999,8 +5999,9 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         rispondesse allo stesso modo a tutte e due non proverebbe niente.
         """
 
-        def __init__(self, accese, capaci):
+        def __init__(self, accese, capaci, ritardo=0.0):
             self.accese, self.capaci = accese, capaci
+            self.ritardo = ritardo
             self.chieste: list[str] = []
 
         def mode_for(self, cam_id: str) -> str:
@@ -6009,15 +6010,15 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         def puo_dare_una_clip(self, cam_id: str, seconds: float) -> bool:
             return cam_id in self.capaci
 
-        def live_clip(self, cam_id: str, seconds: float):
+        def clip_adesso(self, cam_id: str, seconds: float):
             self.chieste.append(cam_id)
             if cam_id not in self.capaci:
-                return None, "non sta registrando in questo momento."
+                return None, "non sta registrando in questo momento.", 0.0
             out = Path(tempfile.mkdtemp()) / "clip.mp4"
             out.write_bytes(b"VIDEO")
-            return out, ""
+            return out, "", self.ritardo
 
-    def _handlers(self, accese, capaci, nomi=("Mac", "Porta")):
+    def _handlers(self, accese, capaci, nomi=("Mac", "Porta"), ritardo=0.0):
         from mirto.core import CoreHandlers
 
         class Sorgente:
@@ -6027,7 +6028,7 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         sorgenti = {}
         for cam_id, nome in zip(("ferma", "viva"), nomi, strict=True):
             sorgenti[cam_id] = Sorgente(cam_id, nome)
-        reg = self.Registrazione(accese, capaci)
+        reg = self.Registrazione(accese, capaci, ritardo)
         core = type("Core", (), {"cameras": type("C", (), {"sources": sorgenti})(), "recording": reg})()
         return CoreHandlers(core), reg
 
@@ -6068,3 +6069,20 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         h, reg = self._handlers(accese={"ferma", "viva"}, capaci={"viva"})
         self.assertEqual(h.clip("cucina", 30), "Camera non trovata.")
         self.assertEqual(reg.chieste, [])
+
+
+    def test_un_video_vecchio_arriva_ma_lo_dice(self):
+        """Marco, 18/12: una camera copiata dal nodo è sempre indietro di minuti.
+
+        Mandare «ultimi 30 s» con l'ora di adesso sarebbe dire una cosa falsa su un video vero, che
+        è peggio che non mandarlo.
+        """
+        h, _reg = self._handlers(accese={"viva"}, capaci={"viva"}, ritardo=600.0)
+        res = h.clip("", 30)
+        self.assertIsInstance(res, tuple)
+        self.assertIn("10 min fa", res[1], f"non ha detto che il video è vecchio: {res[1]!r}")
+
+    def test_un_video_di_adesso_non_si_porta_dietro_nessuna_eta(self):
+        h, _reg = self._handlers(accese={"viva"}, capaci={"viva"}, ritardo=0.0)
+        res = h.clip("", 30)
+        self.assertNotIn("min fa", res[1], "ha invecchiato un video che è di adesso")
