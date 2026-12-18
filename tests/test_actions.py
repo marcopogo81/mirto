@@ -4,6 +4,7 @@ import http.client
 import os
 import ssl
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -4263,3 +4264,87 @@ class LeScritteDiconoDaCheParteGuardaTest(unittest.TestCase):
         from mirto.actions.pannello_recinto import posto_fuori
 
         self.assertIsNone(posto_fuori(self.QUADRATO, (0, 0, 0, 0)))
+
+
+class AscoltareIlMicrofonoNonSiConfiguraTest(unittest.TestCase):
+    """`/ascolta` deve usare il nodo che il microfono ce l'ha, non un'azione.
+
+    Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. L'audio non
+    c'entrava niente con l'essere fuori casa. `/ascolta` cercava un'azione di tipo «audio» accesa;
+    lui ne aveva dodici, tutte `siren` o `generic`, e nessuna di quel tipo. Quindi rispondeva
+    «Audio non disponibile» **sempre** -- mentre Mirto gli stava ascoltando il microfono di quel
+    nodo in quello stesso momento e glielo scriveva in «Suoni in ascolto: Voci 94%».
+
+    Un'azione serve per **far fare** qualcosa a un nodo. Ascoltare un microfono che è già lì, e che
+    il nodo dichiara, non è una cosa da configurare.
+    """
+
+    class FintoNodo:
+        """Un client di nodo che distingue quello che distingue quello vero: chi è stato chiamato."""
+
+        def __init__(self, nome):
+            self.nome = nome
+            self.secondi = None
+
+        def record_audio(self, seconds):
+            self.secondi = seconds
+            return (b"RIFF", "audio/wav")
+
+    def _motore(self, meta, clients, specs=(), scelte=True):
+        from mirto.actions.engine import ActionEngine
+
+        motore = ActionEngine.__new__(ActionEngine)
+        motore._lock = threading.RLock()        # noqa: SLF001
+        motore.node_meta = dict(meta)
+        motore.clients = dict(clients)
+        motore.specs = list(specs)
+        motore.config = type("C", (), {"get": staticmethod(
+            lambda chiave, se_manca=None: scelte if chiave == "audio.node_mics" else se_manca)})()
+        return motore
+
+    CON_MICROFONO = {"audio": {"microfono": {"attivo": True}}}
+    SENZA = {"audio": {"uscite": {}}}
+
+    def test_si_ascolta_il_nodo_che_dichiara_il_microfono(self):
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo})
+        self.assertIsNotNone(motore.listen(30), "l'audio non è arrivato da un nodo che ha il microfono")
+        self.assertEqual(nodo.secondi, 30)
+
+    def test_senza_azione_audio_si_ascolta_lo_stesso(self):
+        """Il cuore della faccenda: zero azioni, e deve funzionare."""
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo}, specs=[])
+        self.assertIsNotNone(motore.listen(30),
+                             "senza un'azione «audio» ha rifiutato, come faceva prima della correzione")
+
+    def test_un_nodo_senza_microfono_non_viene_chiamato(self):
+        nodo = self.FintoNodo("garage")
+        motore = self._motore({"garage": self.SENZA}, {"garage": nodo})
+        self.assertIsNone(motore.listen(30))
+        self.assertIsNone(nodo.secondi, "ha chiesto l'audio a un nodo che il microfono non ce l'ha")
+
+    def test_fra_due_nodi_si_prende_quello_col_microfono(self):
+        muto, parlante = self.FintoNodo("garage"), self.FintoNodo("porta")
+        motore = self._motore({"garage": self.SENZA, "porta": self.CON_MICROFONO},
+                              {"garage": muto, "porta": parlante})
+        motore.listen(15)
+        self.assertEqual(parlante.secondi, 15)
+        self.assertIsNone(muto.secondi, "ha chiamato il nodo sbagliato")
+
+    def test_chi_ha_spento_lascolto_di_quel_nodo_non_se_lo_ritrova_aggirato(self):
+        """«Non ascoltare questo microfono» è una scelta su un microfono dentro casa."""
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo}, scelte={"porta": False})
+        self.assertIsNone(motore.listen(30), "ha ascoltato un microfono che era stato spento apposta")
+        self.assertIsNone(nodo.secondi)
+
+    def test_lazione_audio_scelta_a_mano_viene_prima(self):
+        """Chi ha scelto un nodo apposta deve continuare ad avere quello."""
+        scelto, altro = self.FintoNodo("cucina"), self.FintoNodo("porta")
+        spec = type("S", (), {"kind": "audio", "enabled": True, "node": "cucina"})()
+        motore = self._motore({"porta": self.CON_MICROFONO, "cucina": self.SENZA},
+                              {"cucina": scelto, "porta": altro}, specs=[spec])
+        motore.listen(20)
+        self.assertEqual(scelto.secondi, 20, "ha ignorato il nodo scelto a mano")
+        self.assertIsNone(altro.secondi)

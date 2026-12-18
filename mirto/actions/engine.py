@@ -1562,9 +1562,38 @@ class ActionEngine:
         return _('⛔ Tutto fermo.') if not failed else _('⛔ Fermati i nodi raggiungibili. Non raggiunti: {join}', join=', '.join(failed))
 
     def _audio_client(self) -> NodeClient | None:
+        """Il nodo scelto a mano per l'audio: un'azione di tipo «audio» accesa."""
         with self._lock:
             spec = next((s for s in self.specs if s.kind == "audio" and s.enabled), None)
             return self.clients.get(spec.node) if spec else None
+
+    def client_col_microfono(self) -> NodeClient | None:
+        """Il nodo da cui si può **ascoltare**: quello che dichiara di avere un microfono.
+
+        Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. L'audio non
+        c'entrava con l'essere fuori casa: `/ascolta` cercava un'azione di tipo «audio» accesa, lui
+        ne ha dodici e nessuna è di quel tipo, quindi rispondeva «Audio non disponibile» sempre --
+        **mentre Mirto gli stava ascoltando il microfono di quel nodo in quel momento**, e glielo
+        scriveva in «Suoni in ascolto».
+
+        La verità su chi ha un microfono sta in un posto solo, ed è lo stesso che usa
+        `core._sync_audio_sources` per decidere chi ascoltare: il nodo lo dichiara in
+        ``node_meta[id]["audio"]["microfono"]``. Un'azione serve per **far fare** qualcosa a un
+        nodo; ascoltare un microfono che è già lì non è una cosa da configurare.
+
+        Si rispetta però «non ascoltare questo nodo» (``audio.node_mics``): è una scelta su un
+        microfono dentro casa, e chi l'ha spenta non se la deve ritrovare aggirata da un comando.
+        """
+        from .pannello_audio import ascolta_microfono  # noqa: PLC0415
+
+        scelte = self.config.get("audio.node_mics", True) if self.config else True
+        with self._lock:
+            nodi = list(self.clients.items())
+            meta = dict(self.node_meta)
+        for nid, client in nodi:
+            if ((meta.get(nid) or {}).get("audio") or {}).get("microfono") and ascolta_microfono(scelte, nid):
+                return client
+        return None
 
     def play_audio(self, audio: bytes, mime: str) -> str:
         client = self._audio_client()
@@ -1578,7 +1607,8 @@ class ActionEngine:
             return _("Audio: errore ({exc})", exc=exc)
 
     def listen(self, seconds: int):
-        client = self._audio_client()
+        # prima il nodo scelto a mano, poi quello che il microfono ce l'ha davvero
+        client = self._audio_client() or self.client_col_microfono()
         if not client:
             return None
         try:

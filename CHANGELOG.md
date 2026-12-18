@@ -7,6 +7,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **`/ascolta` on Telegram now uses the node that actually has the microphone.** Marco: *"video and
+  audio have never worked when I was out of the house"*. Audio had nothing to do with being out of
+  the house: the command looked for an enabled action of kind "audio", he had twelve actions and
+  none of that kind, so it answered "Audio not available" **every time** — while Mirto was
+  listening to that node's microphone at that very moment and saying so on the System page. An
+  action is for making a node *do* something; listening to a microphone that is already there, and
+  that the node declares, is not something to configure. The truth about which node has a
+  microphone now lives in one place, the same one the sound listener uses. A node explicitly
+  excluded from listening is still excluded: that is a choice about a microphone inside a home, and
+  a command must not get around it.
+
 - **The day's summary in *Review* has a line of its own.** It used to sit at the end of the button
   row, where it had to shorten to make room: with *Delete…* beside it, "77 hours · 4 min only on
   the node" read as "rs · 4 min only on the node". A number read half way is worse than no number,
