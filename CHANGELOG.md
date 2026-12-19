@@ -7,12 +7,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
-## [0.5.0] – 2026-12-18
+## [0.5.0] – 2026-12-19
 
 ### Found by using it
 
 A week of running 0.4.0 on a real house. Every entry below starts with something that did not work
 when Marco needed it, and most of them had been broken for longer than anyone had noticed.
+
+- **The SmartHome settings page keeps its configuration under the checkbox.** It used to open with
+  the broker, the search button, the device lists and the explanations all in view, to everyone —
+  including the many who do not use home automation and had to understand a page full of settings
+  before being able to say "not for me". Unticking hides, it does not undo: the broker address
+  stays where it was and adopted devices stay adopted.
+- **The audio file sent by Telegram carries its date**, in the same format as a clip. A video and a
+  sound arriving in the same chat without the time are indistinguishable the next day, and most of
+  the meaning of a noise is in the when.
 
 - **The mirror now looks back as far as the node actually keeps, not a fixed three hours.** Marco
   deliberately shut the laptop for a night to test the recovery, and in the morning the night was
