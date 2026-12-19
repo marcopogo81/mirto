@@ -2784,32 +2784,53 @@ class ChiRegistraAncheAMirtoChiusoTest(unittest.TestCase):
         self.sources["porta"] = N(info=N(id="porta", name="Porta"))
         self.sources["cucina"] = N(info=N(id="cucina", name="Cucina"))
 
-    def _tiene(self, **chi):
-        self.mgr.chi_tiene_l_archivio = lambda cam_id, adesso=None: N(chi=chi.get(cam_id, C.MAC))
+    def _nodi(self, **registra):
+        """Cosa ha sentito dire lo specchio: per ogni camera, se il NODO sta registrando."""
+        self.mgr._nodo_registra = dict(registra)      # noqa: SLF001
 
     def test_la_camera_del_nodo_continua(self):
-        self._tiene(porta=C.NODO)
+        self._nodi(porta=True)
         self.assertEqual(self.mgr.registrano_anche_senza_mirto(), ["Porta"])
 
-    def test_quella_registrata_dal_mac_no(self):
-        self._tiene()
+    def test_quella_che_registra_solo_il_mac_no(self):
+        self._nodi()
         self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [],
                          "ha promesso che continua a registrare una camera che registra il Mac")
 
+    def test_il_nodo_registra_anche_mentre_l_archivio_lo_tiene_il_mac(self):
+        """Marco, 19/12 pomeriggio, guardando il suo schermo: *«se sta registrando il nodo è
+        sbagliato»*. La prima versione chiedeva `chi_tiene_l_archivio`, che in quel momento diceva
+        «il Mac» -- mentre il registratore del Mac era fermo da giorni e il nodo scriveva uno
+        spezzone al minuto. Un nodo acceso registra SEMPRE, anche quando l'archivio non è suo:
+        chiudere Mirto non lo ferma, e il messaggio non deve dire il contrario."""
+        self._nodi(porta=True)
+        self.mgr.chi_tiene_l_archivio = lambda cam_id, adesso=None: N(chi=C.MAC)
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), ["Porta"],
+                         "l'archivio è del Mac, ma il nodo sta registrando: la Porta continua")
+
+    def test_un_nodo_che_non_lo_ha_detto_non_promette_niente(self):
+        """`None` è «non si sa», e non vale come sì: è una promessa su cui qualcuno conta andando
+        via di casa."""
+        self._nodi(porta=None)
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [],
+                         "ha promesso su un silenzio del nodo")
+
     def test_si_dicono_per_nome_non_per_identificativo(self):
         """Il messaggio lo legge una persona: «Porta», non «net:ingresso-2»."""
-        self._tiene(porta=C.NODO, cucina=C.NODO)
+        self._nodi(porta=True, cucina=True)
         self.assertEqual(sorted(self.mgr.registrano_anche_senza_mirto()), ["Cucina", "Porta"])
 
     def test_una_camera_spenta_non_si_conta(self):
         self.mgr.config.d["recording.cameras"] = {"porta": "off"}
-        self._tiene(porta=C.NODO)
+        self._nodi(porta=True)
         self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [],
                          "ha contato una camera con la registrazione spenta")
 
     def test_se_la_domanda_esplode_non_esplode_la_chiusura(self):
         """Questo serve a chiudere una finestra: se si rompe, si chiude lo stesso."""
-        def rotta(cam_id, adesso=None):
-            raise RuntimeError("il nodo non risponde")
-        self.mgr.chi_tiene_l_archivio = rotta
+        class Esplode(dict):
+            def get(self, *_a, **_k):
+                raise RuntimeError("il nodo non risponde")
+
+        self.mgr._nodo_registra = Esplode()           # noqa: SLF001
         self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [])

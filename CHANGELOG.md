@@ -44,6 +44,14 @@ when Marco needed it, and most of them had been broken for longer than anyone ha
   lie was aimed at exactly the person who had done the most important thing. Now the farewell names
   the cameras that keep going, and says the videos will be there on reopening. Whoever records on
   the Mac still gets the old warning, because for them it is true.
+  The question it asks is "is the node recording?", not "whose archive is it?" — the first version
+  asked the latter and Marco threw it out the same afternoon, looking at his own screen: *"if the
+  node is recording, it's wrong."* Whose archive it is, is a **decision** about who should record
+  first, and at that moment it said "the Mac" while the Mac's recorder had been stuck for days and
+  the node was writing a segment a minute. A node with recording on writes its segments **always**,
+  even while the Mac holds the archive; closing Mirto does not stop it. A node that has not said so
+  does not count as a yes: promising that a camera keeps recording is a promise someone leans on
+  while leaving the house.
 - **The audio file sent by Telegram carries its date**, in the same format as a clip. A video and a
   sound arriving in the same chat without the time are indistinguishable the next day, and most of
   the meaning of a noise is in the when.

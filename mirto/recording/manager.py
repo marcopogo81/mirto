@@ -1056,15 +1056,28 @@ class RecordingManager:
         gli avvisi e le azioni, **non la registrazione**: il nodo continua, e quello che ha
         registrato si ritrova riaprendo.
 
-        La verità su chi tiene l'archivio sta già in un posto solo, `chi_tiene_l_archivio`, e
-        questa non fa che chiederglielo camera per camera: il messaggio non si inventa niente.
+        **La domanda è «il nodo sta registrando?», non «di chi è l'archivio».** La prima versione di
+        questa funzione, scritta la mattina del 19/12, chiedeva `chi_tiene_l_archivio`, e Marco l'ha
+        bocciata lo stesso pomeriggio guardando il suo schermo: *«se sta registrando il nodo è
+        sbagliato»*. Aveva ragione. Chi tiene l'archivio è una **decisione** su chi dovrebbe
+        registrare per primo, e in quel momento diceva «il Mac» mentre il registratore del Mac era
+        fermo da giorni — «5 tentativi di fila non hanno tenuto» — e il nodo scriveva uno spezzone
+        al minuto. Due cose diverse che si somigliano abbastanza da far sbagliare.
+
+        Un nodo con la registrazione accesa scrive i suoi spezzoni **sempre**, anche mentre
+        l'archivio lo tiene il Mac: chiudere Mirto non lo ferma. Quindi la cosa da chiedere è quella,
+        e sta in `_nodo_registra`, che lo specchio aggiorna sentendo il nodo.
+
+        Il `None` — «il nodo non l'ha detto» — non vale come sì. Promettere che una camera continua
+        a registrare è una promessa su cui qualcuno conta andando via di casa, e non si fa su un
+        silenzio.
         """
         fuori = []
         for cam_id, src in dict(getattr(self.cameras, "sources", {}) or {}).items():
             if self.mode_for(cam_id) == "off":
                 continue
             try:
-                if self.chi_tiene_l_archivio(cam_id).chi == C.NODO:
+                if self._nodo_registra.get(cam_id) is True:
                     fuori.append(getattr(getattr(src, "info", None), "name", "") or cam_id)
             except Exception:  # noqa: BLE001, S112
                 continue
