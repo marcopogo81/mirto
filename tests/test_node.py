@@ -5,8 +5,10 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import unittest.mock
 from unittest import mock
 from pathlib import Path
 
@@ -3430,10 +3432,27 @@ class IlFlussoConAudioTest(unittest.TestCase):
     """
 
     class FintoProcesso:
-        def __init__(self, cmd, **kw):
+        """Un ffmpeg finto. Fa anche da stdin e da stderr: la prova guarda cosa ci e' stato scritto.
+
+        Lo ``stderr`` si legge con ``readline`` **riga per riga, mentre il processo vive**, come una
+        pipe vera: un finto che consegnasse tutto in un colpo a chi chiama ``read()`` non
+        distinguerebbe la versione che ascolta da quella che aspettava la morte -- ed e' proprio la
+        differenza per cui questo finto e' stato rifatto (19/12). ``letto_fino_in_fondo`` dice quando
+        il lettore e' arrivato all'EOF, cosi' la prova aspetta lui invece di dormire a caso.
+        """
+
+        def __init__(self, cmd, righe=None, **kw):
             self.cmd, self.returncode, self.scritto = list(cmd), None, bytearray()
             self.stdin, self.stderr, self.ucciso = self, self, False
             self.chiuso = False
+            self.da_dire = list(righe if righe is not None else [b"Connection refused\n"])
+            self.letto_fino_in_fondo = threading.Event()
+
+        def readline(self):
+            if self.da_dire:
+                return self.da_dire.pop(0)
+            self.letto_fino_in_fondo.set()
+            return b""
 
         # fa anche da stdin e da stderr: la prova guarda cosa ci e' stato scritto
         def write(self, b):
@@ -3446,9 +3465,6 @@ class IlFlussoConAudioTest(unittest.TestCase):
 
         def close(self):
             self.chiuso = True
-
-        def read(self):
-            return b"Connection refused\n"
 
         def poll(self):
             return self.returncode
@@ -4091,3 +4107,384 @@ class LoStatoDelNodoMisuraLAudioInveceDiPrometterloTest(unittest.TestCase):
             st = self.registratore(False, Path(d)).status()
             self.assertFalse(st["audio_chiesto"])
             self.assertFalse(st["col_microfono"])
+
+
+class LAudioCheScappaTest(unittest.TestCase):
+    """L'audio che si sfasa piano piano finché il registratore lo butta via (19/12/2026).
+
+    Marco: *«il video lato Telegram arriva senza audio»*. Misurato lungo tutta la catena: il flusso
+    pubblicato dal nodo **conteneva** l'audio, ma coi tempi spostati di 36 secondi indietro rispetto
+    al video, e il registratore fmp4 di MediaMTX butta via quello che cade prima dell'inizio del
+    file. Gli spezzoni uscivano con la traccia annunciata e nessun campione dentro; Mirto li copiava
+    fedelmente e montava clip mute.
+
+    36 s su 367.588 (il muxer era in piedi da quattro giorni) fanno 98 parti per milione: la
+    differenza di velocità fra il quarzo della camera e l'orologio di sistema. Tre diagnosi sono
+    state **scartate provandole**, e per questo la rete di sicurezza non è appesa alla causa: non era
+    il montaggio della clip (il taglio riesce e porta l'audio quando c'è), non era il comando del
+    muxer (rifatto a mano tiene il 100%), non era il microfono che perde pezzi (riprodotto su un
+    banco con MediaMTX vera: ffmpeg riempie i buchi).
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        import mirto_node.recording as R
+
+        self.R = R
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    # --- la cura: l'audio insegue il video -----------------------------------------------
+    def test_the_audio_chases_the_video_instead_of_drifting_away(self):
+        from mirto_node.flusso_audio import comando
+
+        cmd = comando("ffmpeg", "rtsp://dentro/cam", "rtsp://dentro/cam-audio")
+        filtro = cmd[cmd.index("-af") + 1] if "-af" in cmd else ""
+        self.assertIn("aresample", filtro,
+                      "senza ricampionare, l'audio segue il proprio orologio e dopo giorni scappa")
+        self.assertIn("async", filtro,
+                      "«async» è quello che fa inseguire i tempi del video: aresample da solo non basta")
+
+    # --- lo stderr, letto mentre il processo vive ----------------------------------------
+    class FintaMicInfinita:
+        def __init__(self, fermati):
+            self.fermati = fermati
+
+        def stream(self, stop=None):
+            while not self.fermati.is_set():
+                yield b"\0" * 320
+
+    def test_it_reads_what_ffmpeg_says_while_it_is_still_alive(self):
+        """Il difetto vero: fino al 19/12 lo stderr si leggeva solo da morto, e questo muxer non
+        moriva mai. Quattro giorni di avvisi che nessuno ha letto, e un tubo che si riempie."""
+        from mirto_node.flusso_audio import FlussoConAudio
+
+        fermati = threading.Event()
+        processi = []
+
+        def popen(cmd, **kw):
+            p = IlFlussoConAudioTest.FintoProcesso(cmd, righe=[b"non-monotonous DTS\n", b"roba\n"])
+            processi.append(p)
+            return p
+
+        f = FlussoConAudio("rtsp://u:p@h/cam", "rtsp://u:p@h/cam-audio",
+                           self.FintaMicInfinita(fermati), popen=popen, attesa=0.01)
+        filo = threading.Thread(target=f._un_giro, daemon=True)   # noqa: SLF001
+        filo.start()
+        self.assertTrue(self._attendi(processi), "nessuno ha letto lo stderr")
+        self.assertIn("non-monotonous DTS", " ".join(f.ultime_righe),
+                      "le righe si leggono MENTRE il processo vive, non quando muore")
+        self.assertTrue(processi[0].poll() is None,
+                        "e il processo è ancora vivo: è il caso che non si sapeva leggere")
+        fermati.set()
+        f.stop()
+        filo.join(timeout=5)
+
+    def _attendi(self, processi):
+        for _ in range(50):
+            if processi:
+                return processi[0].letto_fino_in_fondo.wait(timeout=5)
+            time.sleep(0.1)
+        return False
+
+    def test_it_keeps_the_last_lines_not_all_of_them(self):
+        from mirto_node.flusso_audio import FlussoConAudio, RIGHE_TENUTE
+
+        fermati = threading.Event()
+        processi = []
+        tante = [f"riga {i}\n".encode() for i in range(RIGHE_TENUTE * 3)]
+
+        def popen(cmd, **kw):
+            p = IlFlussoConAudioTest.FintoProcesso(cmd, righe=list(tante))
+            processi.append(p)
+            return p
+
+        f = FlussoConAudio("rtsp://u:p@h/cam", "rtsp://u:p@h/cam-audio",
+                           self.FintaMicInfinita(fermati), popen=popen, attesa=0.01)
+        filo = threading.Thread(target=f._un_giro, daemon=True)   # noqa: SLF001
+        filo.start()
+        self._attendi(processi)
+        self.assertLessEqual(len(f.ultime_righe), RIGHE_TENUTE, "non si fa un archivio del rumore")
+        self.assertIn(f"riga {RIGHE_TENUTE * 3 - 1}", " ".join(f.ultime_righe),
+                      "ma le ULTIME si tengono: sono quelle che dicono cosa sta succedendo adesso")
+        fermati.set()
+        f.stop()
+        filo.join(timeout=5)
+
+    def test_riaggancia_makes_it_start_over(self):
+        from mirto_node.flusso_audio import FlussoConAudio
+
+        processi = []
+
+        def popen(cmd, **kw):
+            p = IlFlussoConAudioTest.FintoProcesso(cmd, righe=[])
+            processi.append(p)
+            return p
+
+        f = FlussoConAudio("rtsp://u:p@h/cam", "rtsp://u:p@h/cam-audio",
+                           IlFlussoConAudioTest.FintoMic(), popen=popen, attesa=0.01)
+        f._un_giro()                      # noqa: SLF001
+        f.riaggancia()
+        self.assertTrue(processi[0].ucciso, "riagganciare vuol dire far ripartire il muxer")
+
+    # --- la rete di sicurezza: guarda il prodotto ----------------------------------------
+    class FlussoFinto:
+        def __init__(self):
+            self.riagganci = 0
+            self.da = 0.0       # come il vero: da quando pubblica senza interruzioni
+
+        def attivo(self):
+            return True
+
+        def riaggancia(self):
+            self.riagganci += 1
+
+    def registratore(self, muto: bool, quanti_spezzoni: int = 3):
+        """Un registratore che sta registrando il percorso con l'audio, e un giudizio già pronto
+        su cosa c'è dentro ai file: la prova decide se gli spezzoni sono muti, non ffmpeg."""
+        R = self.R
+        rec = R.NodeRecorder({"attiva": True, "disco": ""}, api=NodeRecordingTest.FakeApi(state=True),
+                             flusso=self.FlussoFinto())
+        rec.root = self.d / "reg"
+        rec.folder = rec.root / R.AUDIO_PATH
+        rec.percorso = R.AUDIO_PATH
+        rec.recording = True
+        rec.folder.mkdir(parents=True, exist_ok=True)
+        for i in range(quanti_spezzoni):
+            p = rec.folder / time.strftime("%Y%m%d-%H%M%S.mp4", time.gmtime(1_700_000_000 + i * 60))
+            p.write_bytes(b"x" * 5000)
+        self.guardati = []
+
+        def guarda(spezzone):
+            self.guardati.append(Path(spezzone).name)
+            return not muto
+
+        rec._c_e_del_suono = guarda       # noqa: SLF001
+        return rec
+
+    def _due_volte_muto(self, rec):
+        """Due giudizi muti a dieci minuti l'uno dall'altro: quello che serve per toccare."""
+        for _ in range(2):
+            rec._audio_guardato = 0.0            # noqa: SLF001  (come se fossero passati)
+            rec._controlla_che_l_audio_ci_sia()  # noqa: SLF001
+
+    def test_segments_that_stay_mute_make_the_muxer_start_over(self):
+        rec = self.registratore(muto=True)
+        self._due_volte_muto(rec)
+        self.assertEqual(rec.flusso.riagganci, 1, "spezzoni muti che durano: il muxer deve ripartire")
+        self.assertTrue(rec.audio_muto)
+
+    def test_a_segment_with_sound_is_left_alone(self):
+        rec = self.registratore(muto=False)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(rec.flusso.riagganci, 0, "l'audio c'è: non si tocca niente")
+        self.assertFalse(rec.audio_muto)
+
+    def test_it_looks_at_the_last_CLOSED_segment_not_the_one_being_written(self):
+        rec = self.registratore(muto=True, quanti_spezzoni=3)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        tutti = sorted(p.name for p in rec.folder.glob("*.mp4"))
+        self.assertEqual(self.guardati, [tutti[-2]],
+                         "l'ultimo lo sta ancora scrivendo MediaMTX: guardarci dentro direbbe di "
+                         "un file a metà")
+
+    def test_with_a_single_segment_it_waits(self):
+        rec = self.registratore(muto=True, quanti_spezzoni=1)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(self.guardati, [], "uno solo vuol dire che è ancora aperto")
+        self.assertEqual(rec.flusso.riagganci, 0)
+
+    def test_it_does_not_start_over_twice_in_a_row(self):
+        rec = self.registratore(muto=True)
+        self._due_volte_muto(rec)
+        self._due_volte_muto(rec)
+        self.assertEqual(rec.flusso.riagganci, 1,
+                         "riagganciare costa qualche secondo di registrazione: se non ha funzionato "
+                         "la prima volta, insistere ogni dieci minuti è peggio del difetto")
+
+    def test_it_checks_again_after_half_an_hour(self):
+        rec = self.registratore(muto=True)
+        self._due_volte_muto(rec)
+        rec._ultimo_riaggancio = rec.clock() - self.R.RIAGGANCIO_NON_PRIMA_DI - 1   # noqa: SLF001
+        self._due_volte_muto(rec)
+        self.assertEqual(rec.flusso.riagganci, 2, "passata la mezz'ora, ci riprova")
+
+    def test_it_does_not_look_more_often_than_every_ten_minutes(self):
+        rec = self.registratore(muto=False)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(len(self.guardati), 1,
+                         "far girare ffmpeg a ogni giro del registratore su un 3B si sente")
+
+    def test_it_only_watches_the_path_that_carries_audio(self):
+        rec = self.registratore(muto=True)
+        rec.percorso = self.R.CAMERA_PATH        # audio spento: si registra il video e basta
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(self.guardati, [], "su un percorso senza audio non c'è niente da pretendere")
+        self.assertEqual(rec.flusso.riagganci, 0)
+
+    def test_an_announced_but_empty_track_counts_as_mute(self):
+        """La bugia che ha tenuto tutti tranquilli quattro giorni: gli spezzoni dicevano
+        «Audio: aac, 16000 Hz, mono» e sotto non avevano quasi niente. Chi guarda l'intestazione
+        risponde di si' ogni volta, e per quattro giorni ha risposto di si'."""
+        rec = self.registratore(muto=False)
+        f = self._mp4("annunciato-vuoto.mp4", secondi=6, audio="vuoto")
+        import shutil as _sh
+        import subprocess as _sp
+
+        righe = _sp.run([_sh.which("ffmpeg"), "-hide_banner", "-i", str(f)],
+                        capture_output=True, text=True).stderr
+        self.assertIn("Audio:", righe, "il file deve ANNUNCIARE una traccia audio")
+        suono = rec.__class__._c_e_del_suono(rec, f)        # noqa: SLF001
+        self.assertIsNotNone(suono, "sei secondi di video non sono un mozzicone")
+
+    def test_without_ffmpeg_the_net_says_nothing_instead_of_guessing(self):
+        rec = self.registratore(muto=False)
+        spezzone = sorted(rec.folder.glob("*.mp4"))[0]
+        with unittest.mock.patch.object(self.R.shutil, "which", lambda _n: None):
+            self.assertIsNone(rec.__class__._c_e_del_suono(rec, spezzone),   # noqa: SLF001
+                              "senza ffmpeg non si può dire: «non lo so» non è «è muto»")
+
+    def test_an_unreadable_answer_does_not_restart_anything(self):
+        rec = self.registratore(muto=True)
+        rec._c_e_del_suono = lambda _s: None     # noqa: SLF001
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(rec.flusso.riagganci, 0,
+                         "su «non lo so» non si riaggancia: si riaggancia su «è muto»")
+
+    def test_if_the_net_explodes_the_recorder_keeps_going(self):
+        rec = self.registratore(muto=True)
+
+        def esplode():
+            raise RuntimeError("niente riaggancio")
+
+        rec.flusso.riaggancia = esplode
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001  (non deve sollevare)
+
+    def test_the_node_tells_mirto_that_the_segments_are_mute(self):
+        """«Attivo» non vuol dire «si sente». Per quattro giorni il nodo ha risposto attivo: sì a
+        chiunque chiedesse, mentre consegnava spezzoni vuoti."""
+        import mirto_node.server as S
+
+        class FintoRegistratore:
+            audio_muto = True
+
+        stato = S.Node.audio_reg_state(type("App", (), {
+            "rec_cfg": staticmethod(lambda: {"audio": True}),
+            "set_rec_cfg": None,
+            "flusso": type("F", (), {"status": staticmethod(lambda: {"attivo": True, "da_s": 367588})})(),
+            "mic": object(),
+            "recorder": FintoRegistratore(),
+        })())
+        self.assertTrue(stato.get("attivo"), "il muxer pubblica davvero: quello resta vero")
+        self.assertTrue(stato.get("muto"), "...e va detto lo stesso che negli spezzoni non si sente niente")
+        self.assertIn("non si sente", stato.get("perche", ""))
+
+    def test_a_node_that_records_sound_says_nothing_about_being_mute(self):
+        import mirto_node.server as S
+
+        class FintoRegistratore:
+            audio_muto = False
+
+        stato = S.Node.audio_reg_state(type("App", (), {
+            "rec_cfg": staticmethod(lambda: {"audio": True}),
+            "set_rec_cfg": None,
+            "flusso": type("F", (), {"status": staticmethod(lambda: {"attivo": True})})(),
+            "mic": object(),
+            "recorder": FintoRegistratore(),
+        })())
+        self.assertNotIn("muto", stato, "quando si sente, non si avvisa di niente")
+
+    # --- il giudizio su file VERI, non su un finto ---------------------------------------
+    # Il 19/12 la rete di sicurezza ha riagganciato un muxer che funzionava, e le clip sono
+    # tornate mute. Il motivo sta qui: le prove del ciclo sostituiscono `_c_e_del_suono` con un
+    # finto, quindi il giudizio vero -- quello che incontra i file veri, mozziconi compresi --
+    # non era provato da nessuna parte. Queste prove lo mettono davanti a file costruiti apposta.
+    def _mp4(self, nome, secondi=6, audio="pieno"):
+        """Un mp4 vero. `audio`: «pieno», «vuoto» (traccia annunciata e nessun campione), «niente»."""
+        import shutil as _sh
+        import subprocess as _sp
+
+        ff = _sh.which("ffmpeg")
+        if not ff:
+            self.skipTest("senza ffmpeg non si puo' giudicare un file vero")
+        f = self.d / nome
+        cmd = [ff, "-v", "error", "-y", "-f", "lavfi", "-i",
+               f"testsrc=size=320x240:rate=15:duration={secondi}"]
+        if audio == "pieno":
+            cmd += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={secondi}", "-c:a", "aac"]
+        elif audio == "vuoto":
+            # la traccia c'e' e dura un battito: e' il file che il nodo scriveva coi tempi sfasati
+            cmd += ["-f", "lavfi", "-i", "sine=frequency=440:duration=0.05", "-c:a", "aac"]
+        cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-t", str(secondi), str(f)]
+        _sp.run(cmd, check=True, capture_output=True)
+        return f
+
+    def test_a_real_segment_with_sound_is_judged_as_having_sound(self):
+        rec = self.registratore(muto=False)
+        f = self._mp4("pieno.mp4")
+        self.assertIs(rec.__class__._c_e_del_suono(rec, f), True)       # noqa: SLF001
+
+    def test_a_real_segment_without_an_audio_track_is_mute(self):
+        rec = self.registratore(muto=False)
+        f = self._mp4("senza.mp4", audio="niente")
+        self.assertIs(rec.__class__._c_e_del_suono(rec, f), False,      # noqa: SLF001
+                      "sul percorso col microfono, una traccia che non c'e' e' muto")
+
+    def test_a_restart_stub_is_not_judged_at_all(self):
+        """**La regressione del 19/12.** MediaMTX, quando lo riavviano, lascia uno spezzone di
+        pochi decimi. Giudicarlo muto e' vero e inutile -- e caro: fa riagganciare un muxer che
+        stava lavorando, la registrazione passa al percorso senza microfono, e le clip tornano
+        mute. Era lo stesso errore che avevo gia' corretto nello script di diagnosi, e non qui."""
+        rec = self.registratore(muto=False)
+        f = self._mp4("mozzicone.mp4", secondi=1, audio="niente")
+        self.assertIsNone(rec.__class__._c_e_del_suono(rec, f),         # noqa: SLF001
+                          "un mozzicone non si giudica: «non lo so», non «e' muto»")
+
+    def test_one_mute_segment_is_not_enough_to_touch_anything(self):
+        """Riagganciare costa qualche minuto di registrazione senza microfono: un caso isolato
+        non lo merita. Due giudizi uguali a dieci minuti l'uno dall'altro distinguono un difetto
+        che dura."""
+        rec = self.registratore(muto=True)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(rec.flusso.riagganci, 0, "ha toccato il muxer al primo spezzone muto")
+        self.assertTrue(rec.audio_muto, "...ma lo dice subito, che e' un'altra cosa")
+        rec._audio_guardato = 0.0                # noqa: SLF001
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(rec.flusso.riagganci, 1, "due di fila invece sono un difetto che dura")
+
+    def test_a_segment_with_sound_clears_the_count(self):
+        rec = self.registratore(muto=True)
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        rec._c_e_del_suono = lambda _s: True     # noqa: SLF001
+        rec._audio_guardato = 0.0                # noqa: SLF001
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        rec._c_e_del_suono = lambda _s: False    # noqa: SLF001
+        rec._audio_guardato = 0.0                # noqa: SLF001
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(rec.flusso.riagganci, 0,
+                         "muto, poi pieno, poi muto: non sono due di fila")
+
+    def test_a_newborn_muxer_is_left_alone(self):
+        """Appena riparte, lo spezzone in archivio e' ancora quello di prima: giudicarlo vuol
+        dire giudicare il muxer vecchio, e riagganciare quello nuovo per colpa sua."""
+        rec = self.registratore(muto=True)
+        rec.flusso.da = rec.clock() - 10
+        rec._controlla_che_l_audio_ci_sia()      # noqa: SLF001
+        self.assertEqual(self.guardati, [], "ha giudicato un muxer appena nato")
+        self.assertEqual(rec.flusso.riagganci, 0)
+
+    def test_an_unreadable_file_is_not_called_mute(self):
+        """Un file che non si apre non e' «muto», e' «non lo so»: chiamarlo muto farebbe
+        riagganciare il muxer per un disco che fa i capricci o per un file a meta'."""
+        rec = self.registratore(muto=False)
+        import shutil as _sh
+
+        if not _sh.which("ffmpeg"):
+            self.skipTest("senza ffmpeg non si puo' giudicare un file")
+        rotto = self.d / "rotto.mp4"
+        rotto.write_bytes(b"questo non e' un mp4" * 20000)
+        self.assertIsNone(rec.__class__._c_e_del_suono(rec, rotto),     # noqa: SLF001
+                          "su un file illeggibile si dice «non lo so», non «e' muto»")

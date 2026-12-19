@@ -78,18 +78,42 @@ class SchedaSmartHome(QWidget):
         self.acceso = QCheckBox(_('Usa la domotica di casa (MQTT)'))
         self.acceso.setChecked(bool(dati.get("enabled")))
         fuori.addWidget(self.acceso)
-        fuori.addWidget(self._riga_del_broker(dati))
+
+        # **Tutto il resto sta sotto la spunta.** Marco, 19/12: «voglio che al click della checkbox
+        # "usa la domotica" venga mostrato il resto dell'interfaccia». Prima la scheda si apriva con
+        # broker, pulsante di ricerca, elenchi e spiegazioni tutti in vista anche a chi la domotica
+        # non la usa -- cioè quasi tutti: una pagina piena di roba da configurare che chiede di
+        # essere capita prima di poter dire «non mi serve».
+        self.resto = QWidget()
+        dentro = QVBoxLayout(self.resto)
+        dentro.setContentsMargins(0, 0, 0, 0)
+        dentro.setSpacing(6)
+        dentro.addWidget(self._riga_del_broker(dati))
         self.cerca_btn = primary_button(_('  Cerca i dispositivi di casa'))
         self.cerca_btn.setIcon(T.icon("wifi", "#FFFFFF", 20))
         self.cerca_btn.clicked.connect(self.collega)
-        fuori.addWidget(self.cerca_btn)
+        dentro.addWidget(self.cerca_btn)
         self.stato = QLabel()
         self.stato.setWordWrap(True)
-        fuori.addWidget(self.stato)
-        fuori.addLayout(self._corpo(), 1)
-        fuori.addWidget(self._racconto(dati))
-        fuori.addWidget(self._pronto())
+        dentro.addWidget(self.stato)
+        dentro.addLayout(self._corpo(), 1)
+        dentro.addWidget(self._racconto(dati))
+        dentro.addWidget(self._pronto())
+        fuori.addWidget(self.resto, 1)
+        fuori.addStretch(0)
+
+        self.acceso.toggled.connect(self._mostra_il_resto)
+        self._mostra_il_resto(self.acceso.isChecked())
         self._mostra_adesso()
+
+    def _mostra_il_resto(self, acceso: bool) -> None:
+        """La spunta apre e chiude la configurazione.
+
+        Si nasconde e basta: **non si disfa niente**. Chi toglie la spunta per sbaglio e la rimette
+        ritrova l'indirizzo del broker dove l'aveva lasciato, e i dispositivi adottati restano
+        adottati -- quello che si salva lo decide `valori()`, non quello che si vede.
+        """
+        self.resto.setVisible(bool(acceso))
 
     # --- i pezzi --------------------------------------------------------------
     def _riga_del_broker(self, dati: dict) -> QWidget:

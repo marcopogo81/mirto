@@ -567,3 +567,58 @@ class LaSchedaDelBrokerSiPuoTogliereTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaConfigurazioneStaSottoLaSpuntaTest(unittest.TestCase):
+    """Marco, 19/12: *«voglio che al click della checkbox "usa la domotica" venga mostrato il resto
+    dell'interfaccia»*.
+
+    Prima la scheda si apriva con broker, pulsante di ricerca, elenchi e spiegazioni tutti in vista
+    anche a chi la domotica non la usa -- cioè quasi tutti: una pagina piena di roba da configurare
+    che chiede di essere capita prima di poter dire «non mi serve».
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è scheda da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _scheda(self, acceso: bool):
+        from PySide6.QtWidgets import QLineEdit
+
+        from mirto.gui.smarthome_ui import SchedaSmartHome
+
+        cfg = ConfigFinta({"smarthome": {"enabled": acceso, "host": "192.168.1.10", "port": 1883}})
+        scheda = SchedaSmartHome(cfg, SegretiFinti(), QLineEdit())
+        self.addCleanup(scheda.deleteLater)
+        self.addCleanup(lambda: scheda.domotica.stop())
+        return scheda
+
+    def test_spenta_la_configurazione_non_si_vede(self):
+        scheda = self._scheda(False)
+        self.assertTrue(scheda.resto.isHidden(),
+                        "la scheda si apre con tutta la configurazione in vista anche senza la spunta")
+
+    def test_accesa_la_configurazione_si_vede(self):
+        scheda = self._scheda(True)
+        self.assertFalse(scheda.resto.isHidden(), "con la domotica accesa la configurazione resta nascosta")
+
+    def test_la_spunta_apre_e_chiude(self):
+        scheda = self._scheda(False)
+        scheda.acceso.setChecked(True)
+        self.assertFalse(scheda.resto.isHidden(), "spuntando la casella non è comparso niente")
+        scheda.acceso.setChecked(False)
+        self.assertTrue(scheda.resto.isHidden(), "togliendo la spunta è rimasto tutto in vista")
+
+    def test_chiudendola_non_si_perde_quello_che_c_era(self):
+        """Si nasconde e basta: chi toglie la spunta per sbaglio e la rimette ritrova il suo broker."""
+        scheda = self._scheda(True)
+        scheda.host.setText("192.168.1.77")
+        scheda.acceso.setChecked(False)
+        scheda.acceso.setChecked(True)
+        self.assertEqual(scheda.host.text(), "192.168.1.77", "l'indirizzo del broker è stato perso")
+        self.assertEqual(scheda.valori()["host"], "192.168.1.77")

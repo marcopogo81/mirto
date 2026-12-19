@@ -651,3 +651,38 @@ class UnGuastoNonSiTaceMaiTest(unittest.TestCase):
         pezzo = sorgente[sorgente.index("RecordingManager("):][:400] if "RecordingManager(" in sorgente else ""
         self.assertIn("notify_salute", pezzo,
                       f"il registratore avvisa dal canale che tace a protezione spenta: {riga.strip()}")
+
+
+class LAudioDiTelegramPortaLaDataTest(unittest.TestCase):
+    """Marco, 19/12: *«il file audio non aveva la data come il video»*.
+
+    Un video e un suono che arrivano nella stessa chat senza l'ora si confondono fra loro il
+    giorno dopo, e il senso di un rumore è quasi tutto nel quando.
+    """
+
+    class ConMicrofono(BotHandlers):
+        def listen(self, seconds: int):
+            return (b"RIFF0000", "audio/wav")
+
+    def _manda(self):
+        api = FakeAPI()
+        bot = TelegramBot(api, "-1009999", [1], self.ConMicrofono())
+        bot.handle_update({"message": {"chat": {"id": 5}, "from": {"id": 1}, "text": "/ascolta 10"}})
+        return [c for c in api.calls if c[0] == "sendAudio"]
+
+    def test_il_file_audio_arriva(self):
+        mandati = self._manda()
+        self.assertEqual(len(mandati), 1, "l'audio non è stato mandato")
+
+    def test_la_didascalia_porta_la_data_di_oggi(self):
+        _m, params, _f = self._manda()[0]
+        oggi = time.strftime("%d/%m/%Y")
+        self.assertIn(oggi, params["caption"], f"niente data nella didascalia: {params['caption']!r}")
+
+    def test_la_didascalia_porta_anche_l_ora(self):
+        _m, params, _f = self._manda()[0]
+        self.assertRegex(params["caption"], r"\d{2}:\d{2}:\d{2}", "niente orario nella didascalia")
+
+    def test_dice_ancora_quanti_secondi(self):
+        _m, params, _f = self._manda()[0]
+        self.assertIn("10", params["caption"])

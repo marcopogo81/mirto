@@ -459,7 +459,13 @@ class TelegramBot:
             clip = h.listen(min(max(secs, 5), 120))
             if clip:
                 data, mime = clip
-                self.api.call("sendAudio", {"chat_id": chat_id, "caption": _('Audio dal nodo ({secs} s)', secs=secs)},
+                # **La data c'è anche qui.** Marco, 19/12: «il file audio non aveva la data come il
+                # video». Un video e un suono che arrivano nella stessa chat senza l'ora si
+                # confondono fra loro il giorno dopo, e il senso di un rumore è quasi tutto nel
+                # quando. Stesso formato della clip, perché si leggono uno sotto l'altro.
+                quando = time.strftime("%d/%m/%Y %H:%M:%S")
+                self.api.call("sendAudio", {"chat_id": chat_id,
+                                            "caption": _('🎙 Audio dal nodo – {secs} s – {when}', secs=secs, when=quando)},
                               files={"audio": ("ascolto.wav" if "wav" in mime else "ascolto.ogg", data, mime)})
             else:
                 self._reply(chat_id, _('Audio non disponibile.'))

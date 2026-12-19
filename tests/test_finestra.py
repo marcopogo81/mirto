@@ -544,3 +544,58 @@ class LaFinestraDelRecintoTest(unittest.TestCase):
         self.assertIsNotNone(dove)
         self.assertTrue(_dentro(dove[0], dove[1], schermo),
                         "«Mirto guarda qui» e' finito nella parte che Mirto non guarda")
+
+
+class IlSalutoDiChiusuraDiceLaVeritaTest(unittest.TestCase):
+    """Marco, 19/12: «le camere restano spente finché non riapri» è sbagliato con un nodo.
+
+    Chiudendo Mirto si fermano avvisi e azioni; se l'archivio lo tiene il nodo, **la registrazione
+    no**. Dire il contrario vuol dire spaventare per niente chi ha messo il nodo -- o convincerlo a
+    lasciare il computer acceso per una cosa che il nodo fa da solo.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _saluto(self, camere):
+        from mirto.gui.app import MainWindow
+
+        finestra = MainWindow.__new__(MainWindow)
+        finestra.core = type("Core", (), {
+            "recording": type("R", (), {"registrano_anche_senza_mirto": staticmethod(lambda: camere)})()})()
+        return MainWindow._saluto_di_chiusura(finestra)        # noqa: SLF001
+
+    def test_col_nodo_non_dice_che_le_camere_si_spengono(self):
+        testa, coda = self._saluto(["Porta"])
+        tutto = f"{testa} {coda}"
+        self.assertNotIn("spente", tutto, f"promette ancora camere spente: {tutto!r}")
+        self.assertIn("Porta", coda, "non dice quale camera continua")
+        self.assertIn("nodo", coda)
+
+    def test_senza_nodo_il_messaggio_resta_quello_di_prima(self):
+        testa, coda = self._saluto([])
+        self.assertIn("spente", coda, "chi registra sul Mac deve sapere che si ferma tutto")
+
+    def test_piu_camere_si_elencano(self):
+        _testa, coda = self._saluto(["Porta", "Cucina"])
+        self.assertIn("Porta", coda)
+        self.assertIn("Cucina", coda)
+
+    def test_se_la_domanda_esplode_si_chiude_lo_stesso(self):
+        from mirto.gui.app import MainWindow
+
+        finestra = MainWindow.__new__(MainWindow)
+
+        def rotta():
+            raise RuntimeError("niente registrazione")
+
+        finestra.core = type("Core", (), {
+            "recording": type("R", (), {"registrano_anche_senza_mirto": staticmethod(rotta)})()})()
+        testa, coda = MainWindow._saluto_di_chiusura(finestra)   # noqa: SLF001
+        self.assertTrue(testa and coda, "senza risposta non ha nemmeno salutato")

@@ -7,12 +7,64 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
-## [0.5.0] – 2026-12-18
+## [0.5.0] – 2026-12-19
 
 ### Found by using it
 
 A week of running 0.4.0 on a real house. Every entry below starts with something that did not work
 when Marco needed it, and most of them had been broken for longer than anyone had noticed.
+
+- **The SmartHome settings page keeps its configuration under the checkbox.** It used to open with
+  the broker, the search button, the device lists and the explanations all in view, to everyone —
+  including the many who do not use home automation and had to understand a page full of settings
+  before being able to say "not for me". Unticking hides, it does not undo: the broker address
+  stays where it was and adopted devices stay adopted.
+- **The audio in the node's recordings no longer drifts away until it is gone.** Marco, 19 December:
+  *"the video that arrives on Telegram has no audio."* Measured along the whole chain, stage by
+  stage: the stream the node publishes **did** contain the audio, but with its timestamps 36 seconds
+  *behind* the video, and MediaMTX's fmp4 recorder discards whatever falls before the start of the
+  file. The segments were written with the track announced and not one sample in it; Mirto copied
+  them faithfully and cut mute clips, with nothing to notice it by.
+  36 seconds out of 367,588 — the muxer had been up for four days — is 98 parts per million: the
+  difference in speed between the camera's crystal, which timestamps the video, and the system
+  clock, which timestamps the audio. Neither is wrong; they are simply not the same clock.
+  `aresample=async` now resamples the audio just enough to **chase** the video's timing, instead of
+  letting it run away. Underneath it, the recorder watches **the product**, not the symptom: every
+  ten minutes it decodes the last closed segment, and if the announced track turns out to be empty it
+  has the muxer start over. That net is not pinned to the cause, because three diagnoses were thrown
+  out by testing them that day — it was not the clip assembly, not the muxer's command, not the
+  microphone dropping chunks. A net pinned to a cause only holds while the cause stays the same.
+  That net bit back the same afternoon, and the fix is part of this entry: it judged a **stub** —
+  the few tenths of a second MediaMTX leaves behind whenever it is restarted — as mute, restarted a
+  muxer that was working, recording fell back to the path without the microphone, and the clips went
+  silent again. It now measures the video's **duration**, not the file's size (a low-bitrate camera
+  writes minute-long segments smaller than a good camera's stub, and a size threshold would have
+  switched the net off exactly where it is needed), requires two mute verdicts ten minutes apart
+  before touching anything, and leaves a newborn muxer alone. The reason it slipped through: every
+  test of the loop replaced the verdict with a fake, so the real judgement — the one that meets real
+  files — was tested nowhere. It now faces files built on purpose: full, announced-but-empty, no
+  track at all, a restart stub, and an unreadable file.
+  Two things that kept everyone calm for four days are gone too: ffmpeg's complaints are now read
+  **while it is still running** (they used to be read only once it died, and this one never died —
+  a pipe that fills also blocks whoever writes to it), and "mute segments" is now something the node
+  can say out loud in its status, instead of a state that existed where nobody could see it.
+- **Closing Mirto no longer claims the cameras go dark when a node holds the archive.** It used to
+  say "cameras stay off until you reopen it" to everybody. With a node recording on its own, that
+  is false twice over: closing Mirto stops the alerts and the actions, not the recording — and the
+  lie was aimed at exactly the person who had done the most important thing. Now the farewell names
+  the cameras that keep going, and says the videos will be there on reopening. Whoever records on
+  the Mac still gets the old warning, because for them it is true.
+  The question it asks is "is the node recording?", not "whose archive is it?" — the first version
+  asked the latter and Marco threw it out the same afternoon, looking at his own screen: *"if the
+  node is recording, it's wrong."* Whose archive it is, is a **decision** about who should record
+  first, and at that moment it said "the Mac" while the Mac's recorder had been stuck for days and
+  the node was writing a segment a minute. A node with recording on writes its segments **always**,
+  even while the Mac holds the archive; closing Mirto does not stop it. A node that has not said so
+  does not count as a yes: promising that a camera keeps recording is a promise someone leans on
+  while leaving the house.
+- **The audio file sent by Telegram carries its date**, in the same format as a clip. A video and a
+  sound arriving in the same chat without the time are indistinguishable the next day, and most of
+  the meaning of a noise is in the when.
 
 - **The mirror now looks back as far as the node actually keeps, not a fixed three hours.** Marco
   deliberately shut the laptop for a night to test the recovery, and in the morning the night was

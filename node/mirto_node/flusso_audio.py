@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 RATE = 16000
 ATTESA_RIPARTENZA = 5.0      # dopo una caduta: tanto basta se la camera stava riavviandosi
 AUDIO_BITRATE = "64k"        # una voce a 16 kHz mono: di più non aggiunge niente da sentire
+RIGHE_TENUTE = 20            # le ultime righe di ffmpeg: quello che serve a capire, non un archivio
 
 
 def comando(ffmpeg: str, camera_url: str, destinazione: str, rate: int = RATE) -> list[str]:
@@ -49,11 +50,29 @@ def comando(ffmpeg: str, camera_url: str, destinazione: str, rate: int = RATE) -
     questo ffmpeg li numererebbe come se arrivassero a velocità perfetta — un ritardo che cresce per
     tutta la durata della registrazione. Marcati all'arrivo, l'errore resta quello della strada fra
     ``arecord`` e qui, cioè i centesimi di secondo.
+
+    ``aresample=async`` è la cura di un difetto che ci ha messo quattro giorni a farsi vedere, e che
+    nel frattempo ha consegnato clip mute. Marco, 19/12: *«il video lato Telegram arriva senza
+    audio»*. Misurato lungo tutta la catena: il flusso pubblicato **conteneva** l'audio, ma coi tempi
+    spostati di 36 secondi *indietro* rispetto al video, e il registratore di MediaMTX — che scrive
+    fmp4 — butta via quello che cade prima dell'inizio del file. Traccia annunciata, nessun campione:
+    e Mirto, che quegli spezzoni li copia fedelmente, montava clip mute senza avere niente da cui
+    accorgersene.
+
+    Trentasei secondi su 367.588 fanno 98 parti per milione: è la differenza di velocità fra due
+    orologi che qui si incontrano, il quarzo della camera (che marca il video) e l'orologio di
+    sistema (che marca l'audio). Nessuno dei due sbaglia: semplicemente non sono lo stesso. Riavviare
+    il muxer rimetteva l'audio al suo posto — provato — perché azzerava la differenza accumulata,
+    non perché togliesse la causa. ``async`` fa quello che serve davvero: ricampiona l'audio quel
+    tanto che basta per **inseguire** i tempi del video, in continuazione, invece di lasciarlo
+    scappare. Un millesimo di secondo per volta, che nessuno sente; quattro giorni di quei
+    millesimi, che svuotavano la traccia.
     """
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats",
             "-rtsp_transport", "tcp", "-i", camera_url,
             "-use_wallclock_as_timestamps", "1", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
             "-map", "0:v:0", "-c:v", "copy", "-map", "1:a:0", "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-af", "aresample=async=1:first_pts=0",
             "-f", "rtsp", "-rtsp_transport", "tcp", destinazione]
 
 
@@ -71,6 +90,8 @@ class FlussoConAudio:
         self._proc = None
         self.errore = ""
         self.da = 0.0            # da quando sta pubblicando senza interruzioni (0 = non pubblica)
+        self.ultime_righe: list[str] = []   # quello che ffmpeg ha detto, mentre lo diceva
+        self._lock_righe = threading.Lock()
 
     # --- fuori ----------------------------------------------------------------
     def start(self) -> "FlussoConAudio":
@@ -128,6 +149,7 @@ class FlussoConAudio:
         self.errore = ""
         self.da = self.clock()
         log.info("Flusso con audio: pubblico su %s", self.destinazione)
+        self._ascolta_le_lamentele(proc)
         try:
             for pezzo in self.mic.stream(self._stop):
                 if proc.poll() is not None:
@@ -144,14 +166,54 @@ class FlussoConAudio:
         if proc.poll() not in (None, 0) and not self._stop.is_set():
             raise RuntimeError(self._perche_e_morto(proc))
 
+    def _ascolta_le_lamentele(self, proc) -> None:
+        """Svuota lo ``stderr`` del muxer **mentre vive**, e tiene da parte le ultime righe.
+
+        Fino al 19/12 lo ``stderr`` si leggeva solo in ``_perche_e_morto``, cioè quando il processo
+        era già finito. Un muxer che non muore mai — e questo è rimasto in piedi quattro giorni —
+        voleva dire due cose, tutte e due brutte: che nessuno leggeva quello che ffmpeg aveva da
+        dire proprio mentre consegnava clip mute, e che quel tubo si sarebbe riempito. Una pipe tiene
+        una sessantina di kilobyte: riempita, ffmpeg si blocca nello scrivere l'avviso successivo, e
+        un muxer bloccato resta «attivo» agli occhi di chiunque guardi il solo ``poll()``.
+
+        Le righe si tengono (le ultime, non tutte: non si fa un archivio di un rumore) perché sono
+        quello che resta da leggere quando qualcosa non torna e il processo è ancora lì.
+        """
+        if proc.stderr is None:
+            return
+
+        def leggi():
+            try:
+                for riga in iter(proc.stderr.readline, b""):
+                    detto = riga.decode(errors="replace").strip()
+                    if not detto:
+                        continue
+                    with self._lock_righe:
+                        self.ultime_righe.append(detto[:200])
+                        del self.ultime_righe[:-RIGHE_TENUTE]
+                    log.info("Flusso con audio, ffmpeg dice: %s", detto[:200])
+            except (OSError, ValueError):   # il tubo si chiude quando il processo finisce
+                pass
+
+        threading.Thread(target=leggi, name="flusso-audio-lamentele", daemon=True).start()
+
     def _perche_e_morto(self, proc) -> str:
-        err = b""
-        try:
-            err = proc.stderr.read() if proc.stderr else b""
-        except Exception:  # noqa: BLE001
-            pass
-        detto = err.decode(errors="replace").strip().splitlines()
+        # Le righe le ha gia' raccolte `_ascolta_le_lamentele` mentre il processo viveva: leggere
+        # ancora dal tubo qui non darebbe niente, e **il motivo vero e' l'ultima riga di allora**.
+        with self._lock_righe:
+            detto = list(self.ultime_righe)
         return (detto[-1] if detto else f"ffmpeg terminato (codice {proc.returncode})")[:200]
+
+    def riaggancia(self) -> None:
+        """Fa ripartire il muxer adesso: il sorvegliante lo riapre da sé, come dopo una caduta.
+
+        Serve a chi si accorge che l'audio non sta arrivando dove deve (il registratore, che guarda
+        gli spezzoni scritti): un muxer appena nato riparte con i tempi in pari. È la rete di
+        sicurezza sotto ``aresample``, non il suo ricambio — una rete serve appunto per quando la
+        cura non basta, e di una cura che non si è potuta provare sul banco è bene averne una.
+        """
+        log.warning("Flusso con audio: lo faccio ripartire (chiesto da chi registra)")
+        self._ammazza()
 
     def _ammazza(self) -> None:
         proc, self._proc = self._proc, None
