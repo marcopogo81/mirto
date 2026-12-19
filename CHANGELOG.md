@@ -19,6 +19,25 @@ when Marco needed it, and most of them had been broken for longer than anyone ha
   including the many who do not use home automation and had to understand a page full of settings
   before being able to say "not for me". Unticking hides, it does not undo: the broker address
   stays where it was and adopted devices stay adopted.
+- **The audio in the node's recordings no longer drifts away until it is gone.** Marco, 19 December:
+  *"the video that arrives on Telegram has no audio."* Measured along the whole chain, stage by
+  stage: the stream the node publishes **did** contain the audio, but with its timestamps 36 seconds
+  *behind* the video, and MediaMTX's fmp4 recorder discards whatever falls before the start of the
+  file. The segments were written with the track announced and not one sample in it; Mirto copied
+  them faithfully and cut mute clips, with nothing to notice it by.
+  36 seconds out of 367,588 — the muxer had been up for four days — is 98 parts per million: the
+  difference in speed between the camera's crystal, which timestamps the video, and the system
+  clock, which timestamps the audio. Neither is wrong; they are simply not the same clock.
+  `aresample=async` now resamples the audio just enough to **chase** the video's timing, instead of
+  letting it run away. Underneath it, the recorder watches **the product**, not the symptom: every
+  ten minutes it decodes the last closed segment, and if the announced track turns out to be empty it
+  has the muxer start over. That net is not pinned to the cause, because three diagnoses were thrown
+  out by testing them that day — it was not the clip assembly, not the muxer's command, not the
+  microphone dropping chunks. A net pinned to a cause only holds while the cause stays the same.
+  Two things that kept everyone calm for four days are gone too: ffmpeg's complaints are now read
+  **while it is still running** (they used to be read only once it died, and this one never died —
+  a pipe that fills also blocks whoever writes to it), and "mute segments" is now something the node
+  can say out loud in its status, instead of a state that existed where nobody could see it.
 - **Closing Mirto no longer claims the cameras go dark when a node holds the archive.** It used to
   say "cameras stay off until you reopen it" to everybody. With a node recording on its own, that
   is false twice over: closing Mirto stops the alerts and the actions, not the recording — and the

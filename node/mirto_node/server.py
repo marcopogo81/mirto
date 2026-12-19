@@ -1006,6 +1006,14 @@ class Node:
         elif acceso:
             st["perche"] = ("il microfono del nodo è spento" if self.mic is None
                             else "la camera del nodo è spenta")
+        # «Attivo» vuol dire che il muxer pubblica, non che nelle registrazioni si senta qualcosa:
+        # sono due cose diverse, e per quattro giorni sono state diverse davvero (19/12). Chi
+        # registra guarda dentro ai file e lo sa: qui quel che sa viaggia con lo stato, altrimenti
+        # «attivo: sì» torna a essere la risposta tranquillizzante che ha lasciato Marco senza audio.
+        if self.recorder is not None and getattr(self.recorder, "audio_muto", False):
+            st["muto"] = True
+            st.setdefault("perche", "il flusso è in piedi ma negli spezzoni non si sente niente: "
+                                    "lo sto facendo ripartire")
         return st
 
     def audio_state(self) -> dict:

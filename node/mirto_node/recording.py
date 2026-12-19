@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 import urllib.error
@@ -53,6 +54,14 @@ REC_DEFAULTS = {"attiva": True, "disco": "", "massimo_gb": 0, "minimo_libero_per
 # l'audio, non la camera.
 AUDIO_PATH = CAMERA_PATH + "-audio"
 RTSP_PORT = 8554          # la porta RTSP di MediaMTX: quella di serie, e il nodo non la cambia
+
+# Ogni quanto guardare se negli spezzoni l'audio c'è davvero, e quanto aspettare fra un riaggancio
+# e il successivo. Dieci minuti perché uno spezzone dura un minuto: si guarda roba già chiusa, mai
+# quella in scrittura. Mezz'ora fra un riaggancio e l'altro perché riagganciare costa qualche
+# secondo di registrazione, e se il rimedio non funziona è meglio restare muti che restare ciechi.
+CONTROLLO_AUDIO_OGNI = 600.0
+RIAGGANCIO_NON_PRIMA_DI = 1800.0
+SECONDI_DA_GUARDARE = 5       # i primi cinque: se l'audio manca, manca dall'inizio
 
 
 def recording_cfg(cfg: dict) -> dict:
@@ -200,6 +209,9 @@ class NodeRecorder:
         self.segnali = SEGNALI   # dove lasciare i biglietti per il servizio da root
         self.last_check = 0.0
         self.usage: dict = {}
+        self.audio_muto = False        # l'ultimo spezzone guardato aveva la traccia audio vuota
+        self._audio_guardato = 0.0     # quando l'ho guardata l'ultima volta
+        self._ultimo_riaggancio = 0.0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -292,6 +304,9 @@ class NodeRecorder:
             if error and error != self.error:
                 log.warning("Registrazione: %s", error)
             self.error = error
+        # Fuori dal lucchetto: guardare dentro a uno spezzone vuol dire far girare ffmpeg, e tenere
+        # fermo il resto del registratore per quei secondi sarebbe un rimedio peggiore del male.
+        self._controlla_che_l_audio_ci_sia()
 
     def prepare_folder(self) -> None:
         """Crea la cartella delle registrazioni, condivisa fra MediaMTX e il nodo.
@@ -365,6 +380,72 @@ class NodeRecorder:
         log.info("Registrazione: da qui in avanti su «%s» (%s)", voluto,
                  "col microfono" if voluto == AUDIO_PATH else "solo video")
 
+    def _ultimo_chiuso(self) -> Path | None:
+        """L'ultimo spezzone del percorso in uso che MediaMTX ha **finito** di scrivere.
+
+        Non l'ultimo in assoluto: quello è ancora aperto, e guardarci dentro direbbe di un file a
+        metà. Lo dice già ``cleanup``, che per la stessa ragione non lo cancella mai.
+        """
+        segs = sorted(list_segments(self.folder), key=lambda s: s["inizio"])
+        return self.folder / segs[-2]["nome"] if len(segs) >= 2 else None
+
+    def _c_e_del_suono(self, spezzone: Path) -> bool | None:
+        """C'è davvero dell'audio nei primi secondi di quello spezzone? ``None`` = non si può dire.
+
+        Si decodifica, non si guarda l'intestazione: **l'intestazione sa mentire**, ed è esattamente
+        la bugia che ha tenuto tutti tranquilli per quattro giorni. Gli spezzoni dicevano
+        ``Audio: aac, 16000 Hz, mono`` e sotto non avevano un solo campione; chiunque si fosse
+        limitato a chiedere «c'è la traccia?» avrebbe risposto di sì ogni volta.
+        """
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return None
+        try:
+            res = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-t",
+                                  str(SECONDI_DA_GUARDARE), "-i", str(spezzone),
+                                  "-map", "0:a:0?", "-f", "null", "-"],
+                                 capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        detto = res.stderr.decode(errors="replace")
+        if "Output file is empty" in detto or "does not contain any stream" in detto:
+            return False
+        return res.returncode == 0
+
+    def _controlla_che_l_audio_ci_sia(self) -> None:
+        """La rete di sicurezza: se gli spezzoni escono muti, fa ripartire il muxer.
+
+        Guarda **il prodotto**, non il sintomo: non l'orologio del muxer, non gli avvisi di ffmpeg,
+        ma il file che è stato scritto. È l'unica verifica che resta valida anche se la diagnosi del
+        19/12 fosse sbagliata — e quel giorno ne sono state scartate tre, provandole: non era il
+        montaggio della clip, non era il comando del muxer, non era il microfono che perde pezzi.
+        Una rete appesa alla causa avrebbe retto solo finché la causa era quella.
+        """
+        if not (self.recording and self.percorso == AUDIO_PATH and self.flusso is not None):
+            return
+        adesso = self.clock()
+        if adesso - self._audio_guardato < CONTROLLO_AUDIO_OGNI:
+            return
+        self._audio_guardato = adesso
+        spezzone = self._ultimo_chiuso()
+        if spezzone is None:
+            return
+        c_e = self._c_e_del_suono(spezzone)
+        if c_e is None:
+            return
+        self.audio_muto = not c_e
+        if c_e:
+            return
+        log.warning("Spezzone senza audio (%s): il microfono è acceso ma nel file non si sente niente",
+                    spezzone.name)
+        if adesso - self._ultimo_riaggancio < RIAGGANCIO_NON_PRIMA_DI:
+            return
+        self._ultimo_riaggancio = adesso
+        try:
+            self.flusso.riaggancia()
+        except Exception:  # noqa: BLE001  (una rete di sicurezza non fa cadere chi protegge)
+            log.exception("Riaggancio del flusso con audio non riuscito")
+
     def cartelle(self) -> list[Path]:
         """Le cartelle che contengono registrazioni di questo nodo: quella in uso, e l'altra se c'e'.
 
@@ -436,6 +517,11 @@ class NodeRecorder:
                 "disco": self.disk or "microSD", "cartella": str(self.folder),
                 "percorso": self.percorso, "audio_chiesto": self.audio_chiesto,
                 "col_microfono": self.percorso == AUDIO_PATH, "audio_errore": self.audio_errore,
+                # Il microfono acceso, il flusso in piedi, e **niente dentro ai file**: dal 19/12 è
+                # uno stato che si può dire, perché per quattro giorni era uno stato che esisteva e
+                # che nessuno poteva vedere. Va col resto dello stato e non solo nel registro del
+                # nodo: un difetto che si legge soltanto entrando nel nodo è un difetto che resta.
+                "audio_muto": self.audio_muto,
                 **self.usage}
 
     def segments(self, t0: float | None = None, t1: float | None = None) -> list[dict]:
