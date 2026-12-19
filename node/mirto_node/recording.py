@@ -62,6 +62,22 @@ RTSP_PORT = 8554          # la porta RTSP di MediaMTX: quella di serie, e il nod
 CONTROLLO_AUDIO_OGNI = 600.0
 RIAGGANCIO_NON_PRIMA_DI = 1800.0
 SECONDI_DA_GUARDARE = 5       # i primi cinque: se l'audio manca, manca dall'inizio
+# Sotto questi, uno spezzone non si giudica: e' un mozzicone, non una registrazione. MediaMTX ne
+# lascia uno ogni volta che viene riavviato, lungo decimi di secondo e senza traccia audio. Il
+# 19/12, poche ore dopo aver scritto questa rete, e' stato proprio un mozzicone a farla scattare
+# su un muxer che funzionava: ha riagganciato, la registrazione e' passata al percorso senza
+# microfono, e Marco si e' ritrovato le clip mute da capo. Era lo stesso errore che avevo gia'
+# corretto nello script di diagnosi, e non qui.
+# Si misura la DURATA, non i byte: un mozzicone e' corto, non piccolo. Una camera a bitrate
+# basso scrive spezzoni da un minuto che pesano meno di un mozzicone di una camera buona, e una
+# soglia in byte li scarterebbe tutti -- cioe' la rete non scatterebbe mai, proprio dove serve.
+MOZZICONE_SECONDI = 2.0
+# Quante volte di fila bisogna vederlo muto prima di toccare qualcosa. Riagganciare costa: la
+# registrazione passa al video per qualche minuto. Due giudizi uguali a dieci minuti l'uno
+# dall'altro distinguono un difetto che dura da un caso isolato -- e i casi isolati capitano.
+GIUDIZI_PRIMA_DI_TOCCARE = 2
+# E non si tocca un muxer appena nato: deve avere il tempo di riempire uno spezzone intero.
+MUXER_NUOVO = 180.0
 
 
 def recording_cfg(cfg: dict) -> dict:
@@ -71,6 +87,18 @@ def recording_cfg(cfg: dict) -> dict:
 
 
 SEGNALI = Path("/etc/mirto-node")   # i biglietti per mirto-boot-segnali.service stanno qui
+
+
+_TEMPO_DETTO = re.compile(r"time=(\d+):(\d\d):(\d\d\.?\d*)")
+
+
+def _secondi_detti(detto: str) -> float:
+    """I secondi che ffmpeg dice di aver percorso (l'ultimo ``time=`` delle sue statistiche)."""
+    trovati = _TEMPO_DETTO.findall(detto or "")
+    if not trovati:
+        return 0.0
+    h, m, s = trovati[-1]
+    return int(h) * 3600 + int(m) * 60 + float(s)
 
 
 def rec_folder(rec: dict) -> Path:
@@ -210,6 +238,7 @@ class NodeRecorder:
         self.last_check = 0.0
         self.usage: dict = {}
         self.audio_muto = False        # l'ultimo spezzone guardato aveva la traccia audio vuota
+        self._muti_di_fila = 0
         self._audio_guardato = 0.0     # quando l'ho guardata l'ultima volta
         self._ultimo_riaggancio = 0.0
         self._stop = threading.Event()
@@ -400,17 +429,38 @@ class NodeRecorder:
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
             return None
-        try:
-            res = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-t",
-                                  str(SECONDI_DA_GUARDARE), "-i", str(spezzone),
-                                  "-map", "0:a:0?", "-f", "null", "-"],
-                                 capture_output=True, timeout=60)
-        except (OSError, subprocess.SubprocessError):
+
+        def decodifica(mappa: str) -> tuple[bool, str]:
+            """(è uscito qualcosa, cosa ha detto ffmpeg). `-f null` butta via il risultato: serve
+            solo a far passare ffmpeg sui pacchetti veri, perché l'intestazione sa mentire."""
+            try:
+                res = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-stats",
+                                      "-t", str(SECONDI_DA_GUARDARE), "-i", str(spezzone),
+                                      "-map", mappa, "-f", "null", "-"],
+                                     capture_output=True, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                return False, ""
+            detto = res.stderr.decode(errors="replace")
+            # senza «?» una traccia che manca e' un errore dichiarato, non un silenzio da
+            # interpretare: «matches no streams» e' il modo in cui ffmpeg dice «non c'e'»
+            vuoto = ("Output file is empty" in detto or "does not contain any stream" in detto
+                     or "matches no streams" in detto)
+            return (res.returncode == 0 and not vuoto), detto
+
+        # **Prima la durata del video.** Un mozzicone non si giudica: non è una registrazione, è
+        # quello che MediaMTX lascia quando lo riavviano. Dire che è muto sarebbe vero e inutile —
+        # e caro, perché fa riagganciare un muxer che stava lavorando, la registrazione passa al
+        # percorso senza microfono, e le clip tornano mute. È successo il 19/12, poche ore dopo
+        # aver scritto questa rete.
+        # Una condizione sola, e non due: un file illeggibile percorre zero secondi, quindi la
+        # misura della durata copre gia' il caso. Un «if not uscito_qualcosa» accanto a questo
+        # sarebbe codice che nessuna prova puo' distinguere -- e infatti una mutazione che lo
+        # toglieva restava verde.
+        _uscito, detto_video = decodifica("0:v:0")
+        if _secondi_detti(detto_video) < MOZZICONE_SECONDI:
             return None
-        detto = res.stderr.decode(errors="replace")
-        if "Output file is empty" in detto or "does not contain any stream" in detto:
-            return False
-        return res.returncode == 0
+        c_e_audio, _detto = decodifica("0:a:0")
+        return c_e_audio
 
     def _controlla_che_l_audio_ci_sia(self) -> None:
         """La rete di sicurezza: se gli spezzoni escono muti, fa ripartire il muxer.
@@ -427,6 +477,10 @@ class NodeRecorder:
         if adesso - self._audio_guardato < CONTROLLO_AUDIO_OGNI:
             return
         self._audio_guardato = adesso
+        # Un muxer appena nato non si giudica: lo spezzone in archivio e' ancora quello di prima.
+        da = float(getattr(self.flusso, "da", 0.0) or 0.0)
+        if da and adesso - da < MUXER_NUOVO:
+            return
         spezzone = self._ultimo_chiuso()
         if spezzone is None:
             return
@@ -435,12 +489,17 @@ class NodeRecorder:
             return
         self.audio_muto = not c_e
         if c_e:
+            self._muti_di_fila = 0
             return
-        log.warning("Spezzone senza audio (%s): il microfono è acceso ma nel file non si sente niente",
-                    spezzone.name)
+        self._muti_di_fila += 1
+        log.warning("Spezzone senza audio (%s): il microfono è acceso ma nel file non si sente niente "
+                    "(%d volta/e di fila)", spezzone.name, self._muti_di_fila)
+        if self._muti_di_fila < GIUDIZI_PRIMA_DI_TOCCARE:
+            return
         if adesso - self._ultimo_riaggancio < RIAGGANCIO_NON_PRIMA_DI:
             return
         self._ultimo_riaggancio = adesso
+        self._muti_di_fila = 0
         try:
             self.flusso.riaggancia()
         except Exception:  # noqa: BLE001  (una rete di sicurezza non fa cadere chi protegge)

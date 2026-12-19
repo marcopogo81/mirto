@@ -34,6 +34,16 @@ when Marco needed it, and most of them had been broken for longer than anyone ha
   has the muxer start over. That net is not pinned to the cause, because three diagnoses were thrown
   out by testing them that day — it was not the clip assembly, not the muxer's command, not the
   microphone dropping chunks. A net pinned to a cause only holds while the cause stays the same.
+  That net bit back the same afternoon, and the fix is part of this entry: it judged a **stub** —
+  the few tenths of a second MediaMTX leaves behind whenever it is restarted — as mute, restarted a
+  muxer that was working, recording fell back to the path without the microphone, and the clips went
+  silent again. It now measures the video's **duration**, not the file's size (a low-bitrate camera
+  writes minute-long segments smaller than a good camera's stub, and a size threshold would have
+  switched the net off exactly where it is needed), requires two mute verdicts ten minutes apart
+  before touching anything, and leaves a newborn muxer alone. The reason it slipped through: every
+  test of the loop replaced the verdict with a fake, so the real judgement — the one that meets real
+  files — was tested nowhere. It now faces files built on purpose: full, announced-but-empty, no
+  track at all, a restart stub, and an unreadable file.
   Two things that kept everyone calm for four days are gone too: ffmpeg's complaints are now read
   **while it is still running** (they used to be read only once it died, and this one never died —
   a pipe that fills also blocks whoever writes to it), and "mute segments" is now something the node
