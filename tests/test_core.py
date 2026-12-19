@@ -1193,10 +1193,17 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
         from mirto.actions.pannello_azioni import righe_azioni
         from mirto.actions.presets import azione_per_scopo
 
-        for chiave in ("antifurto", "campanello", "dissuasore", "prank"):
+        for chiave in ("antifurto", "campanello", "prank"):
             a = azione_per_scopo(chiave, "n1", "x", "Prova")
             riga = righe_azioni([a], [{"id": "n1", "name": "Ingresso"}])[0]
             self.assertEqual(riga["tipologia"], chiave)
+        # Dal 19/12 i dissuasori sono tre scopi — gatti, cani, uccelli — e **una** tipologia: lo
+        # scopo dice cosa prendi in libreria, la tipologia come si comporta, e un dissuasore si
+        # comporta allo stesso modo qualunque animale punti.
+        for chiave in ("dissuasore_gatti", "dissuasore_cani", "dissuasore_uccelli"):
+            a = azione_per_scopo(chiave, "n1", "x", "Prova")
+            riga = righe_azioni([a], [{"id": "n1", "name": "Ingresso"}])[0]
+            self.assertEqual(riga["tipologia"], "dissuasore")
 
     def test_the_row_does_not_say_the_same_thing_twice(self):
         """Col riquadro accanto al nome, ripetere «🎭 solo a modalita' Prank accesa» nel sottotitolo e'
@@ -6086,3 +6093,4 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         h, _reg = self._handlers(accese={"viva"}, capaci={"viva"}, ritardo=0.0)
         res = h.clip("", 30)
         self.assertNotIn("min fa", res[1], "ha invecchiato un video che è di adesso")
+

@@ -599,3 +599,143 @@ class IlSalutoDiChiusuraDiceLaVeritaTest(unittest.TestCase):
             "recording": type("R", (), {"registrano_anche_senza_mirto": staticmethod(rotta)})()})()
         testa, coda = MainWindow._saluto_di_chiusura(finestra)   # noqa: SLF001
         self.assertTrue(testa and coda, "senza risposta non ha nemmeno salutato")
+class LElencoAzioniEraUnaListaOraEUnAlberoTest(unittest.TestCase):
+    """L'elenco delle azioni e la libreria, disegnati (19/12/2026).
+
+    Queste prove sono **l'unico collaudo** di questo lavoro: PySide6 non si installa nel contenitore
+    dove scrivo, quindi l'albero non l'ho mai visto girare. Le cose che la logica gia' prova —
+    categorie, raggruppamento, ordine — stanno in `test_actions`; qui c'e' solo quello che riguarda
+    il disegno: che i rami esistano, che i pulsanti tocchino l'azione giusta, che «nessuna azione»
+    resti leggibile.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'e' finestra ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _con_azioni(self, azioni, nodi=1):
+        import types
+
+        from mirto.config import Config
+        from mirto.gui.settings import SettingsDialog
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+        cfg.set("actions.nodes", [{"id": f"n{i}", "name": f"Nodo {i}"} for i in range(nodi)])
+        cfg.set("actions.items", azioni)
+        camere = types.SimpleNamespace(all_cameras=lambda: [])
+        presenza = types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None)
+
+        class Portachiavi:
+            def get(self, _n):
+                return ""
+
+            def set(self, _n, _v):
+                pass
+
+            def delete(self, _n):
+                pass
+
+        core = types.SimpleNamespace(config=cfg, cameras=camere, actions=None, notifier=None,
+                                     telemetry=None, secrets=Portachiavi(), recorder=None,
+                                     schedule=None, presence=presenza, audio=None,
+                                     reload_config=lambda: None)
+        return SettingsDialog(core)
+
+    AZIONI = [
+        {"name": "Antifurto", "node": "n0", "action": "sirena", "kind": "siren",
+         "quando": "protetta", "targets": ["person"], "enabled": True},
+        {"name": "Campanello", "node": "n0", "action": "audio", "kind": "generic",
+         "quando": "sempre", "targets": ["person"], "enabled": True},
+    ]
+
+    def test_the_tree_has_a_branch_per_device_with_the_types_inside(self):
+        dlg = self._con_azioni(self.AZIONI)
+        albero = dlg.azioni_albero
+        self.assertEqual(albero.topLevelItemCount(), 1, "un nodo, un ramo")
+        capo = albero.topLevelItem(0)
+        self.assertEqual(capo.text(0), "Nodo 0")
+        self.assertEqual(capo.childCount(), 2, "antifurto e campanello sono due tipologie")
+        self.assertTrue(all(capo.child(i).childCount() == 1 for i in range(2)),
+                        "sotto ogni tipologia la sua azione")
+
+    def test_the_buttons_touch_the_action_of_their_own_leaf(self):
+        """Il difetto del 25/10 in una forma peggiore: in un albero le posizioni contano anche i
+        rami, quindi un indice preso dalla posizione aprirebbe quasi sempre un'altra azione."""
+        from PySide6.QtWidgets import QPushButton
+
+        dlg = self._con_azioni(self.AZIONI)
+        aperte = []
+        dlg._modifica_azione_globale = lambda k: aperte.append(k)      # noqa: SLF001
+        dlg._refresh_azioni()                                          # noqa: SLF001
+        capo = dlg.azioni_albero.topLevelItem(0)
+        for i in range(capo.childCount()):
+            foglia = capo.child(i).child(0)
+            riga = dlg.azioni_albero.itemWidget(foglia, 0)
+            modifica = [b for b in riga.findChildren(QPushButton) if "odifica" in b.text()]
+            self.assertEqual(len(modifica), 1, "un solo «Modifica…» per riga")
+            modifica[0].click()
+        nomi = [dlg._actions[k]["name"] for k in aperte]               # noqa: SLF001
+        self.assertEqual(sorted(nomi), ["Antifurto", "Campanello"],
+                         "ogni pulsante ha aperto l'azione della sua foglia")
+
+    def test_with_no_actions_the_tree_is_hidden_and_the_card_explains(self):
+        """Un albero senza rami non ha dove scrivere «comincia da qui»: quel caso resta una scheda."""
+        dlg = self._con_azioni([])
+        self.assertTrue(dlg.azioni_albero.isHidden())
+        self.assertFalse(dlg.azioni_cards.isHidden())
+
+    def test_with_actions_the_card_steps_aside(self):
+        dlg = self._con_azioni(self.AZIONI)
+        self.assertFalse(dlg.azioni_albero.isHidden())
+        self.assertTrue(dlg.azioni_cards.isHidden())
+
+    def test_the_library_groups_by_what_starts_the_action(self):
+        """La libreria: tre rami, e le voci dentro. Era una lista piatta dove «Avvisi dei suoni»
+        conteneva tre suoni e non lo diceva."""
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        self.assertEqual(dlg.elenco.topLevelItemCount(), 1, "solo i suoni, qui non ci sono nodi")
+        ramo = dlg.elenco.topLevelItem(0)
+        self.assertIn("suoni", ramo.text(0).lower())
+        self.assertEqual(ramo.childCount(), len(voci))
+
+    def test_checking_a_leaf_is_what_gets_imported(self):
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from PySide6.QtCore import Qt
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        ramo = dlg.elenco.topLevelItem(0)
+        ramo.child(2).setCheckState(0, Qt.CheckState.Checked)
+        scelte = dlg._spuntate()                                        # noqa: SLF001
+        self.assertEqual(len(scelte), 1)
+        self.assertEqual(scelte[0]["name"], voci[2]["titolo"],
+                         "la voce importata e' quella spuntata, non quella alla sua posizione")
+
+    def test_a_branch_cannot_be_checked(self):
+        """Una categoria non e' una cosa che si importa: spuntarla non deve voler dire niente."""
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from PySide6.QtCore import Qt
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        ramo = dlg.elenco.topLevelItem(0)
+        self.assertFalse(bool(ramo.flags() & Qt.ItemFlag.ItemIsUserCheckable))

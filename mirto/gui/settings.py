@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStackedWidget,
     QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
@@ -48,6 +50,7 @@ from ..actions.pannello_azione import aiuto as aiuto_campo, blocchi_del_trigger,
 from ..actions.smarthome import chiave_di as chiave_smart, comandi_di, dispositivi_per_le_azioni
 from ..actions.presets import (
     ACTION_KINDS,
+    CATEGORIE,
     MANUAL_KINDS,
     describe_action,
     kind_from_node,
@@ -1826,6 +1829,22 @@ class SettingsDialog(QDialog):
         # riga compatta è giusta per «generico · acceso»; qui la descrizione è «Dissuasore (uccelli
         # e animali) · per: Cane · ogni 5 min al massimo, 40 volte al giorno · solo Porta · su
         # Porta», e accanto a un titolo non ci sta a nessuna larghezza ragionevole.
+        # **Un albero, dal 19/12.** Marco: *«le raggruppo per nodo di appartenenza usando un albero
+        # che si espande sui device per mostrare le categorie e sotto le azioni, con lo stato ed i
+        # loro pulsanti»*. Le schede in fila si leggevano finche' erano quattro.
+        #
+        # Le righe restano **schede**, non celle di una tabella: i badge sono HTML (la tipologia nel
+        # suo riquadro colorato, lo stato, il ⚠) e un QTreeWidgetItem non rende HTML. Quindi ogni
+        # foglia porta un suo widget, con la QLabel ricca e i tre pulsanti — gli stessi di prima,
+        # nello stesso ordine.
+        self.azioni_albero = QTreeWidget()
+        self.azioni_albero.setHeaderHidden(True)
+        self.azioni_albero.setRootIsDecorated(True)
+        self.azioni_albero.setIndentation(16)
+        self.azioni_albero.setColumnCount(1)
+        self.azioni_albero.setStyleSheet(
+            f"QTreeWidget{{background:transparent; border:0;}}"
+            f"QTreeWidget::item{{padding:2px 0;}}")
         self.azioni_cards = CardList("", selectable=False)
         # Il doppio clic dà la **posizione** nell'elenco, non l'azione: finché l'elenco mostra tutte le
         # azioni in ordine le due coincidono, ma è una coincidenza, e il giorno che si filtra qualcosa
@@ -1834,6 +1853,9 @@ class SettingsDialog(QDialog):
         self.azioni_cards.activated.connect(self._azione_in_riga)
         # Altezza naturale, e lo spazio che avanza sotto: senza questo le schede si allungano a
         # riempire la pagina, che e' il difetto di sopra visto dall'altra parte.
+        lay.addWidget(self.azioni_albero, 0)
+        # La CardList resta nel ramo: la usa il caso «nessuna azione», che e' una scheda e non un
+        # albero vuoto — un albero senza rami non ha dove scrivere «comincia da qui».
         lay.addWidget(self.azioni_cards, 0)
         lay.addStretch(1)
         # Le proposte di **tutti** i nodi, lette in disparte: la libreria è delle azioni, non di un
@@ -1856,7 +1878,8 @@ class SettingsDialog(QDialog):
     def _refresh_azioni(self) -> None:
         import html as _html  # noqa: PLC0415
 
-        from ..actions.pannello_azioni import righe_azioni  # noqa: PLC0415
+        from ..actions.pannello_azioni import albero_azioni  # noqa: PLC0415
+        from .cards import secondary_button  # noqa: PLC0415
         from .testi import riquadro_tipologia  # noqa: PLC0415
 
         if not hasattr(self, "azioni_cards"):
@@ -1868,8 +1891,14 @@ class SettingsDialog(QDialog):
             return _("&nbsp;&nbsp;<span style='color:{color}; font-size:11px; font-weight:800; "
                      "letter-spacing:1px'>{text}</span>", color=color, text=text)
 
-        righe, self._azioni_in_elenco = [], []
-        for r in righe_azioni(self._actions, nodi, salvate):
+        def riga_di(r: dict) -> QWidget:
+            """La foglia: titolo coi badge, cosa fa, e i tre pulsanti.
+
+            I pulsanti prendono l'indice **per valore** (`k=i`), come facevano le schede: catturarlo
+            dalla chiusura vorrebbe dire che tutti e tre finiscono sull'ultima azione disegnata. E
+            l'indice e' quello in `self._actions`, non la posizione nell'albero — dove le posizioni
+            contano anche i rami (difetto del 25/10, in una forma peggiore).
+            """
             i = r["i"]
             tag = (badge(_("DA SALVARE"), "#E8A33D") if r["da_salvare"]
                    else badge(_("ATTIVA"), "#2FB383") if r["accesa"] else badge(_("SPENTA"), "#6B7A8F"))
@@ -1878,20 +1907,56 @@ class SettingsDialog(QDialog):
                 tag = badge("⚠", "#E8A33D") + tag
             sotto = r["cosa"]
             if r["dove"]:
-                sotto = _('{cosa} · su {dove}', cosa=sotto, dove=r["dove"]) if sotto else _('su {dove}', dove=r["dove"])
-            self._azioni_in_elenco.append(i)
-            righe.append({"title": _html.escape(r["titolo"]) + "&nbsp;&nbsp;"
-                                   + riquadro_tipologia(r["tipologia"], corto=True) + tag,
-                          "sub": _html.escape(sotto),
-                          "dot": "#2FB383" if r["accesa"] else "#6B7A8F",
-                          "buttons": [(_("Prova"), lambda k=i: self._test_azione(k), False),
-                                      (_('Modifica…'), lambda k=i: self._modifica_azione_globale(k), False),
-                                      (_("Elimina"), lambda k=i: self._delete_action(k), True)]})
-        if not righe:
-            righe = [{"title": _('Nessuna azione.'), "style": "add",
-                      "sub": _('«Libreria azioni» per prenderne una già fatta — antifurto, campanello, '
-                               'dissuasore, scherzo — oppure «Nuova azione» per farla da zero.')}]
-        self.azioni_cards.set_rows(righe)
+                sotto = (_('{cosa} · su {dove}', cosa=sotto, dove=r["dove"]) if sotto
+                         else _('su {dove}', dove=r["dove"]))
+            riga = QWidget()
+            dentro = QHBoxLayout(riga)
+            dentro.setContentsMargins(4, 4, 4, 4)
+            dentro.setSpacing(8)
+            testo = QLabel(f"<b>{_html.escape(r['titolo'])}</b>&nbsp;&nbsp;"
+                           f"{riquadro_tipologia(r['tipologia'], corto=True)}{tag}"
+                           f"<br><span style='color:{T.MUTED}; font-size:{T.SIZE_SMALL}px'>"
+                           f"{_html.escape(sotto)}</span>")
+            testo.setTextFormat(Qt.TextFormat.RichText)
+            testo.setWordWrap(True)
+            dentro.addWidget(testo, 1)
+            for etichetta, azione, pericolo in (
+                    (_("Prova"), lambda k=i: self._test_azione(k), False),
+                    (_('Modifica…'), lambda k=i: self._modifica_azione_globale(k), False),
+                    (_("Elimina"), lambda k=i: self._delete_action(k), True)):
+                b = secondary_button(etichetta, T.ALARM if pericolo else T.INFO)
+                b.clicked.connect(azione)
+                dentro.addWidget(b, 0)
+            return riga
+
+        self._azioni_in_elenco = []
+        self.azioni_albero.clear()
+        rami = albero_azioni(self._actions, nodi, salvate)
+        for ramo in rami:
+            capo = QTreeWidgetItem(self.azioni_albero, [str(ramo["titolo"])])
+            capo.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            for sotto_ramo in ramo["rami"]:
+                quante = len(sotto_ramo["righe"])
+                nodo_tipo = QTreeWidgetItem(capo, [""])
+                nodo_tipo.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                etichetta = QLabel(riquadro_tipologia(sotto_ramo["tipologia"], corto=True)
+                                   + f"&nbsp;&nbsp;<span style='color:{T.MUTED}; "
+                                     f"font-size:{T.SIZE_SMALL}px'>{quante}</span>")
+                etichetta.setTextFormat(Qt.TextFormat.RichText)
+                self.azioni_albero.setItemWidget(nodo_tipo, 0, etichetta)
+                for r in sotto_ramo["righe"]:
+                    self._azioni_in_elenco.append(r["i"])
+                    foglia = QTreeWidgetItem(nodo_tipo, [""])
+                    foglia.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                    self.azioni_albero.setItemWidget(foglia, 0, riga_di(r))
+        self.azioni_albero.expandAll()
+        self.azioni_albero.setHidden(not rami)
+        # «Nessuna azione» resta una **scheda**: un albero senza rami non ha dove scriverlo.
+        self.azioni_cards.setHidden(bool(rami))
+        self.azioni_cards.set_rows([] if rami else [
+            {"title": _('Nessuna azione.'), "style": "add",
+             "sub": _('«Libreria azioni» per prenderne una già fatta — antifurto, campanello, '
+                      'dissuasore, scherzo — oppure «Nuova azione» per farla da zero.')}])
         self._mostra_limiti_azioni()
 
     def _mostra_limiti_azioni(self) -> None:
@@ -1973,8 +2038,14 @@ class SettingsDialog(QDialog):
             gia = {(a.get("action"), str(a.get("quando") or "")) for a in self._actions
                    if str(a.get("node")) == nid}
             taken = {a.get("name") for a in self._actions}
+            # C'e' una casa smart? Senza, «Accendi qualcosa di casa» non si propone: e' la stessa
+            # regola del Natale senza il suo suono — una voce che, importata, non potrebbe fare
+            # niente. Si guarda la configurazione e non il broker: un broker momentaneamente giu'
+            # non deve far sparire una voce dalla libreria.
+            smart = self.cfg.get("smarthome") or {}
+            casa_smart = bool(smart.get("enabled")) and bool(str(smart.get("host") or "").strip())
             per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
-                                                           uscite=casse)
+                                                           uscite=casse, domotica=casa_smart)
                              if (a.get("action"), str(a.get("quando") or "")) not in gia]
         # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
         # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
@@ -3977,14 +4048,35 @@ class LibreriaDialog(QDialog):
         testa.setWordWrap(True)
         testa.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px;")
         lay.addWidget(testa)
-        self.elenco = QListWidget()
+        # **Un albero, non una lista** (19/12). La lista era piatta e ordinata alfabeticamente, e
+        # l'unica voce che raccoglieva più cose — «Avvisi dei suoni», tre suoni dentro — non diceva
+        # quali. Marco: *«non si capisce cosa contenga»*. Qui le categorie sono rami che si aprono, e
+        # dentro c'è una voce per cosa, con la sua spunta.
+        self.elenco = QTreeWidget()
+        self.elenco.setHeaderHidden(True)
+        self.elenco.setRootIsDecorated(True)
+        self.elenco.setIndentation(18)
+        self.voce_di: dict[int, QTreeWidgetItem] = {}
+        rami: dict[str, QTreeWidgetItem] = {}
+        nomi_cat = dict(CATEGORIE)
         for i, v in enumerate(self.voci):
+            cat = str(v.get("categoria") or "")
+            ramo = rami.get(cat)
+            if ramo is None:
+                # Una categoria che non ha voci **non compare**: un ramo vuoto da aprire per
+                # scoprire che non c'è niente è un clic chiesto per niente. Per questo i rami
+                # nascono qui, incontrando la prima voce, e non in testa su tutte e tre.
+                ramo = QTreeWidgetItem(self.elenco, [_(nomi_cat.get(cat, cat)) if cat else _("Altro")])
+                ramo.setFlags(Qt.ItemFlag.ItemIsEnabled)   # il ramo non si spunta: non è una cosa
+                ramo.setExpanded(True)
+                rami[cat] = ramo
             prima = next(iter(v["per_nodo"].values()))
-            voce = QListWidgetItem(f"{v['titolo']}  ·  {quante_volte_presente(v, self.nomi)}\n"
-                                   f"{describe_action(prima).partition('  ·  ')[2]}")
+            voce = QTreeWidgetItem(ramo, [f"{v['titolo']}  ·  {quante_volte_presente(v, self.nomi)}\n"
+                                          f"{describe_action(prima).partition('  ·  ')[2]}"])
             voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            voce.setCheckState(Qt.CheckState.Unchecked)
-            self.elenco.addItem(voce)
+            voce.setCheckState(0, Qt.CheckState.Unchecked)
+            voce.setData(0, Qt.ItemDataRole.UserRole, i)
+            self.voce_di[i] = voce
             if len(v["nodi"]) > 1:
                 # La stessa azione su più nodi: **dove** crearla si sceglie qui, riga per riga.
                 combo = QComboBox()
@@ -3995,9 +4087,9 @@ class LibreriaDialog(QDialog):
                 dentro.setContentsMargins(0, 0, 8, 0)
                 dentro.addStretch(1)
                 dentro.addWidget(combo, 0)
-                voce.setSizeHint(riga.sizeHint().expandedTo(voce.sizeHint()))
-                self.elenco.setItemWidget(voce, riga)
+                self.elenco.setItemWidget(voce, 0, riga)
                 self.dove[i] = combo
+        self.elenco.expandAll()
         lay.addWidget(self.elenco, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Cancel).setText(_("Annulla"))
@@ -4007,7 +4099,7 @@ class LibreriaDialog(QDialog):
         bb.addButton(self.importa, QDialogButtonBox.ButtonRole.AcceptRole)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
-        self.elenco.itemChanged.connect(lambda _i: self._aggiorna())
+        self.elenco.itemChanged.connect(lambda _i, _c=0: self._aggiorna())
         self._aggiorna()
 
     def _aggiorna(self) -> None:
@@ -4016,9 +4108,17 @@ class LibreriaDialog(QDialog):
         self.importa.setText(_("Importa ({n})", n=quante) if quante else _("Importa"))
 
     def _spuntate(self) -> list[dict]:
+        """Le voci spuntate, lette **dalla voce dell'albero**, non dalla posizione della riga.
+
+        È il difetto del 25/10 in un'altra veste: lì l'elenco usava la posizione per sapere quale
+        azione aprire, e con l'ordine cambiato apriva un'altra. In un albero la posizione non vuol
+        dire proprio niente — i rami contano come righe — quindi ogni voce si porta dietro il
+        proprio indice (`UserRole`).
+        """
         fuori = []
         for i, v in enumerate(self.voci):
-            if self.elenco.item(i).checkState() != Qt.CheckState.Checked:
+            voce = self.voce_di.get(i)
+            if voce is None or voce.checkState(0) != Qt.CheckState.Checked:
                 continue
             nid = self.dove[i].currentData() if i in self.dove else v["nodi"][0]
             fuori.append(v["per_nodo"][nid])

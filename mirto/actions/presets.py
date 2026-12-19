@@ -109,15 +109,54 @@ def default_action(node: str, cmd: str, kind: str, label: str) -> dict:
 # Il nome è corto perché è un **nome**: lo si leggerà su Telegram e in elenco. A cosa serve lo dice
 # la riga sotto, in libreria, e quella riga non è un'etichetta salvata — la scrive `describe_action`
 # leggendo i campi, così dopo una modifica non può restare a dire una cosa che non è più vera.
-SCOPI = (
-    # (chiave, nome, comandi che vanno bene in ordine di preferenza)
-    ("antifurto", N_("Antifurto"), ("sirena",)),
-    ("campanello", N_("Campanello"), ("audio_generato", "dissuasore")),
-    ("campanello_mobile", N_("Campanello portatile"), ("audio_generato",)),
-    ("dissuasore", N_("Dissuasore uccelli e animali"), ("dissuasore",)),
-    ("prank", N_("Prank (scherzo)"), ("audio_generato", "dissuasore")),
-    ("natale", N_("🎄 Christmas is coming"), ("audio_generato",)),
+# --- le categorie: non «cosa fa», ma COSA LA FA PARTIRE (19/12) -----------------------------------
+#
+# Marco, guardando la libreria: *«Avvisi dei suoni: non si capisce cosa contenga»*. La libreria era
+# già girata una volta, il 26/10, da comandi del nodo a scopi; questo giro la gira sullo stesso asse,
+# da *cosa fa* a **cosa la fa partire**. È la domanda di chi la apre — «voglio che succeda qualcosa
+# quando sento un vetro rotto» — mentre prima doveva dedurre dal nome cosa ci fosse dentro una voce.
+SUONI, PERSONE, ANIMALI = "suoni", "persone", "animali"
+CATEGORIE = (
+    (SUONI, N_("Azioni attivate dai suoni")),
+    (PERSONE, N_("Azioni attivate da persone")),
+    (ANIMALI, N_("Azioni attivate da animali")),
 )
+
+SCOPI = (
+    # (chiave, nome, comandi che vanno bene in ordine di preferenza, categoria)
+    ("antifurto", N_("Antifurto"), ("sirena",), PERSONE),
+    ("campanello", N_("Campanello"), ("audio_generato", "dissuasore"), PERSONE),
+    ("campanello_mobile", N_("Campanello portatile"), ("audio_generato",), PERSONE),
+    ("natale", N_("🎄 Christmas is coming"), ("audio_generato",), PERSONE),
+    ("smarthome", N_("💡 Accendi qualcosa di casa"), ("", ), PERSONE),
+    ("prank", N_("Prank (scherzo)"), ("audio_generato", "dissuasore"), PERSONE),
+    # **Tre dissuasori e non uno** (19/12). Ce n'era uno solo, «Dissuasore uccelli e animali», che
+    # nasceva puntato su piccioni e corvidi: chi lo voleva per il gatto del vicino doveva importarlo,
+    # aprirlo, togliere gli uccelli e spuntare il gatto — cioè fare a mano la cosa per cui era
+    # venuto in libreria. Qui la scelta la si fa prendendolo, che è dove ha senso farla.
+    ("dissuasore_gatti", N_("🐈 Dissuasore gatti"), ("dissuasore",), ANIMALI),
+    ("dissuasore_cani", N_("🐕 Dissuasore cani"), ("dissuasore",), ANIMALI),
+    ("dissuasore_uccelli", N_("🐦 Dissuasore uccelli"), ("dissuasore",), ANIMALI),
+)
+
+# Cosa punta ogni dissuasore. Gli uccelli restano le due specie di prima — piccioni e corvidi, che
+# sono quelli che si posano dove danno fastidio — e non «bird» generico: un dissuasore che parte per
+# ogni passero è un dissuasore che si spegne il secondo giorno.
+BERSAGLI_DISSUASORE = {
+    "dissuasore_gatti": ["cat"],
+    "dissuasore_cani": ["dog"],
+    "dissuasore_uccelli": ["bird:pigeon", "bird:corvid"],
+}
+
+# Lo scopo che non chiede niente al nodo: comanda un dispositivo di casa, e il dispositivo lo
+# aggancia chi importa. Sta fuori da `_comando_per` perché quella funzione cerca un comando fra
+# quelli che il nodo dichiara, e qui non ce n'è nessuno da cercare.
+SENZA_COMANDO = {"smarthome"}
+# Il comando che accende un dispositivo di casa: nel motore «accendi» è tutto quello che non è
+# «spegni» (`_esegui_smart`), ma scriverlo per nome lo rende leggibile in elenco e nel wizard.
+ACCENDI_SMART = "accendi"
+# «smart:» senza identificativo: il tipo di dispositivo c'è, quale no. Vedi `azione_smarthome`.
+SMART_DA_SCEGLIERE = "smart:"
 
 # Qualche scopo non vuole «la cassa del nodo», ne vuole **una in particolare**. Marco, 9/12: *«voglio
 # nella libreria un'azione campanello che però suoni dalla cassa Bluetooth perché è mobile»* — e il
@@ -150,7 +189,7 @@ def _comando_per(scopo: str, comandi: list[dict]) -> dict | None:
     generato (un jingle) che con lo sparo del dissuasore, ma su un nodo senza audio generato lo sparo
     è meglio di niente — e chi importa lo cambia, perché il suono si scegle nel modulo.
     """
-    voluti = next((c for k, _n, c in SCOPI if k == scopo), ())
+    voluti = next((c for k, _n, c, _cat in SCOPI if k == scopo), ())
     richiesto = SUONO_RICHIESTO.get(scopo)
     per_nome = {str(c.get("nome")): c for c in (comandi or []) if c.get("nome")}
     for n in voluti:
@@ -181,17 +220,35 @@ def _uscita_per(scopo: str, uscite: list[dict] | None) -> str | None:
 
 
 def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: set,
-                       uscite: list[dict] | None = None) -> list[dict]:
+                       uscite: list[dict] | None = None, domotica: bool = False) -> list[dict]:
     """Le azioni pronte di un nodo, una per scopo che quel nodo sa fare.
 
     ``taken``: i nomi già usati, perché due nodi non devono proporre due «Campanello» uguali.
     ``uscite``: le casse che quel nodo dichiara, per gli scopi che ne pretendono una (vedi
     ``USCITA_RICHIESTA``). Chi non le passa ottiene la libreria di prima: gli scopi che chiedono una
     cassa restano fuori invece di proporre un'azione che non suonerebbe.
+
+    ``domotica``: c'è una casa smart configurata? Senza, «Accendi qualcosa di casa» **non compare** —
+    è la stessa regola del Natale senza il suo suono e del campanello portatile senza la cassa
+    Bluetooth: una voce che, importata, non potrebbe fare niente è peggio di una libreria più corta.
+    L'ha fatta notare una prova che c'era già, `test_a_node_that_cannot_do_something_is_not_offered_it`,
+    bocciando la prima stesura che la offriva sempre.
     """
     fuori = []
     presi = set(taken)
-    for chiave, etichetta, _c in SCOPI:
+    for chiave, etichetta, _c, categoria in SCOPI:
+        if chiave in SENZA_COMANDO:
+            if not domotica:
+                continue
+            # Non chiede niente al nodo: comanda un dispositivo di casa. Il nodo serve solo a dire
+            # **quale camera** guarda, ed e' per questo che sta qui dentro e non fra le proposte del
+            # computer.
+            nome = unique_name(f"{_(etichetta)} – {nome_nodo}", presi)
+            presi.add(nome)
+            a = azione_per_scopo(chiave, node, "", nome)
+            if a is not None:
+                fuori.append({**a, "categoria": categoria})
+            continue
         c = _comando_per(chiave, comandi)
         if c is None:
             continue
@@ -202,8 +259,41 @@ def proposte_per_scopo(node: str, nome_nodo: str, comandi: list[dict], taken: se
         presi.add(nome)
         a = azione_per_scopo(chiave, node, str(c.get("nome")), nome, uscita=cassa)
         if a is not None:
-            fuori.append(a)
+            # La categoria viaggia **con la proposta**, non in una tabella a parte: una tabella
+            # resta indietro il giorno che qualcuno aggiunge uno scopo, e la voce finirebbe in una
+            # categoria che non c'entra o in nessuna.
+            fuori.append({**a, "categoria": categoria})
     return fuori
+
+
+def azione_smarthome(node: str, label: str) -> dict:
+    """Una persona davanti alla camera accende qualcosa di casa. Il **dispositivo lo aggancia chi la
+    prende**, e per questo l'azione nasce spenta.
+
+    È la base del trigger, chiesta da Marco il 19/12: *«azione smarthome — fornisci la base del
+    trigger e l'utente aggancia i controlli»*. Tutto quello che si può decidere senza sapere che
+    casa è, è deciso: una persona, a casa aperta, un passo che comanda. Quello che non si può
+    sapere — **quale** lampadina — resta vuoto.
+
+    **Spenta non è prudenza generica.** Un'azione a cui manca il dispositivo non può fare niente, e
+    un'azione accesa che non fa niente è peggio di una spenta: è il difetto del LED del 18/10, dove
+    l'interfaccia diceva «riuscita» e l'hardware restava fermo. Qui lo stato dice la verità da
+    subito, e si accende nel momento in cui ha un dispositivo da accendere.
+
+    Il passo dice ``smart:`` **senza identificativo**: il tipo c'è, il quale no. Vuoto sarebbe
+    peggio — in tutto il resto del programma «dispositivo vuoto» vuol dire «il nodo dell'azione»,
+    quindi un'azione accesa per sbaglio manderebbe al Raspberry un comando che non ha. Con
+    ``smart:`` il motore non trova dove mandarla e lo scrive («dispositivo non disponibile»), che è
+    la cosa vera.
+
+    E ``action`` non è vuoto: il motore rifiuta un'azione senza (`ActionSpec.from_dict`: «servono
+    name e action»), e una proposta che il motore rifiuta è peggio di nessuna proposta — la importi
+    e sparisce. L'ha trovato una prova che esisteva già, non io.
+    """
+    return {"name": label, "node": node, "action": ACCENDI_SMART, "kind": "generic", "enabled": False,
+            "quando": "sempre", "mode": "auto", "targets": ["person"],
+            "passi": [{"comando": ACCENDI_SMART, "dispositivo": SMART_DA_SCEGLIERE}],
+            "cooldown": 60, "max_per_day": 200, "notify": False}
 
 
 def azione_di_avviso(suono: str, label: str, anche_in_pausa: bool = False) -> dict:
@@ -301,21 +391,24 @@ def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[di
     un nodo dichiara di saper fare, perché fino a oggi non c'era altro: un avviso lo manda questo
     computer, e ascoltare lo sa fare anche lui.
 
-    **Due righe e non dieci.** Marco, 7/12: *«vorrei che gli avvisi legati all'audio comparissero
-    tutti in una riga, inutile avere 12 righe per 12 eventi simili … posso scegliere più di un suono
-    che la fa scattare? se sì crea solo una riga, è un'azione composta da più riconoscimenti ed ha
-    un'uscita uguale per tutti»*. Sì: gli obiettivi di un'azione sono una lista, e nell'editor i suoni
-    sono una griglia di spunte — ognuno con la sua soglia. Quindi una riga, e dentro i suoni che si
-    vogliono.
+    **Una voce per suono (19/12), e capovolge il 7/12.** Quel giorno Marco aveva chiesto l'opposto:
+    *«vorrei che gli avvisi legati all'audio comparissero tutti in una riga, inutile avere 12 righe
+    per 12 eventi simili»*, e si era fatta una riga sola con dentro vetro, sirena e urla. Quella
+    richiesta parlava di una libreria **piatta**, dove dodici righe in fila sono dodici righe da
+    leggere. Da oggi le voci stanno dentro una categoria che si espande, quindi il motivo non c'è
+    più — mentre si è visto il costo: *«Avvisi dei suoni: non si capisce cosa contenga»*. Una riga
+    che dentro ne ha tre e non lo dice si scopre solo aprendola.
 
-    La seconda riga è **l'allarme fumo**, e non è un ripensamento: è l'unico che scavalca il silenzio
-    degli avvisi (`anche_in_pausa`), e quello è un campo del passo, non dell'obiettivo. Metterlo nella
-    riga insieme agli altri vorrebbe dire che anche un cane che abbaia scavalca la pausa — e la pausa
-    la si chiede proprio dopo un falso allarme. Due comportamenti, due azioni.
+    Il guadagno vero è che **si spengono una per una**: un'azione sola con tre suoni dentro, il
+    giorno che il pianto dà un falso allarme, va aperta e modificata; tre azioni separate si
+    spengono con un clic.
 
-    La riga normale nasce con i tre suoni per cui Mirto avvisava di serie fino al 7/12 — vetro,
-    sirena, urla — e non con tutti e nove: una proposta si prende per usarla, e una che arriva con le
-    voci e gli uccelli spuntati va prima svuotata. Gli altri sei sono una spunta ciascuno, lì accanto.
+    > Chi legge questo docstring fra un mese e pensa di «ottimizzare» rimettendo tutto in una riga:
+    > è la decisione del 7/12, già presa e già tolta. Il contesto che la rendeva giusta — l'elenco
+    > piatto — non c'è più.
+
+    L'**allarme fumo** resta comunque diverso dagli altri: è l'unico che scavalca il silenzio degli
+    avvisi (`anche_in_pausa`), e quello è un campo del passo, non dell'obiettivo.
 
     ``gia_sentiti``: i suoni per cui un avviso esiste già, da non riproporre — come «già importata»
     per le proposte dei nodi.
@@ -324,19 +417,13 @@ def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[di
 
     gia = set(gia_sentiti or ())
     presi, fuori = set(taken), []
-    # i tre di serie, meno quelli che un'azione ascolta già
-    normali = [k for k in ("glass", "alarm", "scream") if k in SOUNDS and k not in SEMPRE and k not in gia]
-    if normali:
-        label = unique_name("🔊 " + _("Avvisi dei suoni"), presi)
-        presi.add(label)
-        a = azione_di_avviso(normali[0], label)
-        a["targets"] = [PREFISSO_SUONO + k for k in normali]
-        fuori.append(a)
-    for chiave in (k for k in SEMPRE if k in SOUNDS and k not in gia):
-        nome, emoji = SOUNDS[chiave][0], SOUNDS[chiave][1]
+    for chiave, (nome, emoji, *_r) in SOUNDS.items():
+        if chiave in gia:
+            continue
         label = unique_name(f"{emoji} {_(nome)}", presi)
         presi.add(label)
-        fuori.append(azione_di_avviso(chiave, label, anche_in_pausa=True))
+        fuori.append({**azione_di_avviso(chiave, label, anche_in_pausa=chiave in SEMPRE),
+                      "categoria": SUONI})
     return fuori
 
 
@@ -350,10 +437,12 @@ def azione_per_scopo(scopo: str, node: str, cmd: str, label: str, uscita: str = 
         a = default_action(node, cmd, "siren", label)
         a.update(quando="protetta", targets=["person"])
         return a
-    if scopo == "dissuasore":
+    if scopo in BERSAGLI_DISSUASORE:
         a = default_action(node, cmd, "deterrent", label)
-        a.update(quando="sempre")
+        a.update(quando="sempre", targets=list(BERSAGLI_DISSUASORE[scopo]))
         return a
+    if scopo == "smarthome":
+        return azione_smarthome(node, label)
     if scopo == "campanello":
         # Un suono per una persona a casa aperta. Il tipo lo decide il motore e diventa «generica»:
         # un dissuasore con «persona» fra gli obiettivi non è un dissuasore, ed è giusto così.

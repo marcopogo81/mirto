@@ -92,13 +92,21 @@ class LaLibreriaEPerScopiTest(unittest.TestCase):
                                     set(taken))
         return {a["quando"] + ":" + a["action"]: a for a in pronte}, pronte
 
-    def test_the_four_purposes_come_out_of_one_node(self):
+    def test_the_purposes_come_out_of_one_node(self):
+        """Erano quattro fino al 19/12; da allora il dissuasore e' tre — gatti, cani, uccelli —
+        perche' la scelta dell'animale si fa prendendolo, non aprendolo dopo. La chiave di questo
+        dizionario e' «quando:comando», quindi i tre dissuasori ci stanno **una volta sola**: per
+        contarli serve la lista."""
         per, pronte = self._per_scopo()
-        self.assertEqual(len(pronte), 4, sorted(per))
+        self.assertEqual(len(pronte), 6, sorted(a["name"] for a in pronte))
         self.assertIn("protetta:sirena", per, "antifurto: la sirena, a casa protetta")
         self.assertIn("sempre:audio_generato", per, "campanello: un suono, a casa aperta")
         self.assertIn("sempre:dissuasore", per, "dissuasore: animali")
         self.assertIn("prank:audio_generato", per, "scherzo")
+        dissuasori = [a for a in pronte if a["action"] == "dissuasore"]
+        self.assertEqual(len(dissuasori), 3, [a["name"] for a in dissuasori])
+        self.assertEqual(sorted(tuple(a["targets"]) for a in dissuasori),
+                         sorted([("cat",), ("dog",), ("bird:pigeon", "bird:corvid")]))
 
     def test_every_ready_action_is_valid_for_the_engine(self):
         """Una proposta che il motore rifiuta e' peggio di nessuna proposta: la importi e sparisce."""
@@ -159,7 +167,7 @@ class LaLibreriaEPerScopiTest(unittest.TestCase):
 
         _per, pronte = self._per_scopo()
         voci = libreria_aggregata({"ingresso": pronte})
-        self.assertEqual(len(voci), 4, [v["titolo"] for v in voci])
+        self.assertEqual(len(voci), 6, [v["titolo"] for v in voci])   # 4 + i due dissuasori in piu' (19/12)
 
     def test_the_same_purpose_on_two_nodes_is_one_entry(self):
         """Quello che la libreria aggregata faceva gia' (24/10) deve continuare a valere."""
@@ -169,7 +177,7 @@ class LaLibreriaEPerScopiTest(unittest.TestCase):
         a = proposte_per_scopo("ingresso", "Ingresso", self.COMANDI, set())
         b = proposte_per_scopo("garage", "Garage", self.COMANDI, {x["name"] for x in a})
         voci = libreria_aggregata({"ingresso": a, "garage": b})
-        self.assertEqual(len(voci), 4, "quattro scopi, non otto")
+        self.assertEqual(len(voci), 6, "sei scopi su due nodi, non dodici")
         self.assertTrue(all(len(v["nodi"]) == 2 for v in voci))
 
     def test_the_commands_the_library_asks_for_exist_on_the_node(self):
@@ -189,7 +197,14 @@ class LaLibreriaEPerScopiTest(unittest.TestCase):
         dichiarati = set(re.findall(r'devices\[?"(\w+)"\]?', sorgente))
         dichiarati |= set(re.findall(r'devices = \{"(\w+)"', sorgente))
         self.assertIn("sirena", dichiarati, "la lettura del codice del nodo non ha funzionato")
-        for chiave, _nome, comandi in SCOPI:
+        from mirto.actions.presets import SENZA_COMANDO
+
+        for chiave, _nome, comandi, _cat in SCOPI:
+            if chiave in SENZA_COMANDO:
+                # Comanda un dispositivo di casa, non il nodo: non c'e' nessun comando da cercare
+                # nel codice del Raspberry. Il suo «c'e' quello che serve?» e' un altro — che la
+                # domotica sia configurata — e lo guarda `proposte_per_scopo`.
+                continue
             self.assertTrue(set(comandi) & dichiarati,
                             f"lo scopo «{chiave}» chiede {comandi}, che il nodo non dichiara piu'")
 
@@ -213,7 +228,7 @@ class QuandoSiLeggeNellaRigaTest(unittest.TestCase):
 
         riga = describe_action(azione_per_scopo("prank", "n1", "dissuasore", "C"))
         self.assertNotIn("volte al giorno", riga)
-        riga_dissuasore = describe_action(azione_per_scopo("dissuasore", "n1", "dissuasore", "D"))
+        riga_dissuasore = describe_action(azione_per_scopo("dissuasore_uccelli", "n1", "dissuasore", "D"))
         self.assertIn("volte al giorno", riga_dissuasore, "dove valgono, si dicono")
 
     def test_the_pause_of_an_always_on_action_is_written_too(self):
@@ -347,7 +362,7 @@ class LaLibreriaNonSiMangiaUnaVoceTest(unittest.TestCase):
 
     def test_every_purpose_gets_its_own_entry(self):
         """Cinque scopi su un nodo che sa farli tutti: cinque voci, non quattro."""
-        self.assertEqual(len(self._voci()), 5, [v["titolo"] for v in self._voci()])
+        self.assertEqual(len(self._voci()), 7, [v["titolo"] for v in self._voci()])
 
     def test_one_node_is_never_counted_twice(self):
         """Il sintomo visibile: «presente su 2 nodi» con un nodo solo."""
@@ -361,7 +376,7 @@ class LaLibreriaNonSiMangiaUnaVoceTest(unittest.TestCase):
         voci = {v["titolo"]: v for v in self._voci(("porta", "garage"))}
         natale = next(v for n, v in voci.items() if "Christmas" in n)
         self.assertEqual(sorted(natale["nodi"]), ["garage", "porta"])
-        self.assertEqual(len(voci), 5, sorted(voci))
+        self.assertEqual(len(voci), 7, sorted(voci))
 
 
 class QuelloCheArrivaDavveroAlNodoTest(unittest.TestCase):
@@ -442,28 +457,33 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
 
         return proposte_del_computer(set(), gia)
 
-    def test_una_riga_per_gli_avvisi_e_una_per_il_fumo_non_dieci(self):
-        """Marco, 7/12: *«inutile avere 12 righe per 12 eventi simili … se posso scegliere più di un
-        suono crea solo una riga»*. Si può: gli obiettivi sono una lista e nell'editor sono spunte.
+    def test_una_voce_per_suono_e_nessun_suono_in_due_voci(self):
+        """**Capovolge il 7/12**, e il perche' sta nel contesto, non nel gusto.
 
-        Due e non una perché l'allarme fumo scavalca il silenzio degli avvisi e gli altri no, e quello
-        è un campo del passo, non dell'obiettivo: in una riga sola anche un cane che abbaia
-        scavalcherebbe la pausa — che la si chiede proprio dopo un falso allarme.
+        Quel giorno Marco: *«inutile avere 12 righe per 12 eventi simili»*, e si fece una riga sola
+        con dentro vetro, sirena e urla. Era una libreria **piatta**, dove dodici righe in fila sono
+        dodici righe da leggere. Dal 19/12 le voci stanno dentro una categoria che si espande, e
+        quella riga sola aveva mostrato il suo costo: *«Avvisi dei suoni: non si capisce cosa
+        contenga»*. Separate si spengono anche una per una.
+
+        Quello che **non** e' cambiato: nessun suono in due voci, altrimenti sarebbero due avvisi
+        per lo stesso evento.
         """
         p = self.proposte()
-        self.assertEqual(len(p), 2, f"non sono due righe: {[a['name'] for a in p]}")
-        self.assertEqual(p[0]["targets"], ["sound:glass", "sound:alarm", "sound:scream"],
-                         "la riga degli avvisi non porta i tre suoni di cui Mirto avvisava di serie")
-        self.assertEqual(p[1]["targets"], ["sound:smoke_alarm"])
-        # e nessun suono in due righe: sarebbero due avvisi per lo stesso evento
+        self.assertEqual(len(p), 10, f"una voce per suono: {[a['name'] for a in p]}")
+        self.assertTrue(all(len(a["targets"]) == 1 for a in p),
+                        f"una voce che ne ascolta due non si spegne da sola: {[a['targets'] for a in p]}")
         tutti = [t for a in p for t in a["targets"]]
         self.assertEqual(len(tutti), len(set(tutti)), f"un suono avvisa due volte: {tutti}")
 
-    def test_gli_altri_suoni_si_aggiungono_dalla_griglia_non_dalla_libreria(self):
-        """I sei che non arrivano spuntati devono restare raggiungibili: sono spunte nell'editor.
+    def test_ogni_suono_si_puo_spuntare_anche_nella_griglia(self):
+        """Ogni suono deve restare raggiungibile **anche** dall'editor, non solo dalla libreria.
 
-        Se un giorno la griglia dei microfoni non li mostrasse più, sarebbero irraggiungibili — e
-        questa riduzione da dieci voci a due li avrebbe fatti sparire invece di riordinarli.
+        Fino al 19/12 questa prova diceva un'altra cosa — che alcuni suoni *non* stavano in
+        libreria e si prendevano solo dalla griglia — e pretendeva che l'insieme proposto fosse
+        piu' piccolo di quello spuntabile. Quella regola non c'e' piu': la libreria li propone
+        tutti, uno per voce. Quello che resta vero, e che vale la pena tenere fermo, e' che la
+        griglia non ne perda nessuno: chi modifica un'azione deve poterli spuntare tutti.
         """
         from mirto.actions.pannello_azione import AUDIO, obiettivi_per_sorgente
         from mirto.audio.classes import SOUNDS, sound_key
@@ -475,7 +495,8 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
         nella_griglia = {k for k, _t in obiettivi_per_sorgente(voci, AUDIO)}
         mancanti = [k for k in (sound_key(x) for x in SOUNDS) if k not in nella_griglia]
         self.assertEqual(mancanti, [], "suoni che non si possono più spuntare da nessuna parte")
-        self.assertTrue(nella_griglia - proposti, "la prova non prova niente: li propone tutti")
+        self.assertEqual(nella_griglia, proposti,
+                         "dal 19/12 la libreria propone esattamente i suoni che la griglia spunta")
 
     def test_each_entry_is_an_alert_with_no_node(self):
         from mirto.actions.blocchi import QUESTO_COMPUTER, avvisa_e_basta
@@ -691,7 +712,7 @@ class LeSpuntePortateNelleAzioniTest(unittest.TestCase):
         from mirto.actions.presets import proposte_del_computer
         from mirto.audio.classes import SOUNDS
         proposte = proposte_del_computer(set())
-        self.assertEqual(len(proposte), 2, "la libreria non propone più gli avvisi dei suoni")
+        self.assertEqual(len(proposte), 10, "la libreria non propone più gli avvisi dei suoni")
         self.assertTrue({"sound:glass", "sound:smoke_alarm"} <= {t for a in proposte for t in a["targets"]},
                         "togliendoli dai valori di serie sono diventati irraggiungibili")
 

@@ -7,6 +7,38 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+- **The action library is grouped by what *starts* an action, not by what it does.** Marco, looking
+  at his own screen: *"Sound alerts: you can't tell what's inside it."* It was one row holding three
+  sounds — glass, siren, screams — and you found out which only by importing it. The library had
+  already been turned once, on 26 October, from node commands to purposes; this turns it on the same
+  axis again, to **what sets it off**, which is the question you have when you open it.
+  Three branches that expand: **sounds** (one entry per recognisable sound, ten of them),
+  **people** (burglar alarm, doorbell, portable doorbell, Christmas is coming, *switch something on
+  at home*, prank) and **animals** (three separate deterrents — cats, dogs, birds — where there used
+  to be one that arrived aimed at pigeons; whoever wanted it for the neighbour's cat had to import
+  it, open it, remove the birds and tick the cat, which is the work they came to the library to
+  avoid).
+  One entry per sound **reverses the decision of 7 December**, and the reason is the context rather
+  than taste: that day the library was flat, and twelve rows in a row were twelve rows to read.
+  Inside a branch that expands they are not, and the cost of the single row had shown itself. Apart
+  they can also be switched off one at a time. The smoke alarm stays the only one that jumps the
+  alert silence, because that is a field of the step, not of the target.
+  **Switch something on at home** hands over the trigger — a person, house open, one step — and
+  leaves the device to be attached; it is born switched off, because an action that is on and does
+  nothing is worse than one that is off. It is only offered where a smart home is configured: a test
+  that already existed rejected the first version, which offered it everywhere.
+- **The action list is a tree: device, then type, then the actions.** Marco: *"group them by the node
+  they belong to, with a tree that expands on the devices to show the categories and the actions
+  underneath, with their state and their buttons."* In a flat list they read fine while there were
+  four of them; the question in front of that screen is almost always *what does this node do*, not
+  *how many actions do I have*. An action that touches two devices appears under both — asking which
+  one it belongs to has no answer.
+- **A doorbell stays silent while the house is armed, when there is only one node.** With a single
+  speaker the burglar alarm comes first: a chime where the siren should be confuses whoever hears it
+  and whoever gets the alert — the same defect as the prank of 26 October. With two or more nodes it
+  keeps ringing, because the speaker doing the doorbell is not the one doing the alarm. Being
+  silenced does not eat its daily count.
+
 ## [0.5.0] – 2026-12-19
 
 ### Found by using it
