@@ -2319,11 +2319,34 @@ class MainWindow(QMainWindow):
         self._tray_key = None
         self._update_tray()
 
+    def _saluto_di_chiusura(self) -> tuple[str, str]:
+        """Cosa si ferma davvero chiudendo Mirto, e cosa no.
+
+        Marco, 19/12: «le camere restano spente finché non riapri» è sbagliato quando l'archivio lo
+        tiene il nodo: lì si fermano gli avvisi e le azioni, **non la registrazione**. Dirgli che le
+        camere si spengono vorrebbe dire spaventarlo per niente -- o, peggio, convincerlo a lasciare
+        il computer acceso per una cosa che il nodo fa da solo.
+        """
+        nodi = []
+        try:
+            nodi = self.core.recording.registrano_anche_senza_mirto()
+        except Exception:  # noqa: BLE001
+            nodi = []
+        if nodi:
+            return (_('Chiudendo Mirto si fermano gli avvisi e le azioni.'),
+                    _('{camere} continuano a registrare sul nodo: ritrovi i filmati riaprendo.',
+                      camere=", ".join(nodi)))
+        return (_('Chiudendo Mirto la sorveglianza si ferma: niente più avvisi né azioni.'),
+                _('Le camere restano spente finché non lo riapri.'))
+
+    def _vuole_uscire(self) -> bool:
+        """«Chiudere Mirto?», con il saluto giusto per questa casa. Un posto solo lo chiede."""
+        testa, coda = self._saluto_di_chiusura()
+        return confirm_warning(self, _('Chiudere Mirto?'), testa, _('Esci da Mirto'), coda)
+
     def quit_from_tray(self) -> None:
         self.show_from_tray()
-        if confirm_warning(self, _('Chiudere Mirto?'),
-                           _('Chiudendo Mirto la sorveglianza si ferma: niente più avvisi né azioni.'),
-                           _('Esci da Mirto'), _('Le camere restano spente finché non lo riapri.')):
+        if self._vuole_uscire():
             self._quitting = True
             self.close()
 
@@ -2373,10 +2396,7 @@ class MainWindow(QMainWindow):
                                                   _("La sorveglianza continua. Clicca l'icona per riaprirlo."),
                                                   QIcon(self.tray_pixmap(T.ARMED)), 5000)
                     return
-            elif not confirm_warning(self, _('Chiudere Mirto?'),
-                                     _('Chiudendo Mirto la sorveglianza si ferma: niente più avvisi né azioni.'),
-                                     _('Esci da Mirto'),
-                                     _('Le camere restano spente finché non lo riapri.')):
+            elif not self._vuole_uscire():
                 event.ignore()
                 return
         self._quitting = True

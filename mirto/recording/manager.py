@@ -1044,6 +1044,32 @@ class RecordingManager:
                 viste.append(quando)
         del viste[:-20]
 
+    def registrano_anche_senza_mirto(self) -> list[str]:
+        """I nomi delle camere che continuano a registrare **anche a Mirto chiuso**.
+
+        Marco, 19/12: *«alla chiusura di Mirto viene riportato il messaggio "le camere restano
+        spente finché non riapri" che è sbagliato, in quanto è solo relativo alle notifiche: i
+        video saranno salvati sul nodo se è stato attivato, come nel mio caso»*.
+
+        Ha ragione, e la bugia era proprio verso chi ha fatto la cosa più importante -- mettere un
+        nodo che registra per conto suo. Quando l'archivio lo tiene il nodo, chiudere Mirto spegne
+        gli avvisi e le azioni, **non la registrazione**: il nodo continua, e quello che ha
+        registrato si ritrova riaprendo.
+
+        La verità su chi tiene l'archivio sta già in un posto solo, `chi_tiene_l_archivio`, e
+        questa non fa che chiederglielo camera per camera: il messaggio non si inventa niente.
+        """
+        fuori = []
+        for cam_id, src in dict(getattr(self.cameras, "sources", {}) or {}).items():
+            if self.mode_for(cam_id) == "off":
+                continue
+            try:
+                if self.chi_tiene_l_archivio(cam_id).chi == C.NODO:
+                    fuori.append(getattr(getattr(src, "info", None), "name", "") or cam_id)
+            except Exception:  # noqa: BLE001, S112
+                continue
+        return fuori
+
     def chi_tiene_l_archivio(self, cam_id: str, adesso: float | None = None) -> C.Decisione:
         """Decide, e **ricorda**: la decisione pura sta in `chi_registra`, qui ci sono i fatti.
 

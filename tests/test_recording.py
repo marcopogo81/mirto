@@ -2763,3 +2763,53 @@ class ILVideoDiAdessoSiChiedeAlNodoTest(unittest.TestCase):
             mgr, nodo = self._banco(tmp, ora, [(self.T + 540, 60)], [])
             _path, _err, ritardo = mgr.clip_adesso("cam", 30)
             self.assertLess(ritardo, 1.0, "ha detto che è vecchio un video che finisce adesso")
+
+
+class ChiRegistraAncheAMirtoChiusoTest(unittest.TestCase):
+    """Chiudendo Mirto, quali camere continuano a registrare?
+
+    Marco, 19/12: *«alla chiusura di Mirto viene riportato il messaggio "le camere restano spente
+    finché non riapri" che è sbagliato, in quanto è solo relativo alle notifiche: i video saranno
+    salvati sul nodo se è stato attivato, come nel mio caso»*. La bugia era proprio verso chi ha
+    fatto la cosa più importante -- mettere un nodo che registra per conto suo.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.patch = mock.patch.object(M, "CameraRecorder", FakeRecorder)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.mgr, self.sources = make_manager(self.tmp.name, lambda: 1_800_000_000.0, mode="continuous")
+        self.sources["porta"] = N(info=N(id="porta", name="Porta"))
+        self.sources["cucina"] = N(info=N(id="cucina", name="Cucina"))
+
+    def _tiene(self, **chi):
+        self.mgr.chi_tiene_l_archivio = lambda cam_id, adesso=None: N(chi=chi.get(cam_id, C.MAC))
+
+    def test_la_camera_del_nodo_continua(self):
+        self._tiene(porta=C.NODO)
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), ["Porta"])
+
+    def test_quella_registrata_dal_mac_no(self):
+        self._tiene()
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [],
+                         "ha promesso che continua a registrare una camera che registra il Mac")
+
+    def test_si_dicono_per_nome_non_per_identificativo(self):
+        """Il messaggio lo legge una persona: «Porta», non «net:ingresso-2»."""
+        self._tiene(porta=C.NODO, cucina=C.NODO)
+        self.assertEqual(sorted(self.mgr.registrano_anche_senza_mirto()), ["Cucina", "Porta"])
+
+    def test_una_camera_spenta_non_si_conta(self):
+        self.mgr.config.d["recording.cameras"] = {"porta": "off"}
+        self._tiene(porta=C.NODO)
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [],
+                         "ha contato una camera con la registrazione spenta")
+
+    def test_se_la_domanda_esplode_non_esplode_la_chiusura(self):
+        """Questo serve a chiudere una finestra: se si rompe, si chiude lo stesso."""
+        def rotta(cam_id, adesso=None):
+            raise RuntimeError("il nodo non risponde")
+        self.mgr.chi_tiene_l_archivio = rotta
+        self.assertEqual(self.mgr.registrano_anche_senza_mirto(), [])

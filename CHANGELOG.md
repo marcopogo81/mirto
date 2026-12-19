@@ -19,6 +19,12 @@ when Marco needed it, and most of them had been broken for longer than anyone ha
   including the many who do not use home automation and had to understand a page full of settings
   before being able to say "not for me". Unticking hides, it does not undo: the broker address
   stays where it was and adopted devices stay adopted.
+- **Closing Mirto no longer claims the cameras go dark when a node holds the archive.** It used to
+  say "cameras stay off until you reopen it" to everybody. With a node recording on its own, that
+  is false twice over: closing Mirto stops the alerts and the actions, not the recording — and the
+  lie was aimed at exactly the person who had done the most important thing. Now the farewell names
+  the cameras that keep going, and says the videos will be there on reopening. Whoever records on
+  the Mac still gets the old warning, because for them it is true.
 - **The audio file sent by Telegram carries its date**, in the same format as a clip. A video and a
   sound arriving in the same chat without the time are indistinguishable the next day, and most of
   the meaning of a noise is in the when.
