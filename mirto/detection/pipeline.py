@@ -31,6 +31,7 @@ from typing import Callable
 from ..cameras.source import CameraSource
 from ..config import Config
 from ..events import Event
+from . import recinto
 from .motion import MotionDetector, brightness
 from .labels import INDEX, KEYS, watched_indices
 from .person import PERSON_CLASS, PersonDetector, annotate
@@ -89,6 +90,7 @@ class CameraPipeline:
             min_area=config.get("detection.motion_min_area", 0.01),
             sensitivity=ov.get("motion_sensitivity", 0.5),
             ignore_zones=ov.get("ignore_zones", []),
+            recinto=ov.get("recinto", []),
         )
         n_win = int(config.get("detection.window_frames", 5))
         a_win = int(config.get("actions.window_frames", 5))
@@ -148,6 +150,11 @@ class CameraPipeline:
             self.dark = is_dark
             self._state({"dark": is_dark})
 
+        # Il recinto si rilegge a ogni fotogramma, come tutto il resto qui: chi lo disegna deve
+        # vederlo valere subito, senza riavviare niente. Costa una lettura di configurazione, e il
+        # rilevatore ridisegna la maschera **solo se è cambiato**.
+        recinto_punti = ((self.config.get("cameras.overrides") or {}).get(cam.id, {}) or {}).get("recinto") or []
+        self.motion.set_recinto(recinto_punti)
         moving = self.motion.update(frame)
         if moving:
             self.motion_until = now + MOTION_HOLD_SECONDS
@@ -172,6 +179,12 @@ class CameraPipeline:
         thr_of = {c: (n_thr if c == PERSON_CLASS else o_thr) for c in watch}
         low = min(list(thr_of.values()) + ([a_thr] if PERSON_CLASS in watch else []))
         dets = self.detector.detect(frame, threshold=low, classes=watch)
+        # **Fuori dal recinto non conta.** Si butta via qui, prima di ogni finestra di conferma e di
+        # ogni evento: così una persona che passa in strada non riempie la finestra e non ruba il
+        # posto a quella che entra in giardino un secondo dopo.
+        if recinto_punti:
+            h_f, w_f = frame.shape[:2]
+            dets = [d for d in dets if recinto.tocca_pixel(d.box, recinto_punti, w_f, h_f)]
         top: dict[int, float] = {}
         for d in dets:
             top[d.cls] = max(top.get(d.cls, 0.0), d.score)

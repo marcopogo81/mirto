@@ -345,3 +345,183 @@ class InferenzaInParalleloTest(unittest.TestCase):
 
         self.assertGreaterEqual(_inferenze_in_parallelo(), 2)
 
+
+
+class IlRecintoDiceDoveGuardareTest(unittest.TestCase):
+    """Marco, 14/12/2026: *«voglio monitorare solo una parte della cam… devo poter disegnare un
+    recinto sull'immagine. Il filmato finale contiene tutto, logicamente»*.
+
+    Le tre scelte sue: poligono a mano libera, **basta che tocchi**, e vale anche per il movimento.
+    Qui si prova la geometria, che decide tutto e non ha bisogno di uno schermo.
+    """
+
+    QUADRATO = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
+
+    def test_senza_recinto_si_guarda_tutto(self):
+        """La regola che rende la cosa innocua: chi non disegna niente non perde niente.
+
+        Vale anche per un recinto **rotto** — due punti, una cosa che non è una lista, un `None`:
+        un disegno a metà non deve accecare una camera.
+        """
+        from mirto.detection import recinto as R
+
+        for niente in (None, [], [(0.1, 0.1)], [(0.1, 0.1), (0.2, 0.2)], "ciao", 7):
+            self.assertTrue(R.tocca((0.0, 0.0, 0.01, 0.01), niente), f"con {niente!r} ha detto no")
+
+    def test_chi_sta_dentro_conta_e_chi_sta_fuori_no(self):
+        from mirto.detection import recinto as R
+
+        self.assertTrue(R.tocca((0.4, 0.4, 0.5, 0.5), self.QUADRATO))
+        self.assertFalse(R.tocca((0.85, 0.85, 0.95, 0.95), self.QUADRATO))
+
+    def test_basta_sfiorarlo(self):
+        """La scelta di Marco: mezza persona dentro è dentro."""
+        from mirto.detection import recinto as R
+
+        self.assertTrue(R.tocca((0.75, 0.75, 0.9, 0.9), self.QUADRATO))
+
+    def test_il_recinto_tutto_dentro_la_persona(self):
+        """Recinto piccolo e lontano: nessun angolo del riquadro gli cade dentro, eppure si toccano.
+
+        Senza questo controllo una persona che riempie l'inquadratura risulterebbe **fuori** da un
+        recinto che le sta in mezzo al petto.
+        """
+        from mirto.detection import recinto as R
+
+        self.assertTrue(R.tocca((0.0, 0.0, 1.0, 1.0), self.QUADRATO))
+
+    def test_una_croce_senza_vertici_dentro(self):
+        """Due figure che si attraversano senza che nessun vertice dell'una stia nell'altra."""
+        from mirto.detection import recinto as R
+
+        self.assertTrue(R.tocca((0.0, 0.4, 1.0, 0.6), self.QUADRATO))
+
+    def test_un_recinto_storto_non_e_un_rettangolo(self):
+        """È il motivo per cui si disegna un poligono: un triangolo esclude l'angolo che un rettangolo prenderebbe."""
+        from mirto.detection import recinto as R
+
+        triangolo = [(0.0, 1.0), (1.0, 1.0), (0.0, 0.0)]      # metà in basso a sinistra
+        self.assertTrue(R.tocca((0.1, 0.8, 0.2, 0.9), triangolo))
+        self.assertFalse(R.tocca((0.8, 0.05, 0.95, 0.2), triangolo), "ha preso l'angolo fuori dal triangolo")
+
+    def test_la_maschera_si_disegna_alla_misura_chiesta(self):
+        """Il rilevatore di movimento lavora su 320 pixel: il recinto va disegnato **lì**, non scalato."""
+        from mirto.detection import recinto as R
+
+        m = R.maschera(self.QUADRATO, 100, 60)
+        self.assertEqual(m.shape, (60, 100))
+        self.assertEqual(int(m[30, 50]), 255, "il centro del recinto risulta fuori")
+        self.assertEqual(int(m[3, 3]), 0, "l'angolo fuori dal recinto risulta dentro")
+        self.assertIsNone(R.maschera([], 100, 60), "senza recinto non c'è maschera: si guarda tutto")
+
+
+class IlRecintoValeAncheSulMovimentoTest(unittest.TestCase):
+    """Scelta di Marco: *«a tutti e due»*. Quello che si muove fuori non sveglia nemmeno l'AI.
+
+    Non è solo un filtro in più: il rilevatore di movimento è il cancello di tutta la pipeline —
+    se non scatta lui, il riconoscimento non gira proprio. Con un ramo che si muove tutto il giorno
+    fuori dal recinto, è la differenza fra una CPU ferma e una che lavora per niente.
+    """
+
+    def _fermo(self, md, bg, quanti=30):
+        for _ in range(quanti):
+            md.update(bg)
+
+    def test_il_movimento_fuori_dal_recinto_non_conta(self):
+        from mirto.detection.motion import MotionDetector
+
+        # recinto nella metà sinistra; il cambiamento avviene tutto a destra
+        md = MotionDetector(min_area=0.01, recinto=[(0.0, 0.0), (0.45, 0.0), (0.45, 1.0), (0.0, 1.0)])
+        bg = background()
+        self._fermo(md, bg)
+        changed = bg.copy()
+        cv2.rectangle(changed, (400, 100), (620, 400), (255, 255, 255), -1)
+        self.assertFalse(md.update(changed), "un cambiamento fuori dal recinto ha svegliato il rilevatore")
+
+    def test_il_movimento_dentro_conta(self):
+        """Il contrario, se no la prova di sopra la supererebbe anche un rilevatore rotto."""
+        from mirto.detection.motion import MotionDetector
+
+        md = MotionDetector(min_area=0.01, recinto=[(0.0, 0.0), (0.45, 0.0), (0.45, 1.0), (0.0, 1.0)])
+        bg = background()
+        self._fermo(md, bg)
+        changed = bg.copy()
+        cv2.rectangle(changed, (20, 100), (240, 400), (255, 255, 255), -1)
+        self.assertTrue(md.update(changed), "un cambiamento dentro al recinto è stato ignorato")
+
+    def test_cambiare_recinto_vale_subito(self):
+        """Chi disegna un recinto deve vederlo valere senza riavviare Mirto.
+
+        La maschera è tenuta da parte apposta per non ridisegnarla a ogni fotogramma: il rischio è
+        che resti quella **vecchia**, e il recinto nuovo non valga finché non si riapre il programma.
+        """
+        from mirto.detection.motion import MotionDetector
+
+        md = MotionDetector(min_area=0.01, recinto=[(0.0, 0.0), (0.45, 0.0), (0.45, 1.0), (0.0, 1.0)])
+        bg = background()
+        self._fermo(md, bg)
+        md.set_recinto([(0.55, 0.0), (1.0, 0.0), (1.0, 1.0), (0.55, 1.0)])   # ora guarda a destra
+        changed = bg.copy()
+        cv2.rectangle(changed, (400, 100), (620, 400), (255, 255, 255), -1)
+        self.assertTrue(md.update(changed), "il recinto nuovo non vale: è rimasta la maschera di prima")
+
+    def test_le_zone_da_ignorare_restano_valide_dentro_al_recinto(self):
+        """Il recinto prende, le zone da ignorare tolgono: si sommano, non si escludono."""
+        from mirto.detection.motion import MotionDetector
+
+        md = MotionDetector(min_area=0.01,
+                            recinto=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                            ignore_zones=[[0.0, 0.0, 1.0, 1.0]])
+        bg = background()
+        self._fermo(md, bg)
+        changed = bg.copy()
+        cv2.rectangle(changed, (200, 100), (400, 400), (255, 255, 255), -1)
+        self.assertFalse(md.update(changed), "il recinto ha cancellato una zona da ignorare")
+
+
+class FuoriDalRecintoNonNasceUnEventoTest(unittest.TestCase):
+    """L'ultimo anello: una persona vista fuori dal recinto non deve diventare un evento.
+
+    Si butta via **prima** della finestra di conferma, non dopo: altrimenti una persona che passa in
+    strada riempie la finestra e ruba il posto a quella che entra in giardino un secondo dopo — e
+    l'evento che conta arriverebbe tardi o non arriverebbe.
+    """
+
+    def _eventi_con_recinto(self, punti, dove) -> int:
+        from mirto.detection.pipeline import CameraPipeline
+        from tests.test_core import fotogramma_con_persona
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Config(Path(d) / "c.yaml")
+            cfg.set("cameras.overrides", {"cam1": {"recinto": punti}})
+            src = type("S", (), {"info": CameraInfo("cam1", "Ingresso", index=0)})()
+            eventi = []
+            t = [1000.0]
+            rng = np.random.default_rng(7)
+
+            class Detector:
+                @staticmethod
+                def detect(frame, threshold=0.3, classes=None):
+                    from mirto.detection.person import Detection
+                    return [Detection(dove, 0.9)] if frame.mean() > 150 else []
+
+            pipe = CameraPipeline(src, Detector(), cfg, eventi.append, clock=lambda: t[0])
+            for i in range(1, 400):
+                pipe.process(fotogramma_con_persona(i, rng))
+                t[0] += 0.05
+            return len(eventi)
+
+    # il fotogramma di prova è 640×480: il recinto copre la metà sinistra
+    SINISTRA = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)]
+
+    def test_una_persona_dentro_al_recinto_fa_evento(self):
+        self.assertGreater(self._eventi_con_recinto(self.SINISTRA, (20, 100, 200, 400)), 0,
+                           "una persona dentro al recinto non ha fatto scattare niente")
+
+    def test_una_persona_fuori_dal_recinto_non_fa_evento(self):
+        self.assertEqual(self._eventi_con_recinto(self.SINISTRA, (500, 100, 620, 400)), 0,
+                         "una persona fuori dal recinto ha fatto scattare un evento")
+
+    def test_senza_recinto_la_stessa_persona_fa_evento(self):
+        """La controprova: è il recinto a fermarla, non qualcos'altro di quel fotogramma."""
+        self.assertGreater(self._eventi_con_recinto([], (500, 100, 620, 400)), 0)

@@ -176,11 +176,23 @@ class IlBravoSiSpiegaDaSe(ConUnaCasa):
         self.assertNotIn("command_topic", dentro)
 
     def test_togliendolo_l_annuncio_si_cancella_con_un_carico_vuoto(self):
+        """Chi arriva dopo non deve più trovare l'annuncio di un dispositivo tolto.
+
+        **Si aspetta che la cancellazione sia arrivata al broker prima di iscriversi.** Prima ci si
+        iscriveva subito dopo `togli`, e il nuovo iscritto riceveva ancora il vecchio ritenuto
+        perché il broker non aveva ancora incassato il carico vuoto: nella suite intera, sotto
+        carico, questa prova cadeva una volta ogni tanto -- per una corsa sua, non per un difetto
+        del programma. Una prova che cade a caso non dice più niente quando cade davvero.
+
+        Il punto in cui aspettare è uno solo e si vede: un iscritto che c'era **già** deve ricevere
+        il carico vuoto. Da lì in poi il ritenuto non c'è più per nessuno.
+        """
         argomento = "homeassistant/light/luce_scale/config"
+        gia_qui = self.straniero("homeassistant/#")      # c'è PRIMA che si tolga
         self.assertTrue(self.casa.togli("luce_scale"))
-        s = self.straniero("homeassistant/#")
-        # il ritenuto è stato cancellato: a chi arriva dopo non arriva più niente
-        s.niente_su(argomento)
+        gia_qui.aspetta_valore(argomento, b"")      # la cancellazione è partita e il broker l'ha presa
+        # e adesso, a chi arriva dopo, non arriva più niente
+        self.straniero("homeassistant/#").niente_su(argomento)
 
 
 class IlSilenziosoSiTrovaDalSuoElenco(ConUnaCasa):

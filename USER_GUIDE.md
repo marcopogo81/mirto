@@ -137,10 +137,28 @@ Installing from source on Windows is described in [Appendix B](#appendix-b-insta
 ### The views
 
 - **Camera grid**: one tile per active camera, with name and status over the video. **Double-click** enlarges a
-  camera; **Back to grid** (or another double-click) returns. Hovering over a camera shows the **Photo** button;
-  **right-click** offers **Photo now** and **Enlarge / back to grid**. The slider at the bottom right sets the
+  camera; **Back to grid** (or another double-click) returns. Hovering over a camera shows the **Photo** button
+  and the **pencil** (*Draw the fence*); **right-click** offers **Photo now**, **Draw the fence** and
+  **Enlarge / back to grid**. The slider at the bottom right sets the
   size of the previews. The last dashed tile opens **Cameras and microphones**.
 - **Cameras and microphones**: every camera the computer sees, to choose and manage them (see [5](#5-cameras-and-microphones)).
+
+#### The fence: where Mirto looks
+
+A camera frames more than you care about: the gate, but also the street; the garden, but also the
+neighbour's balcony. The **pencil** on the camera tile opens *Draw the fence*: **click on the picture** to place the
+points around the part you want watched. **Drag a point** to move it, **drag an edge** to add one in
+the middle, **right-click a point** to remove it. A fence needs at least three points.
+The picture says which side is watched: **"Mirto looks here"** inside the fence, **"not watched"**
+on the dimmed part. With no fence it says **"Mirto watches the whole frame"**.
+
+- Outside the fence Mirto **does not look**: no motion, no recognition, no alerts. Passing cars and moving
+  branches also stop costing the computer any work.
+- It is enough to **touch** it: a person counts even if only a foot or a shoulder enters the fence.
+- **Recording does not change.** Videos and event clips always contain the whole frame: the fence says where
+  to *look*, not what to *keep*.
+- **Remove the fence** puts the camera back to watching everything. A fence belongs to the camera it was
+  drawn on, and stays valid even if that camera changes resolution.
 - **Review**: the recordings day by day (see [9](#9-recording-and-review)).
 - **Nodes**: all paired nodes in one table (see [12.4](#124-the-nodes-table)).
 

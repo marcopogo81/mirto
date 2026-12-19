@@ -892,6 +892,7 @@ class CameraTile(QWidget):
 
     double_clicked = Signal(str)
     photo_requested = Signal(str)
+    recinto_richiesto = Signal(str)
 
     def __init__(self, cam_id: str, name: str, parent=None):
         super().__init__(parent)
@@ -919,6 +920,21 @@ class CameraTile(QWidget):
         self.photo_btn.adjustSize()
         self.photo_btn.clicked.connect(lambda: self.cam_id and self.photo_requested.emit(self.cam_id))
         self.photo_btn.hide()
+        # la matita, accanto alla foto: «la funzione di editing la esponi mettendo l'icona di una
+        # matita sotto la preview nella griglia» (Marco, 14/12). Solo l'icona, senza parola: la
+        # scritta accanto a «Foto» allungherebbe la coppia fin dentro all'immagine sulle
+        # anteprime piccole, e il senso lo dice il suggerimento che compare fermandocisi sopra.
+        self.recinto_btn = QPushButton("", self)
+        self.recinto_btn.setIcon(T.icon("pencil", "#FFFFFF", 16))
+        self.recinto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.recinto_btn.setToolTip(_('Disegna il recinto: la parte di immagine da sorvegliare'))
+        self.recinto_btn.setStyleSheet(
+            "QPushButton { background: rgba(14,20,28,0.78); color: #FFFFFF; border: none;"
+            " border-radius: 8px; padding: 6px 10px; font-weight: 600; }"
+            "QPushButton:hover { background: rgba(14,20,28,0.95); }")
+        self.recinto_btn.adjustSize()
+        self.recinto_btn.clicked.connect(lambda: self.cam_id and self.recinto_richiesto.emit(self.cam_id))
+        self.recinto_btn.hide()
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802 (nome Qt)
         from PySide6.QtWidgets import QMenu  # noqa: PLC0415
@@ -927,28 +943,35 @@ class CameraTile(QWidget):
             return
         menu = QMenu(self)
         shot = menu.addAction(T.icon("camera", T.TEXT, 18), _('Foto ora'))
+        recinto = menu.addAction(T.icon("pencil", T.TEXT, 18), _('Disegna il recinto'))
         zoom = menu.addAction(T.icon("layout-grid", T.TEXT, 18), _('Ingrandisci / torna alla griglia'))
         chosen = menu.exec(event.globalPos())
         if chosen is shot:
             self.photo_requested.emit(self.cam_id)
+        elif chosen is recinto:
+            self.recinto_richiesto.emit(self.cam_id)
         elif chosen is zoom:
             self.double_clicked.emit(self.cam_id)
 
-    # pulsante Foto sopra il video: compare quando il mouse passa sulla camera
+    # pulsanti sopra il video: compaiono quando il mouse passa sulla camera
     def resizeEvent(self, event) -> None:  # noqa: N802 (nome Qt)
         super().resizeEvent(event)
         b = self.photo_btn
         b.move(self.width() - b.width() - 10, self.height() - b.height() - 10)
+        m = self.recinto_btn
+        m.move(b.x() - m.width() - 6, self.height() - m.height() - 10)
 
     def enterEvent(self, event) -> None:  # noqa: N802 (nome Qt)
         super().enterEvent(event)
         if self.cam_id:
-            self.photo_btn.show()
-            self.photo_btn.raise_()
+            for b in (self.photo_btn, self.recinto_btn):
+                b.show()
+                b.raise_()
 
     def leaveEvent(self, event) -> None:  # noqa: N802 (nome Qt)
         super().leaveEvent(event)
         self.photo_btn.hide()
+        self.recinto_btn.hide()
 
     @property
     def name(self) -> str:

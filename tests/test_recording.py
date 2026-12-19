@@ -1190,9 +1190,15 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
         r.ffmpeg = types.SimpleNamespace(path="/finto/ffmpeg")
         r.basso_resolver = (lambda _c: piccolo) if piccolo else None
         r.audio_resolver = (lambda _c: audio) if audio else None
+        # **Il finto deve perdere le credenziali se il programma le perde.** Fino al 13/12/2026 qui
+        # `info.url` e `stream_url()` rispondevano la stessa identica stringa, e quello nascondeva
+        # tutto: nel programma vero `info.url` è **senza** utente e password (restano nel
+        # portachiavi, fuori da configurazione e registri) e `stream_url()` le rimette. Un finto che
+        # non fa questa differenza non può vedere un indirizzo che le perde per strada — ed è
+        # esattamente quello che succedeva passando al flusso del nodo col microfono.
         grande = "rtsp://n.local:8554/cam"
         r.source = types.SimpleNamespace(info=types.SimpleNamespace(url=grande),
-                                         stream_url=lambda: grande)
+                                         stream_url=lambda: "rtsp://marco:segreta@n.local:8554/cam")
         r._stop, r._kick = threading.Event(), threading.Event()
         r._codec = {}
         r.visto = []
@@ -1213,13 +1219,42 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
     def test_senza_flusso_piccolo_registra_il_grande_e_senza_audio(self):
         r = self._rec()
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam")
         self.assertIn("-an", r.visto)
 
     def test_col_flusso_piccolo_registra_quello(self):
         r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-basso")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-basso")
+
+    def test_lindirizzo_col_microfono_porta_le_credenziali(self):
+        """Il 13/12/2026 non le portava, e il nodo rispondeva **401 Unauthorized**.
+
+        Gli indirizzi che il nodo dichiara arrivano nudi di proposito: utente e password stanno nel
+        portachiavi. Chi apre il flusso normale le rimette (`stream_url()`); passando all'indirizzo
+        col microfono si buttava via quell'indirizzo e con lui le credenziali. Cinque 401 di fila,
+        la resa, l'archivio che rimbalza fra computer e nodo, e tre avvisi di salute in una sera.
+        """
+        r = self._rec(audio="rtsp://n.local:8554/cam-audio")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-audio",
+                         "l'indirizzo col microfono parte senza utente e password: il nodo risponde 401")
+
+    def test_lindirizzo_piccolo_porta_le_credenziali(self):
+        """Stesso difetto, stessa riga: il flusso piccolo arriva nudo com'è arrivato quello audio."""
+        r = self._rec(piccolo="rtsp://n.local:8554/cam-basso")
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-basso")
+
+    def test_una_camera_senza_password_resta_senza(self):
+        """Non si inventa un utente dove non ce n'è: una camera aperta si apre aperta."""
+        import types
+
+        r = self._rec(audio="rtsp://n.local:8554/cam-audio")
+        nudo = "rtsp://n.local:8554/cam"
+        r.source = types.SimpleNamespace(info=types.SimpleNamespace(url=nudo), stream_url=lambda: nudo)
+        r._copy_once()
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-audio")
 
     def test_col_flusso_piccolo_non_chiede_un_audio_che_non_c_e(self):
         """`cam-basso` è un video solo: chiedergli una traccia audio è chiedere niente a nessuno."""
@@ -1232,7 +1267,7 @@ class IlComandoCheSiMandaDavveroAFfmpegTest(unittest.TestCase):
         """Il ramo che si era perso la sua riga: `url` cambiava e `-map 0:a:0?` restava indietro."""
         r = self._rec(audio="rtsp://n.local:8554/cam-audio")
         r._copy_once()
-        self.assertEqual(self._indirizzo(r.visto), "rtsp://n.local:8554/cam-audio")
+        self.assertEqual(self._indirizzo(r.visto), "rtsp://marco:segreta@n.local:8554/cam-audio")
         self.assertIn("0:a:0?", r.visto, "chiede il flusso con l'audio e poi non mappa l'audio")
         self.assertNotIn("-an", r.visto)
 
@@ -2261,3 +2296,470 @@ class LAudioDelNodoArrivaFinoAChiGuardaTest(unittest.TestCase):
             mgr.node_client_for("cam").esplode = True
             mgr.node_segments("cam", self.T, self.T + 600)
             self.assertIsNone(self.voce(mgr)["audio"])
+
+
+class UnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
+    """«Questa camera una clip degli ultimi trenta secondi la può dare adesso?»
+
+    Marco, 15/12: *«se chiedo video mi dice che non è connessa, invece foto funziona, ma video
+    qualche giorno fa funzionava»*. Aveva due camere: una che registrava da giorni e la camera del
+    Mac, con la registrazione accesa ma ferma dal 12 dicembre. Serviva una domanda che le
+    distinguesse, e «l'interruttore è acceso» non la distingue.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.now = 1_800_000_000.0
+        self.patch = mock.patch.object(M, "CameraRecorder", FakeRecorder)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def clock(self):
+        return self.now
+
+    def _mgr(self, **cfg):
+        mgr, sources = make_manager(self.tmp.name, self.clock, mode="continuous", **cfg)
+        sources["viva"] = N(info=N(id="viva", name="Porta", kind="net", url=None))
+        sources["ferma"] = N(info=N(id="ferma", name="Mac", kind="local", url=None))
+        # la camera viva ha appena scritto; quella ferma ha smesso tre giorni fa
+        touch(mgr.store.cam_dir("viva", "Porta"), self.now - 60)
+        touch(mgr.store.cam_dir("ferma", "Mac"), self.now - 3 * 86400)
+        return mgr
+
+    def test_chi_registra_adesso_dice_si_e_chi_ha_smesso_dice_no(self):
+        mgr = self._mgr()
+        self.assertTrue(mgr.puo_dare_una_clip("viva", 30))
+        self.assertFalse(mgr.puo_dare_una_clip("ferma", 30),
+                         "una camera ferma da tre giorni ha detto di saper dare una clip di adesso")
+
+    def test_linterruttore_acceso_non_basta(self):
+        """Il cuore della faccenda: tutte e due hanno la registrazione accesa."""
+        mgr = self._mgr()
+        self.assertEqual(mgr.mode_for("viva"), "continuous")
+        self.assertEqual(mgr.mode_for("ferma"), "continuous")
+        self.assertNotEqual(mgr.puo_dare_una_clip("viva", 30), mgr.puo_dare_una_clip("ferma", 30),
+                            "con l'interruttore acceso su tutte e due, le camere sono diventate indistinguibili")
+
+    def test_con_la_registrazione_spenta_dice_no(self):
+        mgr = self._mgr(cameras={"viva": "off"})
+        self.assertFalse(mgr.puo_dare_una_clip("viva", 30))
+
+    def test_con_la_protezione_disinserita_una_camera_armed_only_dice_no(self):
+        mgr = self._mgr(armed_only={"viva": True})
+        mgr.config.d["actions.armed"] = False
+        self.assertFalse(mgr.puo_dare_una_clip("viva", 30))
+        mgr.config.d["actions.armed"] = True
+        self.assertTrue(mgr.puo_dare_una_clip("viva", 30))
+
+    def test_una_camera_ferma_da_giorni_non_viene_rifiutata_ma_datata(self):
+        """Non si rifiuta più: si manda quello che c'è, dicendo di quando è.
+
+        Marco, 18/12: la sua camera è registrata dal nodo e **copiata** sul Mac, e una copia arriva
+        sempre con qualche minuto di ritardo. «/clip 30» chiedeva gli ultimi trenta secondi -- che
+        in una copia non ci sono mai -- e rispondeva «non sta registrando in questo momento»: vero e
+        inutile, perché la camera registrava benissimo un metro più in là. Chi chiede un video da
+        fuori casa vuole vedere, non avere ragione.
+        """
+        mgr = self._mgr()
+        _path, _err, ritardo = mgr.clip_adesso("ferma", 30)
+        self.assertGreater(ritardo, 2 * 86400,
+                           "non ha detto che quello che manda è di giorni fa")
+
+    def test_gli_errori_non_dicono_piu_questa_camera(self):
+        """Il nome lo mette chi chiama, che lo sa: «questa camera» non diceva quale."""
+        mgr = self._mgr(cameras={"viva": "off"})
+        _path, err, _r = mgr.clip_adesso("viva", 30)
+        self.assertNotIn("Questa camera", err)
+        self.assertIn("spenta", err)
+
+class LoSpecchioGuardaIndietroQuantoIlNodoConservaTest(unittest.TestCase):
+    """Il 14/12/2026 il portatile ha dormito la notte e al risveglio mancavano otto ore.
+
+    Marco: *«ma non dovrebbe recuperare i filmati che gli mancano?»*. Doveva, e non poteva: lo
+    specchio chiedeva al nodo solo le **ultime tre ore** — una costante tagliata sulla misura
+    dell'anello della microSD, 2 GB, tre ore e mezza. Due giorni prima quella microSD era stata
+    sostituita da una chiavetta da 32 GB e il nodo aveva cominciato a tenere **29 ore**: da lì i due
+    numeri non erano più d'accordo, e nessuno dei due stava scritto accanto all'altro.
+
+    Adesso la finestra la detta il nodo, con `dal`, che è lo stesso dato con cui il pannello scrive
+    «29 h di video».
+    """
+
+    T = 1_760_000_000.0
+
+    def banco(self, tmp, ora, spezzoni, dal=None, **cfg):
+        mgr, sources = make_manager(tmp, lambda: ora[0], **{"mode": "continuous", **cfg})
+        sources["cam"] = N(info=N(name="Porta"), status="online")
+        nodo = NodoFinto(spezzoni)
+        if dal is not None:
+            nodo.stato = {"registra": True, "dal": dal}
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        return mgr, nodo
+
+    def test_senza_notizie_dal_nodo_resta_la_finestra_di_prima(self):
+        """Al primo giro non si sa: non sapere non è una scusa per chiedere tutto."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            mgr, nodo = self.banco(tmp, ora, [])
+            mgr.specchia_una("cam")
+            t0, _t1 = nodo.chiesti[-1]
+            self.assertAlmostEqual(ora[0] - t0, M.SPECCHIO_FINESTRA, delta=1)
+
+    def test_se_il_nodo_tiene_ventinove_ore_le_si_chiedono_tutte(self):
+        """Il caso vero: la notte sta fuori dalle tre ore, e dentro le ventinove del nodo."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            dal = ora[0] - 29 * 3600
+            mgr, nodo = self.banco(tmp, ora, [], dal=dal)
+            mgr.specchia_una("cam")          # primo giro: impara `dal`
+            mgr.specchia_una("cam")          # secondo giro: lo usa
+            t0, _t1 = nodo.chiesti[-1]
+            self.assertAlmostEqual(t0, dal, delta=1,
+                                   msg="la notte resta fuori dalla finestra e non verrà mai chiesta")
+
+    def test_non_si_scarica_piu_di_quanto_si_conserva(self):
+        """Scaricare un video per cancellarlo al giro dopo è lavoro sprecato su un collegamento povero."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 10_000_000]
+            mgr, nodo = self.banco(tmp, ora, [], dal=ora[0] - 30 * 86400, retention_days=2)
+            mgr.specchia_una("cam")
+            mgr.specchia_una("cam")
+            t0, _t1 = nodo.chiesti[-1]
+            self.assertAlmostEqual(ora[0] - t0, 2 * 86400, delta=1)
+
+    def test_un_nodo_che_tace_non_rimpicciolisce_la_finestra(self):
+        """Un nodo muto per un giro non ha buttato via la notte: `dal` resta quello che si sapeva."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            dal = ora[0] - 20 * 3600
+            mgr, nodo = self.banco(tmp, ora, [], dal=dal)
+            mgr.specchia_una("cam")
+            nodo.esplode = True
+            mgr.specchia_una("cam")
+            nodo.esplode = False
+            mgr.specchia_una("cam")
+            t0, _t1 = nodo.chiesti[-1]
+            self.assertAlmostEqual(t0, dal, delta=1)
+
+    def test_la_notte_fuori_dalle_tre_ore_arriva_davvero(self):
+        """Non basta chiederla: la prova guarda i file sul disco, non la finestra."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            notte = ora[0] - 8 * 3600
+            spezzoni = [(notte + i * 60, notte + (i + 1) * 60, 4096) for i in range(3)]
+            mgr, nodo = self.banco(tmp, ora, spezzoni, dal=ora[0] - 29 * 3600)
+            mgr.specchia_una("cam")          # impara `dal` (e con la finestra vecchia non prende niente)
+            mgr.specchia_una("cam")
+            nomi = sorted(s.path.name for s in mgr.store.segments("cam"))
+            self.assertEqual(len(nomi), 3, f"la notte non è arrivata: {nomi}")
+
+
+class PrimaOPoiArrivaTuttoEIlRecentePerPrimoTest(unittest.TestCase):
+    """Il requisito, con le parole di Marco (14/12/2026):
+
+        *«deve funzionare in modo che prima o poi riesca a recuperare tutto dando priorità al
+        recente, ma il passato va comunque portato sul Mac»*
+
+    Sono due pretese, e si rompono in modi diversi: la priorità si rompe copiando in ordine
+    sbagliato, il «prima o poi» si rompe se un giro ricomincia da capo invece di continuare da dove
+    era arrivato. Qui il collegamento è lento di proposito — ogni spezzone consuma tempo del giro,
+    quindi un giro ne porta a casa solo una manciata e ne servono parecchi.
+    """
+
+    T = 1_760_000_000.0
+    QUANTI = 24                    # quattro ore di spezzoni da dieci minuti
+
+    def banco(self, tmp, ora):
+        mgr, sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+        sources["cam"] = N(info=N(name="Porta"), status="online")
+        inizio = ora[0] - self.QUANTI * 600
+        spezzoni = [(inizio + i * 600, inizio + (i + 1) * 600, 4096) for i in range(self.QUANTI)]
+        nodo = NodoFinto(spezzoni)
+        nodo.stato = {"registra": True, "dal": inizio}
+        # Il collegamento lento: ogni file mangia un pezzo del tempo del giro, come dal vivo.
+        nodo.dopo_il_download = lambda _n: ora.__setitem__(0, ora[0] + M.SPECCHIO_GIRO_MAX / 5 + 1)
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        return mgr, nodo
+
+    @staticmethod
+    def _dato_come_nato(mgr):
+        """Ai file copiati si dà la data che avrebbero avuto nascendo.
+
+        Senza, prendono l'ora vera di oggi mentre la linea del tempo della prova sta nel 2025: lo
+        store calcola la fine di uno spezzone **senza mai superarne la data di modifica**, quindi
+        l'ultimo file copiato risultava lungo mesi e copriva da solo tutto quello che veniva dopo.
+        La prova diceva «uno non arriva mai» e il programma non c'entrava niente.
+        """
+        import os
+        from mirto.recording import store as S
+
+        for f in mgr.store.cam_dir("cam").glob("*.mp4"):
+            quando = S.parse_start(f.name)
+            if quando:
+                os.utime(f, (quando + 600, quando + 600))
+
+    def test_il_recente_arriva_per_primo(self):
+        """Un giro solo, e si guarda **cosa ha lasciato indietro**: tutto più vecchio di quello che ha preso.
+
+        La prima stesura di questa prova passava anche copiando dal più vecchio, e il motivo vale
+        più della prova: al primo giro la finestra è ancora quella corta di tre ore, quindi gli
+        spezzoni offerti erano già solo i recenti e l'ordine dentro quel mucchio non si vedeva.
+        Confrontava due cose che si assomigliavano. Qui il nodo ha già detto da quando conserva,
+        così il mucchio è intero e l'ordine conta davvero.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            mgr, nodo = self.banco(tmp, ora)
+            mgr._nodo_dal["cam"] = nodo.spezzoni[0][0]     # il nodo ha già detto da quando conserva
+            mgr.specchia_una("cam")
+            presi = {s.path.name for s in mgr.store.segments("cam")}
+            self.assertTrue(presi, "il primo giro non ha portato niente")
+            tutti = sorted(a for a, _b, _n in nodo.spezzoni)
+            presi_ord = [a for a in tutti if name_at(a) in presi]
+            self.assertLess(len(presi_ord), len(tutti) - 1,
+                            "li ha presi tutti: il banco non è abbastanza lento per provare l'ordine")
+            # **Quello che ha preso è la coda dell'elenco**, meno l'ultimo che il nodo sta ancora
+            # scrivendo. Dirlo così — invece di confrontare un minimo con un massimo — prende anche
+            # il caso in cui ne salta uno in mezzo.
+            self.assertEqual(presi_ord, tutti[-(len(presi_ord) + 1):-1],
+                             "non ha preso la coda: la diretta e chi riguarda vogliono il recente")
+
+    def test_prima_o_poi_arriva_anche_il_passato(self):
+        """Il «prima o poi»: giri ripetuti devono **continuare**, non ricominciare."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            mgr, nodo = self.banco(tmp, ora)
+            for _ in range(40):
+                mgr._specchio_riposo.pop("cam", None)       # il riposo fra un giro e l'altro lo salta la prova
+                mgr.specchia_una("cam")
+                self._dato_come_nato(mgr)
+                if len(mgr.store.segments("cam")) >= self.QUANTI:
+                    break
+            self.assertEqual(len(mgr.store.segments("cam")), self.QUANTI,
+                             "il passato non è mai arrivato: lo specchio non avanza all'indietro")
+
+    # **Qui mancava una prova, e non ho saputo scriverla.** Il controllo «il file c'è già sul disco
+    # e pesa quanto deve, quindi niente rete» non sono riuscito a metterlo in una condizione in cui
+    # sia **lui** a decidere: spegnendolo — da solo, e anche insieme a quello della copertura e alla
+    # memoria dei nomi — il file non viene richiesto lo stesso. Una riga che nessuna mutazione
+    # raggiunge è una riga che non si sa se serve (cap. 31). Non l'ho tolta dal programma: è una
+    # rete su una strada che corre su un collegamento che cade, e toglierla a fine giornata su un
+    # sospetto sarebbe peggio del dubbio. Sta scritta qui perché la prossima volta si parta da qui.
+
+    def test_un_file_potato_qui_non_si_riscarica(self):
+        """Seconda garanzia, e il mestiere vero della memoria dei nomi.
+
+        `cleanup()` pota le registrazioni oltre la conservazione. Quel file **non è più sul disco**,
+        quindi il controllo di prima non può nulla: senza la memoria dei nomi lo specchio lo
+        riscaricherebbe a ogni giro, per sempre, e il giro dopo `cleanup()` lo ributterebbe via.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            mgr, nodo = self.banco(tmp, ora)
+            mgr._nodo_dal["cam"] = nodo.spezzoni[0][0]
+            mgr.specchia_una("cam")
+            self._dato_come_nato(mgr)
+            copiati = sorted(mgr.store.cam_dir("cam").glob("*.mp4"))
+            self.assertTrue(copiati, "il primo giro non ha portato niente")
+            potato = copiati[0]
+            potato.unlink()                     # come fa `cleanup()`
+            prima = len(nodo.scaricati)
+            mgr._specchio_riposo.pop("cam", None)
+            mgr.specchia_una("cam")
+            self.assertNotIn(potato.name, nodo.scaricati[prima:],
+                             "ha riscaricato un file che qui era stato potato: lo rifarà per sempre")
+
+    def test_non_riscarica_quello_che_ha_gia(self):
+        """Un file che è già sul disco, intero, non si richiede alla rete.
+
+        La prima stesura diceva che a garantirlo fosse la memoria dei nomi: **non è vero**, e l'ha
+        detto una mutazione: azzerando quella memoria a ogni giro, nessun file viene riscaricato lo
+        stesso. A tenere il conto è il controllo sul disco — c'è e pesa quanto deve — e la memoria
+        dei nomi serve ad altro: a non richiedere in eterno quello che `cleanup()` ha potato qui o
+        che sul nodo non c'è più. Due garanzie diverse, e questa prova guarda quella giusta.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            mgr, nodo = self.banco(tmp, ora)
+            for _ in range(40):
+                mgr._specchio_riposo.pop("cam", None)
+                mgr.specchia_una("cam")
+                self._dato_come_nato(mgr)
+                if len(mgr.store.segments("cam")) >= self.QUANTI:
+                    break
+            self.assertEqual(len(nodo.scaricati), self.QUANTI,
+                             f"ha scaricato {len(nodo.scaricati)} file per {self.QUANTI} spezzoni")
+
+
+class UnoSpezzoneScaricatoPortaLaDataDelMinutoCheContieneTest(unittest.TestCase):
+    """Marco, 14/12/2026, guardando l'archivio dopo una notte di buchi:
+
+        14:00  14:03  14:06  14:10  14:13  14:16  14:19  14:22  14:25  14:28 …
+
+    **Uno spezzone ogni tre minuti, regolare come un metronomo**, e lì fermo. Non era il
+    collegamento: era la data dei file.
+
+    Lo store calcola la durata di uno spezzone dalla distanza dal successivo, e la tiene onesta non
+    andando mai oltre la data di modifica del file. Su un file appena scaricato quella data è
+    *adesso*, quindi la difesa non scattava: un minuto seguito dal prossimo tre minuti dopo
+    risultava lungo tre minuti, e lo specchio saltava i due in mezzo **per sempre**, convinto di
+    averli già.
+
+    Lo stesso sbaglio si vedeva anche in *Rivedi*, dove i tratti scaricati erano disegnati più
+    lunghi del vero — e nessuno dei due sintomi faceva pensare all'altro.
+
+    Il 13/12 avevo messo un tetto nello specchio («uno spezzone non copre più di un minuto») e poi
+    l'avevo tolto perché nessuna mutazione lo faceva vedere a una prova. Era indifendibile davvero:
+    curava il sintomo in un posto solo, mentre la data sbagliata stava a monte e sporcava anche la
+    barra del tempo.
+    """
+
+    T = 1_760_000_000.0
+
+    def banco(self, tmp, ora, spezzoni):
+        mgr, sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+        sources["cam"] = N(info=N(name="Porta"), status="online")
+        nodo = NodoFinto(spezzoni)
+        nodo.stato = {"registra": True, "dal": spezzoni[0][0]}
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        return mgr, nodo
+
+    def test_il_file_scaricato_ha_la_data_della_sua_fine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            quando = ora[0] - 3600
+            mgr, _nodo = self.banco(tmp, ora, [(quando, quando + 60, 4096)])
+            remoti = mgr.node_segments("cam", quando - 60, ora[0])
+            f = mgr.fetch("cam", remoti[0])
+            self.assertAlmostEqual(f.stat().st_mtime, quando + 60, delta=1,
+                                   msg="il file porta l'ora in cui è stato copiato, non quella del video")
+
+    def test_i_minuti_in_mezzo_non_si_perdono(self):
+        """Il caso del 14/12, per intero: si copia uno spezzone ogni tre e poi si offrono quelli in mezzo.
+
+        Gli spezzoni radi li porta a casa **lo specchio**, non la prova: è il loro essere scaricati
+        che faceva il danno, e una prova che se li scrive da sé con la data giusta non vedrebbe
+        niente — è il motivo per cui il 13/12 non riuscivo a costruire questo caso.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            base = ora[0] - 3600
+            radi = [(base + i * 180, base + i * 180 + 60, 4096) for i in range(6)]
+            mgr, nodo = self.banco(tmp, ora, radi)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(mgr.store.segments("cam")), len(radi), "il primo giro non ha copiato tutto")
+            # Adesso il nodo offre anche i minuti in mezzo, che prima non aveva.
+            mezzo = [(a + 60, a + 120, 4096) for a, _b, _n in radi] + [(a + 120, a + 180, 4096) for a, _b, _n in radi]
+            nodo.spezzoni = radi + mezzo
+            mgr._specchio_fatti["cam"].clear()      # come dopo un riavvio di Mirto
+            mgr._specchio_riposo.pop("cam", None)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(mgr.store.segments("cam")), len(radi) + len(mezzo),
+                             "i minuti in mezzo sono stati saltati: lo specchio crede di averli già")
+
+    def test_quello_che_si_ha_davvero_non_si_riscarica(self):
+        """Archivio fitto e già scaricato: il giro dopo non deve toccare la rete."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 100_000]
+            base = ora[0] - 3600
+            fitti = [(base + i * 60, base + (i + 1) * 60, 4096) for i in range(10)]
+            mgr, nodo = self.banco(tmp, ora, fitti)
+            mgr.specchia_una("cam")
+            quanti = len(nodo.scaricati)
+            mgr._specchio_fatti["cam"].clear()
+            mgr._specchio_riposo.pop("cam", None)
+            mgr.specchia_una("cam")
+            self.assertEqual(len(nodo.scaricati), quanti,
+                             f"ha riscaricato roba che aveva: {nodo.scaricati[quanti:]}")
+
+
+class ILVideoDiAdessoSiChiedeAlNodoTest(unittest.TestCase):
+    """Una copia è sempre indietro: per mandare «adesso» bisogna chiederlo a chi registra.
+
+    Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. Il video non
+    c'entrava con l'essere fuori casa. La sua camera la registra il nodo e il Mac la **copia**, e
+    la copia arriva con minuti di ritardo: la sera del 18 era indietro di dieci. `/clip 30` chiedeva
+    gli ultimi trenta secondi, che in una copia non ci sono mai, e rispondeva «non sta registrando
+    in questo momento» -- vero e inutile, mentre la camera registrava benissimo un metro più in là.
+    """
+
+    T = 1_760_000_000.0
+
+    def _banco(self, tmp, ora, locali, sul_nodo):
+        """Copia locale indietro di qualche minuto, nodo che ha anche i minuti recenti."""
+        mgr, sources = make_manager(tmp, lambda: ora[0], mode="continuous")
+        sources["cam"] = N(info=N(id="cam", name="Porta"), status="online")
+        d = mgr.store.cam_dir("cam", "Porta")
+        for inizio, durata in locali:
+            seg = touch(d, inizio, 900_000)
+            os.utime(seg, (inizio + durata, inizio + durata))
+        # (inizio, durata) come per i locali: due liste vicine che si leggono in due modi
+        # diverse sono un errore che aspetta solo di succedere -- ed e' successo subito
+        nodo = NodoFinto([(a, a + d, 900_000) for a, d in sul_nodo])
+        mgr.node_client_for = lambda cid: nodo if cid == "cam" else None
+        mgr._archivio["cam"] = {"chi": C.NODO, "prova_da": None}
+        return mgr, nodo
+
+    def test_se_la_copia_e_indietro_si_chiede_al_nodo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            # il Mac ha fino a T+300: cinque minuti indietro
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 240, 60)],
+                                    [(self.T + 540, 60), (self.T + 480, 60)])
+            mgr.clip_adesso("cam", 30)
+            self.assertTrue(nodo.scaricati, "non ha chiesto al nodo i minuti che gli mancavano")
+
+    def test_si_chiede_prima_il_minuto_piu_recente(self):
+        """Chi aspetta un video vuole l'ultimo minuto, non il primo di una fila.
+
+        La finestra chiesta è di cinque minuti apposta: **tutti e due** gli spezzoni del nodo ci
+        cadono dentro. Con una finestra di trenta secondi solo uno sarebbe stato nell'elenco, e
+        l'ordine non avrebbe avuto niente da decidere: la prova sarebbe rimasta verde anche
+        rovesciandolo, e l'ha dimostrato `provoca.py`.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 240, 60)],
+                                    [(self.T + 360, 60), (self.T + 540, 60)])
+            mgr.clip_adesso("cam", 300)
+            self.assertEqual(len(nodo.scaricati), 2, "non ha preso tutti e due i minuti che mancavano")
+            self.assertEqual(nodo.scaricati[0], name_at(self.T + 540),
+                             "ha cominciato dal minuto più vecchio")
+
+    def test_se_la_copia_e_gia_aggiornata_il_nodo_non_si_disturba(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 540, 60)], [(self.T + 540, 60)])
+            mgr.clip_adesso("cam", 30)
+            # si guarda `chiesti` e non `scaricati`: `fetch` non riscarica un file che c'è già, quindi
+            # `scaricati` resta vuoto anche se il nodo viene interrogato -- e una prova che guarda
+            # `scaricati` resta verde pure togliendo il controllo sul ritardo. Lo ha fatto.
+            self.assertEqual(nodo.chiesti, [],
+                             "ha interrogato il nodo pur avendo già tutto: una chiamata di rete per niente")
+
+    def test_un_nodo_che_non_risponde_non_fa_fallire_la_clip(self):
+        """Il nodo è un di più: se tace, si manda quello che c'è."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 240, 60)], [(self.T + 540, 60)])
+            nodo.esplode = True
+            _path, err, ritardo = mgr.clip_adesso("cam", 30)
+            self.assertNotIn("non sta registrando", err,
+                             "ha rifiutato invece di mandare quello che aveva")
+            self.assertGreater(ritardo, 200, "non ha detto che quello che manda è vecchio")
+
+    def test_dice_di_quando_e_quello_che_manda(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 240, 60)], [])
+            _path, _err, ritardo = mgr.clip_adesso("cam", 30)
+            # la copia finisce a T+300, adesso è T+600: cinque minuti
+            self.assertAlmostEqual(ritardo, 300, delta=5)
+
+    def test_quando_tutto_e_aggiornato_il_ritardo_e_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ora = [self.T + 600]
+            mgr, nodo = self._banco(tmp, ora, [(self.T + 540, 60)], [])
+            _path, _err, ritardo = mgr.clip_adesso("cam", 30)
+            self.assertLess(ritardo, 1.0, "ha detto che è vecchio un video che finisce adesso")

@@ -166,6 +166,55 @@ class LaPaginaRivediTest(unittest.TestCase):
         self.addCleanup(vista.deleteLater)
         return vista
 
+    def test_il_riassunto_della_giornata_ha_una_riga_sua(self):
+        """Marco, 17/12: *«il testo affianco ad elimina non ha spazio, dagli una riga sua»*.
+
+        Stava in fondo alla riga dei pulsanti e lì si accorciava per far posto: di
+        «77 ore · 4 min solo sul nodo» si leggeva «re · 4 min solo sul nodo». Un numero che si
+        legge a metà è peggio di un numero che non c'è, perché sembra un numero diverso.
+        """
+        vista = self._vista()
+        riga_dei_pulsanti = vista.wipe_button.parentWidget().layout()
+        self.assertIsNotNone(riga_dei_pulsanti)
+
+        def dentro(lay, cercato) -> bool:
+            for i in range(lay.count()):
+                voce = lay.itemAt(i)
+                if voce.widget() is cercato:
+                    return True
+                if voce.layout() is not None and dentro(voce.layout(), cercato):
+                    return True
+            return False
+
+        self.assertTrue(dentro(riga_dei_pulsanti, vista.wipe_button),
+                        "questa prova non guarda la riga giusta: «Elimina…» non e' li' dentro")
+        riga_sola = None
+        for i in range(riga_dei_pulsanti.count()):
+            voce = riga_dei_pulsanti.itemAt(i)
+            if voce.layout() is not None and dentro(voce.layout(), vista.wipe_button):
+                riga_sola = voce.layout()
+        self.assertIsNotNone(riga_sola, "«Elimina…» non sta in una riga sua dentro al riquadro")
+        self.assertFalse(dentro(riga_sola, vista.info),
+                         "il riassunto e' tornato nella stessa riga di «Elimina…», dove si accorcia")
+
+    def test_il_riassunto_sparisce_quando_non_ha_niente_da_dire(self):
+        """Una riga vuota lascerebbe un buco, e un buco si legge come «qui manca qualcosa».
+
+        Si chiede `isHidden()` e non `isVisible()`: in una prova la finestra non e' aperta, quindi
+        `isVisible()` e' falso per tutti e la prova passerebbe per il motivo sbagliato. Me l'ha
+        ricordato la trappola scritta del progetto, non me ne ero accorto da solo.
+        """
+        vista = self._vista()
+        vista._dillo("")                                      # noqa: SLF001
+        self.assertTrue(vista.info.isHidden(), "la riga vuota e' rimasta li' a fare da buco")
+        vista._dillo("4 min solo sul nodo")                   # noqa: SLF001
+        self.assertFalse(vista.info.isHidden(), "il riassunto non si e' fatto rivedere")
+        self.assertEqual(vista.info.text(), "4 min solo sul nodo")
+
+    def test_il_riassunto_va_a_capo_invece_di_tagliarsi(self):
+        vista = self._vista()
+        self.assertTrue(vista.info.wordWrap(), "senza andare a capo il testo lungo si taglia di nuovo")
+
     def test_eliminare_una_camera_senza_registrazioni_la_toglie_davvero(self):
         """Il difetto del 15/11, visto da Marco: «dice che non c'è niente da cancellare in bagno e
         lascia tutto lì com'è senza fare niente».
@@ -286,3 +335,212 @@ class LInterruttoreDelMicrofonoStaNellaSchedaDellHardwareTest(unittest.TestCase)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaFinestraDelRecintoTest(unittest.TestCase):
+    """La matita sul riquadro e la finestra dove si disegna il recinto.
+
+    Marco, 14/12: *«la funzione di editing la esponi mettendo l'icona di una matita sotto la
+    preview nella griglia»*. Queste prove girano solo dove c'è PySide6 — cioè in CI e sul Mac di
+    Marco, non dove questo codice viene scritto. Sono l'unico modo per sapere che la finestra si
+    costruisce davvero invece di morire nel suo costruttore, come il 14/11.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    @property
+    def P(self):
+        from mirto.actions import pannello_recinto
+
+        return pannello_recinto
+
+    def _immagine(self, larghezza=1600, altezza=900):
+        import numpy as np
+
+        from mirto.gui.widgets import frame_to_qimage
+
+        return frame_to_qimage(np.full((altezza, larghezza, 3), 80, np.uint8))
+
+    def _finestra(self, punti=()):
+        from mirto.gui.recinto_ui import RecintoDialog
+
+        dlg = RecintoDialog("Ingresso", self._immagine(), list(punti))
+        self.addCleanup(dlg.deleteLater)
+        return dlg
+
+    def _tela(self, punti=(), lato=800):
+        """La tela da sola, della misura che dico io: il disegno si prova sulle sue coordinate,
+        e dentro alla finestra la misura la decide il layout, non questa prova."""
+        from mirto.gui.recinto_ui import TelaRecinto
+
+        tela = TelaRecinto(self._immagine(), list(punti))
+        self.addCleanup(tela.deleteLater)
+        tela.resize(lato, lato)
+        return tela
+
+    def test_la_matita_sta_accanto_alla_foto_e_non_ci_finisce_sopra(self):
+        """I due pulsanti non si devono sovrapporre.
+
+        L'evento di ridimensionamento si manda a mano. `resize()` su un riquadro che non e' mai
+        stato mostrato non fa chiamare `resizeEvent` -- su macOS, il 15/12, i due pulsanti sono
+        rimasti tutti e due a (0, 0) e la prova e' caduta sul proprio allestimento invece che sul
+        codice. Mostrare il riquadro aprirebbe una finestra vera in mezzo alla suite; mandare
+        l'evento prova la stessa cosa che importa qui, cioe' **l'aritmetica di `resizeEvent`**.
+        Che Qt quell'evento lo mandi davvero e' compito di Qt, non di questo codice.
+        """
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QResizeEvent
+
+        from mirto.gui.widgets import CameraTile
+
+        t = CameraTile("cam1", "Ingresso")
+        self.addCleanup(t.deleteLater)
+        t.resize(480, 320)
+        self.app.sendEvent(t, QResizeEvent(t.size(), QSize(0, 0)))
+        matita, foto = t.recinto_btn, t.photo_btn
+        self.assertGreater(foto.x(), 0, "il pulsante Foto non e' stato messo al suo posto")
+        self.assertLess(matita.x() + matita.width(), foto.x(),
+                        "la matita e il pulsante Foto sono uno sopra l'altro")
+        self.assertGreaterEqual(matita.x(), 0, "la matita è uscita dal riquadro")
+
+    def test_la_matita_dice_di_che_camera_parla(self):
+        from mirto.gui.widgets import CameraTile
+
+        t = CameraTile("cam1", "Ingresso")
+        self.addCleanup(t.deleteLater)
+        visti = []
+        t.recinto_richiesto.connect(visti.append)
+        t.recinto_btn.click()
+        self.assertEqual(visti, ["cam1"], "la matita non ha detto quale camera")
+
+    def test_la_finestra_si_apre_col_recinto_che_c_era(self):
+        dlg = self._finestra([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+        self.assertEqual(len(dlg.tela.punti), 3)
+        self.assertEqual(len(dlg.punti()), 3, "il recinto di prima è sparito aprendo la finestra")
+
+    def _clic(self, tela, px, py, tipo=None, bottone=None):
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+
+        tipo = tipo or QMouseEvent.Type.MouseButtonPress
+        bottone = bottone or Qt.MouseButton.LeftButton
+        premuti = Qt.MouseButton.NoButton if tipo == QMouseEvent.Type.MouseButtonRelease else bottone
+        self.app.sendEvent(tela, QMouseEvent(tipo, QPointF(QPoint(int(px), int(py))), bottone,
+                                             premuti, Qt.KeyboardModifier.NoModifier))
+
+    def _posa(self, tela, px, py):
+        """Un clic completo: premi e rilascia nello stesso posto."""
+        from PySide6.QtGui import QMouseEvent
+
+        self._clic(tela, px, py)
+        self._clic(tela, px, py, tipo=QMouseEvent.Type.MouseButtonRelease)
+
+    def test_si_mettono_i_punti_a_clic_e_quello_che_esce_e_un_recinto(self):
+        tela = self._tela()
+        x, y, w, h = tela.riquadro()
+        self.assertGreater(w, 0, "l'immagine non ha trovato posto nel riquadro")
+        for fx, fy in ((0.2, 0.2), (0.6, 0.2), (0.6, 0.7), (0.2, 0.7)):
+            self._posa(tela, x + w * fx, y + h * fy)
+        punti = self.P.ripulisci(tela.punti)
+        self.assertEqual(len(punti), 4, "quattro clic non hanno fatto quattro punti")
+        self.assertTrue(all(0.0 <= nx <= 1.0 and 0.0 <= ny <= 1.0 for nx, ny in punti))
+
+    def test_un_punto_si_prende_e_si_trascina(self):
+        """Il gesto che mancava: Marco, 15/12, «i vertici non si possono modificare»."""
+        from PySide6.QtGui import QMouseEvent
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.2)                      # prende il secondo
+        self.assertEqual(tela.preso, 1, "il punto sotto al cursore non è stato preso")
+        self._clic(tela, x + w * 0.5, y + h * 0.1, tipo=QMouseEvent.Type.MouseMove)
+        self._clic(tela, x + w * 0.5, y + h * 0.1, tipo=QMouseEvent.Type.MouseButtonRelease)
+        punti = tela.punti
+        self.assertEqual(len(punti), 3, "trascinare ha aggiunto o tolto un punto")
+        self.assertAlmostEqual(punti[1][0], 0.5, places=2)
+        self.assertAlmostEqual(punti[1][1], 0.1, places=2)
+        self.assertAlmostEqual(punti[0][0], 0.2, places=2, msg="si è mosso anche un punto che non andava toccato")
+
+    def test_si_trascina_un_lato_e_nasce_un_punto_in_mezzo(self):
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._posa(tela, x + w * 0.5, y + h * 0.2)    # in mezzo al lato di sopra
+        self.assertEqual(len(tela.punti), 5, "cliccando su un lato non è nato un punto")
+        self.assertAlmostEqual(tela.punti[1][0], 0.5, places=2,
+                               msg="il punto nuovo non è finito fra i due estremi di quel lato")
+
+    def test_il_tasto_destro_toglie_un_punto(self):
+        from PySide6.QtCore import Qt
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.8, bottone=Qt.MouseButton.RightButton)
+        self.assertEqual(len(tela.punti), 3, "il tasto destro non ha tolto il punto")
+        self.assertIsNone(tela.preso, "il tasto destro ha anche afferrato qualcosa")
+
+    def test_il_tasto_destro_non_scende_sotto_i_tre_punti(self):
+        from PySide6.QtCore import Qt
+
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8)])
+        x, y, w, h = tela.riquadro()
+        self._clic(tela, x + w * 0.8, y + h * 0.8, bottone=Qt.MouseButton.RightButton)
+        self.assertEqual(len(tela.punti), 3, "il recinto si è ridotto a due punti")
+
+    def test_il_passo_indietro_toglie_lultimo_e_poi_svuota(self):
+        tela = self._tela([(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)])
+        tela.togli_ultimo()
+        self.assertEqual(len(tela.punti), 3)
+        tela.togli_ultimo()
+        self.assertEqual(tela.punti, [], "sotto i tre è rimasto un mezzo recinto")
+
+    def test_togli_il_recinto_lo_toglie_e_lo_dice(self):
+        dlg = self._finestra([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+        dlg.cancella_btn.click()
+        self.assertEqual(dlg.punti(), [], "«Togli il recinto» non ha tolto niente")
+        self.assertIn("Nessun recinto", dlg.stato.text(),
+                      "la finestra continua a dire che c'è un recinto")
+
+    def test_una_camera_senza_immagine_non_fa_esplodere_la_finestra(self):
+        from mirto.gui.recinto_ui import RecintoDialog
+
+        dlg = RecintoDialog("Ingresso", None, [])
+        self.addCleanup(dlg.deleteLater)
+        dlg.tela.resize(600, 400)
+        self.assertEqual(dlg.tela.riquadro(), (0, 0, 0, 0))
+        dlg.tela.grab()        # si disegna lo stesso, e scrive che non c'è immagine
+        self.assertEqual(dlg.punti(), [])
+        self.assertIn("Nessun recinto", dlg.stato.text())
+
+    def test_la_tela_scrive_da_che_parte_guarda_in_tutti_e_tre_i_casi(self):
+        """Che si disegni davvero non lo prova nessuna asserzione qui: prova che non esplode.
+
+        `paintEvent` sbaglia in silenzio -- un'eccezione dentro a un `QPainter` lascia la finestra
+        vuota senza dire niente -- quindi la prova fa disegnare davvero la tela (`grab()`) nei tre
+        stati in cui si trova: senza recinto, con un recinto valido, e con un recinto che copre
+        tutta l'immagine, dove il posto per la scritta di fuori non esiste.
+        """
+        for nome, punti in (
+            ("senza recinto", []),
+            ("recinto normale", [(0.2, 0.2), (0.7, 0.25), (0.6, 0.8)]),
+            ("recinto che copre tutto", [(-0.1, -0.1), (1.1, -0.1), (1.1, 1.1), (-0.1, 1.1)]),
+        ):
+            with self.subTest(nome):
+                tela = self._tela(punti)
+                self.assertFalse(tela.grab().isNull(), f"la tela non si e' disegnata: {nome}")
+
+    def test_la_scritta_di_dentro_cade_dentro_al_recinto(self):
+        from mirto.detection.recinto import _dentro
+
+        tela = self._tela([(0.1, 0.1), (0.9, 0.1), (0.9, 0.5), (0.5, 0.5), (0.5, 0.9), (0.1, 0.9)])
+        schermo = tela._punti_schermo()
+        dove = self.P.posto_dentro(schermo)
+        self.assertIsNotNone(dove)
+        self.assertTrue(_dentro(dove[0], dove[1], schermo),
+                        "«Mirto guarda qui» e' finito nella parte che Mirto non guarda")

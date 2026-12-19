@@ -50,3 +50,7 @@ _to_delete/
 prove_finestre.txt
 prove_camere.txt
 prove_indagine.txt
+
+# Le registrazioni, se la cartella di Mirto e stata messa qui dentro: video di casa, in un
+# repository pubblico. Non devono mai entrare in un commit, nemmeno con un "git add -A".
+/registrazioni/

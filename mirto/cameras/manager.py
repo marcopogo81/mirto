@@ -492,6 +492,25 @@ class CameraManager:
                 original = net.get("name") or net.get("id") or src.info.name
             src.info = dataclasses.replace(src.info, name=ov.get("name") or original)
 
+    def scrivi_recinto(self, cam_id: str, punti) -> None:
+        """Salva il recinto di questa camera. Lista vuota = nessun recinto, si guarda tutto.
+
+        **Niente `reload()`**, a differenza di `set_enabled`: riaprire la camera per un recinto
+        vorrebbe dire due o tre secondi di buco nella sorveglianza ogni volta che si sposta una
+        linea, e per niente — il rilevatore rilegge il recinto a ogni fotogramma, quindi la riga
+        nuova vale dal fotogramma dopo il salvataggio.
+        """
+        overrides = self.config.get("cameras.overrides") or {}
+        ov = dict(overrides.get(cam_id, {}))
+        if punti:
+            ov["recinto"] = [[float(x), float(y)] for x, y in punti]
+        else:
+            ov.pop("recinto", None)
+        self._remember(cam_id, ov)
+        overrides[cam_id] = ov
+        self.config.set("cameras.overrides", overrides)
+        self.config.save()
+
     # --- ciclo di vita --------------------------------------------------
     def start(self, threaded_discovery: bool = True) -> None:
         if self.network_browser is None and self.config.get("cameras.network_discover", True):

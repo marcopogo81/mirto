@@ -18,6 +18,7 @@ registrazione si sospende e arriva un avviso.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -297,6 +298,7 @@ class RecordingManager:
         self._archivio: dict[str, dict] = {}
         self._nodo_registra: dict[str, bool | None] = {}
         self._nodo_audio: dict[str, dict] = {}   # per camera: {"c_e": bool, "perche": str}; assente = non chiesto
+        self._nodo_dal: dict[str, float] = {}    # da quando il nodo ha registrazioni: decide quanto indietro guardare
         self._filo_specchio: threading.Thread | None = None
         self.store = RecordingStore(self.root)
         self.node_client_for: Callable[[str], object | None] = lambda cam_id: None  # camera del nodo → client
@@ -558,21 +560,118 @@ class RecordingManager:
                 except Exception:
                     log.exception("Errore nella gestione della clip")
 
-    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
-        """Clip degli ultimi ``seconds`` secondi (per /clip su Telegram). Restituisce (file, "") o (None, errore)."""
-        if self.mode_for(cam_id) == "off" or not self.enabled:
-            return None, _("La registrazione di questa camera è spenta (Impostazioni → Registrazione).")
-        if not self.active_for(cam_id):
-            return None, _("Questa camera registra solo con la protezione attiva.")
-        if not (self.ffmpeg and self.ffmpeg.ok):
-            return None, _("Registrazione non disponibile.")
+    def spezzoni_per_clip(self, cam_id: str, seconds: float) -> list[Segment]:
+        """Gli spezzoni da cui si taglierebbe una clip degli ultimi ``seconds`` secondi.
+
+        Sta fuori da `live_clip` perché serve anche **prima** di scegliere la camera: chi chiede una
+        clip senza dire quale camera deve poter prendere una che la clip la sa dare davvero, non la
+        prima con l'interruttore acceso (Marco, 15/12: «/video mi dice che non è connessa, invece
+        foto funziona»; aveva la registrazione accesa su una camera che non registrava dal 12).
+        """
         now = self.clock()
-        segs = self.store.between(self.segments(cam_id), now - seconds, now)
+        return self.store.between(self.segments(cam_id), now - seconds, now)
+
+    def puo_dare_una_clip(self, cam_id: str, seconds: float) -> bool:
+        """Questa camera una clip degli ultimi ``seconds`` secondi la può dare adesso?"""
+        ff = self.ensure_ffmpeg()
+        return bool(self.enabled and self.active_for(cam_id) and ff and ff.ok
+                    and self.spezzoni_per_clip(cam_id, seconds))
+
+    # Oltre questo, quello che la copia locale ha in mano non è più «adesso» e si chiede al nodo.
+    RITARDO_TOLLERATO = 3.0
+    # Quanto tempo si dà al nodo per mandare i minuti che mancano: chi chiede un video da Telegram
+    # aspetta, ma non all'infinito. Scaduto, si manda quello che c'è dicendo di quando è.
+    ATTESA_NODO = 25.0
+
+    def _completa_dal_nodo(self, cam_id: str, t0: float, t1: float) -> int:
+        """Si fa dare dal nodo i minuti che la copia non ha ancora. Torna quanti ne ha portati a casa.
+
+        È la stessa strada che *Rivedi* usa da sempre per aprire un minuto che sta solo sul nodo, e
+        `fetch` sa prendere **anche lo spezzone che il nodo sta ancora scrivendo**: per questo di lì
+        si arriva fino ad adesso, mentre la copia per costruzione no.
+
+        I file finiscono nella cartella della camera e non nella cache: quello che si è sceso per
+        mandare un video resta come registrazione, invece di essere scaricato una seconda volta dallo
+        specchio fra un minuto.
+        """
+        cartella = self.store.cam_dir(cam_id)
+        try:
+            remoti = self.node_segments(cam_id, t0, t1, cartella=cartella)
+        except Exception as exc:  # noqa: BLE001
+            log.info("Clip: il nodo di %s non ha risposto: %s", cam_id, exc)
+            return 0
+        if not remoti:
+            return 0
+        scade = self.clock() + self.ATTESA_NODO
+        presi = 0
+        for seg in sorted(remoti, key=lambda r: r.start, reverse=True):   # prima il più recente
+            if self.clock() >= scade:
+                break
+            try:
+                self.fetch(cam_id, seg, scade_dopo=scade - self.clock())
+                presi += 1
+            except Exception as exc:  # noqa: BLE001
+                log.info("Clip: spezzone %s non scaricato: %s", getattr(seg, "name", "?"), exc)
+                break
+        return presi
+
+    def clip_adesso(self, cam_id: str, seconds: float) -> tuple[Path | None, str, float]:
+        """La clip degli ultimi ``seconds`` secondi. Torna ``(file, errore, ritardo)``.
+
+        ``ritardo`` è **quanto è vecchia la fine di quello che si è tagliato**, e serve a chi scrive
+        il messaggio: una clip di dieci minuti fa va mandata lo stesso, ma dicendolo.
+
+        Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. Il video non
+        c'entrava con l'essere fuori casa. La sua camera è registrata dal nodo e **copiata** qui, e
+        una copia arriva sempre con qualche minuto di ritardo: `/clip 30` chiedeva gli ultimi trenta
+        secondi, che in una copia non ci sono mai, e si rispondeva «non sta registrando in questo
+        momento». Era vero e inutile: la camera registrava benissimo, un metro più in là.
+
+        Adesso, se quello che c'è non arriva fino ad adesso, i minuti che mancano si chiedono al
+        nodo; e se nemmeno così si arriva, si manda **quello che c'è** dicendo di quando è. Rifiutare
+        era la risposta peggiore: chi chiede un video da fuori casa vuole vedere, non avere ragione.
+        """
+        if self.mode_for(cam_id) == "off" or not self.enabled:
+            return None, _("la registrazione è spenta (Impostazioni → Registrazione)."), 0.0
+        if not self.active_for(cam_id):
+            return None, _("registra solo con la protezione attiva."), 0.0
+        ff = self.ensure_ffmpeg()
+        if not (ff and ff.ok):
+            return None, _("registrazione non disponibile."), 0.0
+
+        now = self.clock()
+        segs = self.spezzoni_per_clip(cam_id, seconds)
+        fine = max((s.end for s in segs), default=0.0)
+        if now - fine > self.RITARDO_TOLLERATO and self._completa_dal_nodo(cam_id, now - seconds, now):
+            now = self.clock()
+            segs = self.spezzoni_per_clip(cam_id, seconds)
+            fine = max((s.end for s in segs), default=0.0)
         if not segs:
-            return None, _("Questa camera non sta registrando in questo momento.")
+            # niente nemmeno nella finestra chiesta: si allarga a quello che c'è, invece di rifiutare
+            tutti = self.segments(cam_id)
+            leggibili = [s for s in tutti if s.size >= MIN_READABLE_BYTES]
+            if not leggibili:
+                return None, _("non ha ancora registrato niente."), 0.0
+            fine = max(s.end for s in leggibili)
+            segs = self.store.between(tutti, fine - seconds, fine)
+
+        t1 = min(now, fine)
+        # il ritardo si calcola **prima** del taglio e si restituisce anche se il taglio fallisce:
+        # «non sono riuscito a tagliarlo, e comunque era di tre giorni fa» sono due notizie, e chi
+        # legge il messaggio ha bisogno di tutte e due
+        ritardo = max(0.0, now - t1)
         out = self.root / ".tmp" / f"clip-{int(now)}-{abs(hash(cam_id)) % 10000}.mp4"
-        err = ffmpeg_concat_clip(self.ffmpeg.path, segs, now - seconds, now, out, self.root / ".tmp")
-        return (None, err) if err else (out, "")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        err = ffmpeg_concat_clip(ff.path, segs, t1 - seconds, t1, out, self.root / ".tmp")
+        if err:
+            out.unlink(missing_ok=True)
+            return None, err, ritardo
+        return out, "", ritardo
+
+    def live_clip(self, cam_id: str, seconds: float) -> tuple[Path | None, str]:
+        """Come `clip_adesso`, senza il ritardo: resta per chi la clip la vuole e basta."""
+        path, err, _ritardo = self.clip_adesso(cam_id, seconds)
+        return path, err
 
     # --- spazio e conservazione -----------------------------------------------------------
     def _protected(self) -> list[tuple[str, float, float]]:
@@ -858,6 +957,9 @@ class RecordingManager:
             log.info("Registrazioni del nodo per %s non disponibili: %s", cam_id, exc)
             self._nodo_registra[cam_id] = None   # non lo sappiamo: non si decide su quello che tace
             self._nodo_audio.pop(cam_id, None)
+            # `dal` lo si **tiene**: dice da quando il nodo conserva, non se adesso risponde. Un
+            # nodo che tace per un minuto non ha buttato via la notte, e dimenticarlo rimpicciolirebbe
+            # la finestra proprio nel giro in cui serve larga.
             return None
         # Il nodo dice anche se sta registrando, e qui e' l'unico posto dove glielo si chiede gia'.
         # Serve a chi decide chi tiene l'archivio: non si consegna a chi non ce l'ha.
@@ -866,6 +968,8 @@ class RecordingManager:
         # L'audio di quel nodo: *chiesto* e *presente* sono due cose diverse, e il nodo le tiene
         # distinte. Si guarda solo quando l'audio è stato chiesto: su un nodo che non lo vuole non
         # c'è niente da segnalare, e un nodo di versione vecchia non manda nessuno dei due campi.
+        if isinstance(stato, dict) and stato.get("dal"):
+            self._nodo_dal[cam_id] = float(stato["dal"])
         if isinstance(stato, dict) and stato.get("audio_chiesto"):
             self._nodo_audio[cam_id] = {"c_e": bool(stato.get("col_microfono")),
                                         "perche": str(stato.get("audio_errore") or "")}
@@ -896,6 +1000,22 @@ class RecordingManager:
         # lo spezzone che il nodo sta ancora scrivendo cresce: la copia vale per quello che è stato scaricato
         seg.size = client.download_recording(seg.name, seg.path, stop=stop, timeout=attesa,
                                              scade_dopo=scade_dopo)
+        # **La data del file dice quando quel minuto è finito, non quando l'abbiamo copiato.**
+        #
+        # Lo store calcola la durata di uno spezzone dalla distanza dal successivo, e la tiene
+        # onesta non andando mai oltre la data di modifica del file. Su un file appena scaricato
+        # quella data è *adesso*: la difesa non scatta, e uno spezzone da un minuto seguito dal
+        # prossimo tre minuti dopo risulta lungo tre minuti.
+        #
+        # Si vedeva in due posti, e nessuno dei due sembrava avere a che fare con l'altro: la barra
+        # del tempo di *Rivedi* disegnava i tratti scaricati più lunghi del vero, e lo specchio
+        # saltava **per sempre** i minuti in mezzo, convinto di averli già. Il 14/12/2026
+        # l'archivio di Marco si è fermato a **uno spezzone ogni tre minuti**, regolare come un
+        # metronomo, ed è così che l'abbiamo trovato.
+        try:
+            os.utime(seg.path, (seg.end, seg.end))
+        except OSError:
+            pass
         return seg.path
 
     # --- lo specchio: in sottofondo, un giro al minuto -----------------------------------------
@@ -995,6 +1115,33 @@ class RecordingManager:
         self._specchio_riposo[cam_id] = self.clock() + SPECCHIO_RIPOSO
         log.info("Specchio di %s in pausa: %s", cam_id, perche)
 
+    def _fin_dove_guardare(self, cam_id: str, ora: float) -> float:
+        """Da quando chiedere al nodo i suoi spezzoni: **da quando il nodo dice di averne**.
+
+        Era una costante, `SPECCHIO_FINESTRA`, tre ore — tagliata sulla misura dell'anello della
+        microSD, che di ore ne teneva tre e mezza. Il 12/12/2026 Marco ha attaccato al nodo una
+        chiavetta da 32 GB e il nodo ha cominciato a tenerne **29**: da quel momento la finestra
+        diceva una cosa e il nodo ne aveva un'altra, e la differenza non la vedeva nessuno perché
+        nessuno dei due numeri sta scritto accanto all'altro.
+
+        Si è visto il 14/12: il portatile ha dormito la notte col coperchio chiuso, al risveglio gli
+        mancavano otto ore, e lo specchio **non le ha mai chieste** — erano fuori dalle tre ore.
+        Marco: *«ma non dovrebbe recuperare i filmati che gli mancano?»*. Doveva, e non poteva.
+
+        Il numero giusto non si indovina e non si configura: lo **dichiara il nodo**, in `dal` (la
+        data del suo spezzone più vecchio), ed è lo stesso dato con cui il pannello scrive «29 h di
+        video». Più indietro di quanto si conserva qui non si va: scaricare un video per cancellarlo
+        al giro dopo è lavoro sprecato su un collegamento che ne ha poco.
+
+        Finché il nodo non ha ancora risposto una volta, resta la finestra di prima: al primo giro
+        non si sa, e non sapere non è una scusa per chiedere tutto.
+        """
+        da = ora - SPECCHIO_FINESTRA
+        dal = self._nodo_dal.get(cam_id)
+        if dal:
+            da = min(da, float(dal))
+        return max(da, ora - float(self.cfg("retention_days", 7)) * 86400)
+
     def specchia_una(self, cam_id: str, nome: str = "") -> int:
         """Copia gli spezzoni del nodo che qui mancano. Restituisce quanti ne ha portati a casa.
 
@@ -1035,7 +1182,7 @@ class RecordingManager:
         # Il nome è esatto e non ha versi: serve a non riscaricare in eterno quello che `cleanup()`
         # ha appena potato, e a non richiedere mai più uno spezzone che sul nodo non c'è più.
         fatti = self._specchio_fatti.setdefault(cam_id, {})
-        da = ora - SPECCHIO_FINESTRA
+        da = self._fin_dove_guardare(cam_id, ora)
         for n, fine in list(fatti.items()):
             if fine < da:
                 del fatti[n]          # fuori dalla finestra: non lo chiederemo più comunque
@@ -1049,9 +1196,9 @@ class RecordingManager:
         # il mestiere dello specchio diventa esatto: **porta a casa i minuti che qui mancano** — e su
         # un collegamento che fa cadere la diretta ogni due minuti, quei minuti sono tanti.
         # La fine di uno spezzone locale la calcola lo store, e la tiene onesta da sé: non va mai
-        # oltre la data di modifica del file. Uno straccio di otto secondi copre otto secondi, non
-        # un minuto — quindi qui non serve nessun tetto in più, e un tetto che non serve è una riga
-        # che nessuno può difendere (ci avevo provato: nessuna prova riusciva a vederla).
+        # oltre la data di modifica del file. Perché quella difesa funzioni, i file che lo specchio
+        # scarica devono portare la data del minuto che contengono — ci pensa `fetch`, e il perché
+        # è scritto lì.
         locali = [(s.start, s.end, s.size) for s in self.store.segments(cam_id)]
         presi = 0
         fermati = FinoACheLaCameraVive(self, cam_id)

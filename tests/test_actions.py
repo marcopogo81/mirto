@@ -4,6 +4,7 @@ import http.client
 import os
 import ssl
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -3951,3 +3952,399 @@ class LaSchedaApertaSiChiamaPerNomeNonPerPostoTest(unittest.TestCase):
         self.assertEqual(uscita_della_scheda(scheda, disp, mac="AA:BB:CC:DD:EE:FF", card="UACDemoV10"), {},
                          "sulla pagina del microfono comparivano «Usa per le azioni» e «Suono di "
                          "prova», e suonavano dal jack")
+
+
+class ILPuntiDelRecintoDalloSchermoAlFotogrammaTest(unittest.TestCase):
+    """La conversione fra i pixel della finestra e le coordinate del recinto.
+
+    Sta qui e non nella finestra perché è l'unica parte dell'editor che può sbagliare in silenzio:
+    un recinto normalizzato male non dà errore, dà una camera che guarda il posto sbagliato.
+    """
+
+    def test_limmagine_sta_in_mezzo_alle_bande_vuote(self):
+        from mirto.actions.pannello_recinto import riquadro_immagine
+
+        # 16:9 dentro un quadrato: due bande sopra e sotto
+        self.assertEqual(riquadro_immagine(800, 800, 1600, 900), (0, 175, 800, 450))
+        # 4:3 dentro una finestra larga: due bande ai lati
+        self.assertEqual(riquadro_immagine(1000, 600, 640, 480), (100, 0, 800, 600))
+
+    def test_un_riquadro_senza_misura_non_fa_esplodere_niente(self):
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        self.assertEqual(riquadro_immagine(0, 600, 640, 480), (0, 0, 0, 0))
+        self.assertEqual(normalizza(10, 10, (0, 0, 0, 0)), (0.0, 0.0))
+
+    def test_il_clic_si_misura_sullimmagine_non_sulla_finestra(self):
+        """Il guaio vero: normalizzare sulla finestra invece che sull'immagine.
+
+        Il centro dell'immagine deve dare (0.5, 0.5). Se si misurasse sulla finestra darebbe
+        ancora (0.5, 0.5) — per quello il punto di prova è **sul bordo alto dell'immagine**, dove
+        le due misure non possono coincidere: 0 sull'immagine, 0.21875 sulla finestra.
+        """
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(800, 800, 1600, 900)  # (0, 175, 800, 450)
+        self.assertEqual(normalizza(400, 400, riq), (0.5, 0.5))
+        nx, ny = normalizza(400, 175, riq)
+        self.assertAlmostEqual(ny, 0.0, places=6)
+
+    def test_la_mano_che_esce_dallimmagine_segue_il_bordo(self):
+        from mirto.actions.pannello_recinto import normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(800, 800, 1600, 900)
+        self.assertEqual(normalizza(400, 20, riq), (0.5, 0.0), "un punto sulla banda nera è finito nel recinto")
+        self.assertEqual(normalizza(-50, 2000, riq), (0.0, 1.0))
+
+    def test_tornare_sullo_schermo_ridà_lo_stesso_punto(self):
+        from mirto.actions.pannello_recinto import a_schermo, normalizza, riquadro_immagine
+
+        riq = riquadro_immagine(1000, 600, 640, 480)
+        for px, py in ((100, 0), (500, 300), (899, 599)):
+            nx, ny = normalizza(px, py, riq)
+            x, y = a_schermo(nx, ny, riq)
+            self.assertAlmostEqual(x, px, places=6)
+            self.assertAlmostEqual(y, py, places=6)
+
+    def test_due_clic_nello_stesso_posto_non_fanno_due_vertici(self):
+        """Un vertice doppio sotto a quello che si vede non si può né afferrare né togliere."""
+        from mirto.actions.pannello_recinto import aggiungi
+
+        punti = aggiungi([], (0.5, 0.5))
+        punti = aggiungi(punti, (0.5005, 0.5))
+        self.assertEqual(len(punti), 1, "due clic nello stesso posto hanno fatto due vertici")
+        punti = aggiungi(punti, (0.9, 0.9))
+        self.assertEqual(len(punti), 2)
+
+    def test_due_punti_non_sono_un_recinto(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        self.assertEqual(ripulisci([(0.1, 0.1), (0.9, 0.9)]), [],
+                         "due punti sono stati salvati come recinto: la camera non saprebbe cosa guardarci")
+        self.assertEqual(ripulisci([]), [])
+        self.assertEqual(len(ripulisci([(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])), 3)
+
+    def test_il_giro_chiuso_non_salva_il_punto_doppio(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        giro = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.1)]
+        self.assertEqual(len(ripulisci(giro)), 3, "il punto di partenza è stato salvato due volte")
+
+    def test_roba_che_non_e_un_punto_non_entra_nel_recinto(self):
+        from mirto.actions.pannello_recinto import ripulisci
+
+        self.assertEqual(ripulisci([(0.1, 0.1), None, (0.9, 0.1), ("a", "b"), (0.9, 0.9)]),
+                         [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9)])
+
+
+class ILRecintoSiSalvaSenzaRiaprireLaCameraTest(unittest.TestCase):
+    """Salvare un recinto non deve interrompere la sorveglianza.
+
+    `set_enabled` chiama `reload()`, ed è giusto: cambiare «usa questa camera» vuol dire aprirla o
+    chiuderla davvero. Il recinto no — il rilevatore lo rilegge a ogni fotogramma — e un `reload()`
+    qui sarebbe un buco di qualche secondo nella sorveglianza ogni volta che si sposta una linea.
+    """
+
+    def _manager(self, d):
+        from mirto.cameras.manager import CameraManager
+
+        cfg = Config(Path(d) / "c.yaml")
+        m = CameraManager(cfg)
+        self.riaperture = 0
+        m.reload = lambda *a, **k: setattr(self, "riaperture", self.riaperture + 1)
+        return cfg, m
+
+    def test_il_recinto_finisce_in_configurazione(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual(cfg.get("cameras.overrides")["cam1"]["recinto"],
+                             [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9]])
+
+    def test_salvarlo_non_riapre_la_camera(self):
+        with tempfile.TemporaryDirectory() as d:
+            _cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual(self.riaperture, 0, "salvare un recinto ha riaperto la camera")
+
+    def test_cancellarlo_toglie_la_riga_e_lascia_il_resto(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            cfg.set("cameras.overrides", {"cam1": {"name": "Ingresso", "enabled": True}})
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            m.scrivi_recinto("cam1", [])
+            ov = cfg.get("cameras.overrides")["cam1"]
+            self.assertNotIn("recinto", ov, "il recinto cancellato è rimasto in configurazione")
+            self.assertEqual(ov["name"], "Ingresso", "cancellare il recinto ha portato via il nome")
+
+    def test_resta_scritto_anche_dopo_aver_chiuso_il_programma(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, m = self._manager(d)
+            m.scrivi_recinto("cam1", [(0.1, 0.2), (0.8, 0.2), (0.8, 0.9)])
+            self.assertEqual((Config(Path(d) / "c.yaml").get("cameras.overrides") or {})
+                             .get("cam1", {}).get("recinto"),
+                             [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9]],
+                             "il recinto non era stato scritto su disco")
+
+
+class IVerticiDelRecintoSiAfferranoESiSpostanoTest(unittest.TestCase):
+    """Prendere, spostare, infilare e togliere un vertice.
+
+    Marco, 15/12, dopo aver provato la prima versione a mano libera: *«il disegno è quasi
+    impossibile da fare in quanto i vertici non si possono modificare, deve essere una cosa
+    semplice ma funzionale»*. Un tratto a mano libera o viene giusto al primo colpo o si rifà da
+    capo. Queste sono le regole dei quattro gesti che l'hanno sostituito, e lavorano su punti
+    **dello schermo**: chi clicca mira a quello che vede.
+    """
+
+    QUADRATO = [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0)]
+
+    def test_si_prende_il_vertice_sotto_al_cursore(self):
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        self.assertEqual(maniglia_vicina(self.QUADRATO, (302, 98)), 1)
+        self.assertEqual(maniglia_vicina(self.QUADRATO, (100, 300)), 3)
+
+    def test_lontano_da_tutti_non_si_prende_niente(self):
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        self.assertIsNone(maniglia_vicina(self.QUADRATO, (200, 200)),
+                          "il centro del recinto ha afferrato un vertice che è a cento pixel")
+        self.assertIsNone(maniglia_vicina([], (200, 200)))
+
+    def test_il_raggio_e_lo_stesso_in_tutte_le_direzioni(self):
+        """In pixel e non in coordinate del recinto: su un'immagine 16:9 un raggio normalizzato
+        sarebbe un'ellisse, e un vertice si prenderebbe più facilmente di fianco che di sopra."""
+        from mirto.actions.pannello_recinto import RAGGIO_MANIGLIA, maniglia_vicina
+
+        d = RAGGIO_MANIGLIA - 1
+        for dx, dy in ((d, 0), (-d, 0), (0, d), (0, -d)):
+            self.assertEqual(maniglia_vicina(self.QUADRATO, (100 + dx, 100 + dy)), 0,
+                             f"spostandosi di {dx},{dy} il vertice non si prende più")
+
+    def test_fra_due_vertici_sovrapposti_si_prende_quello_di_sopra(self):
+        """Quello di sotto non si vede: trascinarlo sembrerebbe un disegno rotto."""
+        from mirto.actions.pannello_recinto import maniglia_vicina
+
+        doppio = [(100.0, 100.0), (200.0, 100.0), (100.0, 100.0)]
+        self.assertEqual(maniglia_vicina(doppio, (100, 100)), 2)
+
+    def test_spostare_un_vertice_non_tocca_gli_altri(self):
+        from mirto.actions.pannello_recinto import sposta
+
+        fuori = sposta(self.QUADRATO, 1, (280.0, 120.0))
+        self.assertEqual(fuori[1], (280.0, 120.0))
+        self.assertEqual(fuori[0], self.QUADRATO[0])
+        self.assertEqual(len(fuori), 4)
+
+    def test_un_vertice_che_non_esiste_lascia_tutto_com_e(self):
+        from mirto.actions.pannello_recinto import sposta
+
+        self.assertEqual(sposta(self.QUADRATO, 9, (0.0, 0.0)), self.QUADRATO)
+        self.assertEqual(sposta(self.QUADRATO, -1, (0.0, 0.0)), self.QUADRATO)
+
+    def test_si_clicca_un_lato_e_si_sa_dove_infilare_il_punto(self):
+        from mirto.actions.pannello_recinto import inserisci, lato_vicino
+
+        dove = lato_vicino(self.QUADRATO, (200, 102))   # il lato in alto
+        self.assertEqual(dove, 1)
+        fuori = inserisci(self.QUADRATO, dove, (200.0, 102.0))
+        self.assertEqual(fuori[1], (200.0, 102.0))
+        self.assertEqual(len(fuori), 5)
+        self.assertEqual(fuori[0], self.QUADRATO[0], "il punto nuovo è finito dalla parte sbagliata")
+
+    def test_anche_il_lato_che_chiude_il_giro_si_puo_spezzare(self):
+        """Senza, l'unico lato mai spezzabile sarebbe proprio quello che chiude il recinto."""
+        from mirto.actions.pannello_recinto import lato_vicino
+
+        self.assertEqual(lato_vicino(self.QUADRATO, (102, 200)), 4)
+
+    def test_cliccare_lontano_da_ogni_lato_non_infila_niente(self):
+        from mirto.actions.pannello_recinto import lato_vicino
+
+        self.assertIsNone(lato_vicino(self.QUADRATO, (200, 200)))
+        self.assertIsNone(lato_vicino([(10.0, 10.0)], (10, 10)), "un punto solo non ha lati")
+
+    def test_la_distanza_da_un_lato_si_misura_dal_segmento_non_dalla_retta(self):
+        """Il prolungamento del lato non è il lato: cliccare dieci metri oltre l'angolo non deve
+        contare come cliccare sul lato."""
+        from mirto.actions.pannello_recinto import distanza_da_segmento
+
+        self.assertAlmostEqual(distanza_da_segmento((200, 110), (100, 100), (300, 100)), 10.0)
+        self.assertAlmostEqual(distanza_da_segmento((400, 100), (100, 100), (300, 100)), 100.0)
+        self.assertAlmostEqual(distanza_da_segmento((50, 100), (100, 100), (100, 100)), 50.0)
+
+    def test_si_toglie_un_vertice_col_tasto_destro(self):
+        from mirto.actions.pannello_recinto import togli
+
+        cinque = [*self.QUADRATO, (150.0, 350.0)]
+        self.assertEqual(len(togli(cinque, 2)), 4)
+        self.assertNotIn((300.0, 300.0), togli(cinque, 2))
+
+    def test_sotto_i_tre_non_si_toglie_piu(self):
+        """Un recinto di due punti non è un recinto: sparirebbe senza che nessuno l'abbia chiesto."""
+        from mirto.actions.pannello_recinto import togli
+
+        tre = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+        self.assertEqual(togli(tre, 0), tre, "il recinto si è ridotto a due punti")
+        self.assertEqual(togli(togli(tre, 0), 1), tre)
+
+
+class LeScritteDiconoDaCheParteGuardaTest(unittest.TestCase):
+    """Dove mettere «Mirto guarda qui» e «qui non guarda».
+
+    Marco, 17/12, dopo aver disegnato un recinto al contrario senza accorgersene: *«devi dare dei
+    messaggi chiari»*. Lo scuro fuori dal recinto non dice da che parte: si può leggere come
+    «questa è la parte evidenziata» tanto quanto il contrario.
+    """
+
+    QUADRATO = [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0)]
+    RIQUADRO = (0, 0, 400, 400)
+
+    def test_la_scritta_di_dentro_sta_dentro(self):
+        from mirto.actions.pannello_recinto import posto_dentro
+        from mirto.detection.recinto import _dentro
+
+        p = posto_dentro(self.QUADRATO)
+        self.assertIsNotNone(p)
+        self.assertTrue(_dentro(p[0], p[1], self.QUADRATO))
+
+    def test_anche_in_un_recinto_a_elle_la_scritta_sta_dentro(self):
+        """Il caso che il baricentro sbaglia: in una L il baricentro cade **fuori**, e la scritta
+        «Mirto guarda qui» finirebbe nella parte che Mirto non guarda."""
+        from mirto.actions.pannello_recinto import posto_dentro
+        from mirto.detection.recinto import _dentro
+
+        elle = [(0.0, 0.0), (300.0, 0.0), (300.0, 100.0), (100.0, 100.0),
+                (100.0, 300.0), (0.0, 300.0)]
+        baricentro = (sum(x for x, _ in elle) / 6, sum(y for _, y in elle) / 6)
+        self.assertFalse(_dentro(baricentro[0], baricentro[1], elle),
+                         "questa L non serve a niente come prova: il baricentro ci cade dentro")
+        p = posto_dentro(elle)
+        self.assertIsNotNone(p)
+        self.assertTrue(_dentro(p[0], p[1], elle), "la scritta è finita fuori dal recinto")
+
+    def test_la_scritta_sta_lontana_dai_bordi(self):
+        from mirto.actions.pannello_recinto import distanza_da_segmento, posto_dentro
+
+        p = posto_dentro(self.QUADRATO)
+        vicino = min(distanza_da_segmento(p, self.QUADRATO[k], self.QUADRATO[(k + 1) % 4])
+                     for k in range(4))
+        self.assertGreater(vicino, 50.0, "la scritta è stata messa appiccicata a un bordo")
+
+    def test_senza_recinto_non_c_e_dove_scrivere(self):
+        from mirto.actions.pannello_recinto import posto_dentro, posto_fuori
+
+        self.assertIsNone(posto_dentro([(10.0, 10.0), (20.0, 20.0)]))
+        self.assertIsNone(posto_fuori([], self.RIQUADRO))
+
+    def test_la_scritta_di_fuori_sta_fuori(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+        from mirto.detection.recinto import _dentro
+
+        p = posto_fuori(self.QUADRATO, self.RIQUADRO)
+        self.assertIsNotNone(p)
+        self.assertFalse(_dentro(p[0], p[1], self.QUADRATO), "«qui non guarda» è finito dentro al recinto")
+
+    def test_se_il_recinto_copre_tutto_non_si_scrive_fuori(self):
+        """Niente da dire: non c'è nessun fuori da indicare."""
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        tutto = [(-10.0, -10.0), (410.0, -10.0), (410.0, 410.0), (-10.0, 410.0)]
+        self.assertIsNone(posto_fuori(tutto, self.RIQUADRO))
+
+    def test_la_scritta_di_fuori_resta_nel_riquadro(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        x, y, w, h = self.RIQUADRO
+        px, py = posto_fuori(self.QUADRATO, self.RIQUADRO)
+        self.assertTrue(x <= px <= x + w and y <= py <= y + h, "la scritta è uscita dall'immagine")
+
+    def test_un_riquadro_senza_misura_non_fa_esplodere_niente(self):
+        from mirto.actions.pannello_recinto import posto_fuori
+
+        self.assertIsNone(posto_fuori(self.QUADRATO, (0, 0, 0, 0)))
+
+
+class AscoltareIlMicrofonoNonSiConfiguraTest(unittest.TestCase):
+    """`/ascolta` deve usare il nodo che il microfono ce l'ha, non un'azione.
+
+    Marco, 18/12: *«video ed audio quando ero fuori casa non hanno mai funzionato»*. L'audio non
+    c'entrava niente con l'essere fuori casa. `/ascolta` cercava un'azione di tipo «audio» accesa;
+    lui ne aveva dodici, tutte `siren` o `generic`, e nessuna di quel tipo. Quindi rispondeva
+    «Audio non disponibile» **sempre** -- mentre Mirto gli stava ascoltando il microfono di quel
+    nodo in quello stesso momento e glielo scriveva in «Suoni in ascolto: Voci 94%».
+
+    Un'azione serve per **far fare** qualcosa a un nodo. Ascoltare un microfono che è già lì, e che
+    il nodo dichiara, non è una cosa da configurare.
+    """
+
+    class FintoNodo:
+        """Un client di nodo che distingue quello che distingue quello vero: chi è stato chiamato."""
+
+        def __init__(self, nome):
+            self.nome = nome
+            self.secondi = None
+
+        def record_audio(self, seconds):
+            self.secondi = seconds
+            return (b"RIFF", "audio/wav")
+
+    def _motore(self, meta, clients, specs=(), scelte=True):
+        from mirto.actions.engine import ActionEngine
+
+        motore = ActionEngine.__new__(ActionEngine)
+        motore._lock = threading.RLock()        # noqa: SLF001
+        motore.node_meta = dict(meta)
+        motore.clients = dict(clients)
+        motore.specs = list(specs)
+        motore.config = type("C", (), {"get": staticmethod(
+            lambda chiave, se_manca=None: scelte if chiave == "audio.node_mics" else se_manca)})()
+        return motore
+
+    CON_MICROFONO = {"audio": {"microfono": {"attivo": True}}}
+    SENZA = {"audio": {"uscite": {}}}
+
+    def test_si_ascolta_il_nodo_che_dichiara_il_microfono(self):
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo})
+        self.assertIsNotNone(motore.listen(30), "l'audio non è arrivato da un nodo che ha il microfono")
+        self.assertEqual(nodo.secondi, 30)
+
+    def test_senza_azione_audio_si_ascolta_lo_stesso(self):
+        """Il cuore della faccenda: zero azioni, e deve funzionare."""
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo}, specs=[])
+        self.assertIsNotNone(motore.listen(30),
+                             "senza un'azione «audio» ha rifiutato, come faceva prima della correzione")
+
+    def test_un_nodo_senza_microfono_non_viene_chiamato(self):
+        nodo = self.FintoNodo("garage")
+        motore = self._motore({"garage": self.SENZA}, {"garage": nodo})
+        self.assertIsNone(motore.listen(30))
+        self.assertIsNone(nodo.secondi, "ha chiesto l'audio a un nodo che il microfono non ce l'ha")
+
+    def test_fra_due_nodi_si_prende_quello_col_microfono(self):
+        muto, parlante = self.FintoNodo("garage"), self.FintoNodo("porta")
+        motore = self._motore({"garage": self.SENZA, "porta": self.CON_MICROFONO},
+                              {"garage": muto, "porta": parlante})
+        motore.listen(15)
+        self.assertEqual(parlante.secondi, 15)
+        self.assertIsNone(muto.secondi, "ha chiamato il nodo sbagliato")
+
+    def test_chi_ha_spento_lascolto_di_quel_nodo_non_se_lo_ritrova_aggirato(self):
+        """«Non ascoltare questo microfono» è una scelta su un microfono dentro casa."""
+        nodo = self.FintoNodo("porta")
+        motore = self._motore({"porta": self.CON_MICROFONO}, {"porta": nodo}, scelte={"porta": False})
+        self.assertIsNone(motore.listen(30), "ha ascoltato un microfono che era stato spento apposta")
+        self.assertIsNone(nodo.secondi)
+
+    def test_lazione_audio_scelta_a_mano_viene_prima(self):
+        """Chi ha scelto un nodo apposta deve continuare ad avere quello."""
+        scelto, altro = self.FintoNodo("cucina"), self.FintoNodo("porta")
+        spec = type("S", (), {"kind": "audio", "enabled": True, "node": "cucina"})()
+        motore = self._motore({"porta": self.CON_MICROFONO, "cucina": self.SENZA},
+                              {"cucina": scelto, "porta": altro}, specs=[spec])
+        motore.listen(20)
+        self.assertEqual(scelto.secondi, 20, "ha ignorato il nodo scelto a mano")
+        self.assertIsNone(altro.secondi)

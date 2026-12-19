@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+# Si tiene solo l'ultima release scaricabile.
+#
+# Marco, 18/12: «cancelliamo i file delle vecchie release, manteniamo solo l'ultima sempre; le
+# altre si possono ricostruire volendo e non sono versioni supportate perché bacate». Una versione
+# vecchia e bacata che resta scaricabile è una trappola: chi arriva dalla ricerca si prende quella.
+#
+# Restano la pagina della release, il tag e le note -- la storia non si cancella -- e restano i due
+# file leggeri che dicono COSA era stato spedito: l'SBOM e SHA256SUMS. Sono kilobyte, e il README
+# promette che «ogni release è elencata con un file SHA256SUMS e una distinta dei componenti»:
+# toglierli sarebbe smentire quella riga per tenere in ordine una cosa che non pesa.
+name: Pulizia delle release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tieni-solo-lultima:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Via i file dalle release precedenti
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ULTIMA: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ULTIMA:-}" ]; then
+            # lanciato a mano: l'ultima e' quella che GitHub chiama "latest"
+            ULTIMA=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
+          fi
+          echo "Tengo i file di $ULTIMA; dalle altre tolgo gli eseguibili."
+          gh release list --repo "$REPO" --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft == false) | .tagName' > /tmp/tag.txt
+          while read -r TAG; do
+            [ "$TAG" = "$ULTIMA" ] && continue
+            gh release view "$TAG" --repo "$REPO" --json assets \
+              --jq '.assets[].name' > /tmp/file.txt || continue
+            while read -r NOME; do
+              case "$NOME" in
+                *sbom*|SHA256SUMS) echo "  $TAG: tengo $NOME" ;;
+                "") ;;
+                *) echo "  $TAG: tolgo $NOME"
+                   gh release delete-asset "$TAG" "$NOME" --repo "$REPO" --yes ;;
+              esac
+            done < /tmp/file.txt
+          done < /tmp/tag.txt
+          echo "Fatto."

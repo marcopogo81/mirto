@@ -7,6 +7,108 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-18
+
+### Found by using it
+
+A week of running 0.4.0 on a real house. Every entry below starts with something that did not work
+when Marco needed it, and most of them had been broken for longer than anyone had noticed.
+
+- **The mirror now looks back as far as the node actually keeps, not a fixed three hours.** Marco
+  deliberately shut the laptop for a night to test the recovery, and in the morning the night was
+  missing: the mirror only ever asked the node for the last three hours, so anything older was
+  never requested again — a hole that could never be filled. The window is now the node's own
+  retention (77 hours on his stick), bounded by when that node started holding the archive. On the
+  17th this pulled back 770 minutes — twelve hours and fifty minutes of video that existed only on
+  the node — in a little over an hour, oldest hours last: 1317 segments, and the empty nights
+  filled in.
+- **A downloaded segment now carries the time of the minute it contains, not the time it was
+  downloaded.** The archive works out where a recording ends from the file's modification time, so
+  a copied file stamped with its download time quietly disabled that check, and coverage could not
+  be trusted.
+- **An alternative node address is opened with the credentials of the normal stream.** Without
+  them the node answered 401, and MediaMTX says 401 both for "not authorised" and for "no such
+  path" — so the log looked like a password problem when it was an address problem.
+
+- **`/clip` on Telegram now asks the node for the minutes the local copy does not have yet, and
+  never refuses outright.** Marco: *"video and audio have never worked when I was out of the
+  house"*. Video had nothing to do with being out of the house either. His camera is recorded by
+  the node and **copied** to the Mac, and a copy always lags by minutes — on the evening of the
+  18th it was ten minutes behind. `/clip 30` asked for the last thirty seconds, which a copy never
+  has, and answered "not recording right now": true and useless, while the camera was recording
+  perfectly a metre away. The command now tops up from the node (the same path *Review* has always
+  used to open a minute that is only on the node, and which can fetch even the segment still being
+  written), and whatever it does send carries its age in the caption. Refusing was the worst
+  answer: somebody asking for video from outside wants to see, not to be right.
+
+- **`/ascolta` on Telegram now uses the node that actually has the microphone.** Marco: *"video and
+  audio have never worked when I was out of the house"*. Audio had nothing to do with being out of
+  the house: the command looked for an enabled action of kind "audio", he had twelve actions and
+  none of that kind, so it answered "Audio not available" **every time** — while Mirto was
+  listening to that node's microphone at that very moment and saying so on the System page. An
+  action is for making a node *do* something; listening to a microphone that is already there, and
+  that the node declares, is not something to configure. The truth about which node has a
+  microphone now lives in one place, the same one the sound listener uses. A node explicitly
+  excluded from listening is still excluded: that is a choice about a microphone inside a home, and
+  a command must not get around it.
+
+- **The day's summary in *Review* has a line of its own.** It used to sit at the end of the button
+  row, where it had to shorten to make room: with *Delete…* beside it, "77 hours · 4 min only on
+  the node" read as "rs · 4 min only on the node". A number read half way is worse than no number,
+  because it looks like a different number. The line now wraps instead of truncating, and hides
+  itself when there is nothing to say, so it leaves no gap.
+
+- **The fence editor writes in the picture which side is watched.** Marco drew a fence the wrong
+  way round without noticing and said: *"you have to give clear messages"*. Dimming the outside is
+  not a message — it reads just as easily as "this is the highlighted part". Now a label sits
+  inside the fence ("Mirto looks here") and another on the dimmed part ("not watched"), and with no
+  fence at all the picture says so too. The inside label is placed at the point farthest from every
+  edge, not at the centroid: the centroid of an L-shaped or crescent fence falls *outside* it, and
+  the label would have said the exact opposite of what it means. Labels are clamped inside the
+  picture — anchored to a corner on the left, "not watched" used to run off the edge and read "ed".
+
+- **The fence editor works on vertices you can grab, not a freehand stroke.** Marco, after trying
+  the first version: *"the drawing is nearly impossible because the vertices can't be modified"*.
+  A freehand stroke is either right on the first try or redrawn from scratch, and it leaves
+  hundreds of points that can be neither seen nor grabbed. Four gestures now: click to place a
+  point, drag a point to move it, drag an edge to insert one in the middle, right-click a point to
+  remove it. The handles are drawn, because a vertex you can't see is one you don't know you can
+  take. Right-click stops removing at three points, so a fence never vanishes without being asked
+  to. Hit-testing is in screen pixels, not fence coordinates: on a 16:9 picture a normalised radius
+  would be an ellipse, and a vertex would be easier to grab from the side than from above.
+
+- **`/video` on Telegram now picks a camera that can actually produce a clip.** Marco had two
+  cameras with recording switched on: the one that had been recording for days, and the Mac's own
+  camera, switched on but stopped since 12 December. `/foto` picks the first camera that gives a
+  frame, so it worked; `/clip` picked the first camera with the switch on — the stopped one — asked
+  it "are you recording right now?", and it said no. Two different questions, and with two cameras
+  they diverge. Checked against the facts before touching the code: running `segments_in`'s own
+  arithmetic over the 3553 real segments for every second of two hours, the recording camera would
+  have answered yes 100% of the time, so it was never the one refusing.
+- **The refusal now says which camera.** It used to say "this camera is not recording right now" and
+  not say which, which is why an afternoon went into wondering why a camera that was visibly
+  recording claimed it wasn't — it wasn't that one. The refusal is also written to the log now: it
+  wasn't, so the reason existed only inside the Telegram chat.
+- Asking by name is still honoured even when that camera is stopped: somebody who writes
+  `/video mac` wants to be told the Mac is stopped, not handed another camera's video.
+
+- **You can now draw a fence on a camera's picture, and Mirto only looks inside it.** Marco put a
+  camera up and wanted the gate watched, not the street that shares the frame with it. The fence is
+  a **freehand polygon**, not a rectangle, because a driveway or a crooked gate does not fit in a
+  rectangle without bringing half the road in with it; a person counts if their box merely
+  **touches** it, so somebody half in and half out is in; and it governs the **motion detector**
+  too, not just the AI — what moves outside does not even wake the recogniser, so branches and
+  passing cars stop costing CPU. **Recording is untouched**: videos and event clips always contain
+  the whole frame. The fence says where to *look*, not what to *keep*.
+- Detections outside the fence are discarded **before** the confirmation window, not after:
+  otherwise a person walking past in the street fills the window and takes the place of the one
+  entering the garden a second later, and the event that matters arrives late or not at all.
+- The fence is read **on every frame**, so a line you move is in force from the next frame, with no
+  restart; saving it does not reopen the camera, which would be a few seconds' hole in the
+  surveillance every time. Points are stored normalised (0–1), so a fence drawn on a small preview
+  still holds at full resolution and survives a change of resolution. Fewer than three points is no
+  fence at all and means *watch everything* — a half-erased fence can never blind a camera.
+
 - **A computer now copies a node's recordings instead of pulling its live stream.** The second copy
   that makes Mirto worth having without a cloud — steal the node and the video is on the computer,
   steal the computer and it is on the node — was built by recording the node's **live stream** over
