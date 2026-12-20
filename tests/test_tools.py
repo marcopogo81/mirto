@@ -590,6 +590,83 @@ class UnaChiamataRimandataDiceACheCosaAppartieneTest(unittest.TestCase):
                                    "singleShot(ms, oggetto, lambda):\n  " + "\n  ".join(guai))
 
 
+class UnSegnaleCheParlaCopreIlPrimoDefaultDellaLambdaTest(unittest.TestCase):
+    """`b.clicked.connect(lambda k=i: tocca(k))`: `k` non e' `i`, e' `False` (20/12).
+
+    `clicked` **porta un argomento**, `checked`, un bool. Una lambda con un solo parametro se lo
+    prende come primo posizionale, quindi il valore catturato viene coperto: `k` diventa `False`,
+    cioe' **zero**, e ogni pulsante di ogni riga tocca la **prima** voce dell'elenco.
+
+    Il 20/12 e' successo sui tre pulsanti delle azioni, appena passate da schede ad albero. Il modo
+    giusto era davanti a me in diciassette punti del programma (`lambda _c=False, k=i:`) e l'ho
+    scritto comunque sbagliato, perche' ho copiato dalle schede: `CardList` passa dai suoi
+    `_Card.clicked = Signal()`, **senza argomenti**, dove `lambda k=i:` e' innocuo. Copiare un
+    meccanismo vuol dire copiare anche **da quale segnale arriva**.
+
+    Non e' un difetto che si vede leggendo, ed e' muto: nessuna eccezione, nessun avviso, solo tre
+    pulsanti che fanno la cosa sbagliata sulla riga sbagliata. L'ha preso una prova di
+    **comportamento** — *«ogni pulsante ha aperto l'azione della sua foglia»*, che si aspettava
+    `["Antifurto", "Campanello"]` e ha letto `["Antifurto", "Antifurto"]`.
+
+    Il guardiano accetta una lambda senza parametri (`lambda: fai()`, che scarta tutto da se'),
+    `*` davanti (`lambda *_a, k=i:`), o un primo parametro che non cattura niente — `_c=False`,
+    `_=False`. Boccia un primo parametro con un default che vuol dire qualcosa.
+
+    Guarda solo i segnali di Qt che **portano un argomento** (`clicked`, `toggled`, `triggered`):
+    sui segnali nostri, dichiarati `Signal()` senza tipi, la forma corta e' giusta e segnalarla
+    vorrebbe dire insegnare a non leggere le segnalazioni (cap. 29). Lo stesso vale per
+    `sliderReleased`, che in Qt non porta niente.
+
+    **Il limite, e va conosciuto: vede solo una lambda scritta dentro `connect(...)`.** Se la lambda
+    si assegna a una variabile e si connette quella, qui non la vede nessuno — ed e' esattamente
+    com'era scritto il codice che ha causato il difetto: la prima stesura di questo guardiano era
+    verde proprio sul caso per cui l'avevo scritto, e l'ha denunciata `provoca.py`. Non ho allargato
+    la regola a ogni lambda del programma perche' ne accusa otto, tutte sane (una funzione nostra
+    chiamata senza argomenti, i pulsanti di una `CardList`, `sliderReleased`): un guardiano con otto
+    falsi positivi si spegne da solo (cap. 37). Ho cambiato il codice perche' si lasciasse
+    controllare. Chi scrive una lambda per un segnale la scrive dentro il `connect`.
+
+    Falsificato sul file vero (cap. 29) con due mutazioni: togliere `*_a` e rinominare il primo
+    parametro — tutt'e due rosse.
+    """
+
+    PARLANO = ("clicked", "toggled", "triggered", "stateChanged", "textChanged")
+
+    def test_a_captured_index_is_not_covered_by_the_signals_own_argument(self):
+        import ast
+
+        guai = []
+        for f in sorted((ROOT / "mirto").rglob("*.py")):
+            if "__pycache__" in str(f):
+                continue
+            for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if not (isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "connect"
+                        and len(n.args) == 1 and isinstance(n.args[0], ast.Lambda)):
+                    continue
+                # `qualcosa.clicked.connect(...)`: il nome del segnale sta sotto `.connect`.
+                segnale = getattr(getattr(n.func, "value", None), "attr", "")
+                if segnale not in self.PARLANO:
+                    continue
+                a = n.args[0].args
+                if not a.args:          # `lambda:` oppure `lambda *_a, k=i:` — scartano l'argomento
+                    continue
+                primo = a.args[0].arg
+                if len(a.defaults) < len(a.args):
+                    # Il primo parametro **non** ha un default: riceve l'argomento del segnale di
+                    # proposito, ed e' la forma giusta per usarlo — `toggled.connect(lambda on: ...)`
+                    # in `widgets.py` fa cosi'. Il difetto e' coprire un valore, non riceverne uno.
+                    continue
+                # Ha un default. Un nome che comincia per `_` **e'** la dichiarazione di «questo
+                # argomento non mi serve» (`_c=False`, `_t=None`, `_=False`): quello che fa danno e'
+                # un nome vero con un valore vero, che il segnale copre.
+                if not primo.startswith("_"):
+                    guai.append(f"{f.relative_to(ROOT)}:{n.lineno} ({segnale}, primo: {primo})")
+        self.assertEqual(guai, [], "`" + "`, `".join(self.PARLANO) + "` passano un argomento alla "
+                                  "lambda: il primo parametro lo riceve, quindi un indice catturato "
+                                  "li' diventa False. Metti `*_a,` o `_c=False,` davanti:\n  "
+                                  + "\n  ".join(guai))
+
+
 class UnFoglioDiStileConLeGraffeDoppieTest(unittest.TestCase):
     """`"border-radius:10px; }}"` senza la `f` davanti: Qt scarta tutto il foglio (8/11).
 

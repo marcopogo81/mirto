@@ -1920,12 +1920,28 @@ class SettingsDialog(QDialog):
             testo.setTextFormat(Qt.TextFormat.RichText)
             testo.setWordWrap(True)
             dentro.addWidget(testo, 1)
-            for etichetta, azione, pericolo in (
-                    (_("Prova"), lambda k=i: self._test_azione(k), False),
-                    (_('Modifica…'), lambda k=i: self._modifica_azione_globale(k), False),
-                    (_("Elimina"), lambda k=i: self._delete_action(k), True)):
+            # `*_a` prima dell'indice, e non e' uno sfizio: **`clicked` passa un argomento**
+            # (`checked`, un bool). Una `lambda k=i:` lo riceve al posto di `k`, quindi `k`
+            # diventa `False`, cioe' **zero**, e tutti e tre i pulsanti di tutte le righe
+            # aprivano la prima azione dell'elenco.
+            #
+            # E' il difetto del 25/10 tornato per un'altra strada — li' l'indice veniva dalla
+            # posizione della riga, qui da Qt — e l'ha preso la prova scritta per quello, che
+            # chiedeva `["Antifurto", "Campanello"]` e si e' sentita rispondere
+            # `["Antifurto", "Antifurto"]`. Le schede non lo avevano perche' `CardList` chiama i
+            # suoi callback da se', senza passare niente.
+            #
+            # E la lambda sta **dentro** `connect`, non in una variabile: la prima stesura teneva
+            # `(etichetta, lambda ..., pericolo)` nella tupla e faceva `connect(azione)`, e cosi' il
+            # guardiano scritto apposta non la vedeva — cercava `connect(lambda ...)`. Un guardiano
+            # verde su un codice che non guarda e' il difetto del 12/12. Il metodo nella tupla e la
+            # lambda nel `connect` costano uguale e si lasciano controllare.
+            for etichetta, cosa_fa, pericolo in (
+                    (_("Prova"), self._test_azione, False),
+                    (_('Modifica…'), self._modifica_azione_globale, False),
+                    (_("Elimina"), self._delete_action, True)):
                 b = secondary_button(etichetta, T.ALARM if pericolo else T.INFO)
-                b.clicked.connect(azione)
+                b.clicked.connect(lambda *_a, k=i, f=cosa_fa: f(k))
                 dentro.addWidget(b, 0)
             return riga
 

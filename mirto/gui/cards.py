@@ -252,8 +252,8 @@ class CardList(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _c=False, f=fn, k=i: (self.set_current_row(k), f()))
             lay.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
-        card.clicked.connect(lambda k=i: self.toggle(k) if self.accordion else self.set_current_row(k))
-        card.double_clicked.connect(lambda k=i: self.activated.emit(k))
+        card.clicked.connect(lambda *_a, k=i: self.toggle(k) if self.accordion else self.set_current_row(k))
+        card.double_clicked.connect(lambda *_a, k=i: self.activated.emit(k))
         self._subs.append(sub)
         self._dots.append(dot)
         return card
