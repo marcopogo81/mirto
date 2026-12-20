@@ -627,7 +627,12 @@ class LElencoAzioniEraUnaListaOraEUnAlberoTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = Config(Path(tmp.name) / "c.yaml")
-        cfg.set("actions.nodes", [{"id": f"n{i}", "name": f"Nodo {i}"} for i in range(nodi)])
+        # Il finto imita il **contratto intero**, non la meta' che serve a me: un nodo in
+        # configurazione ha anche `url`, e senza il 20/12 la finestra e' esplosa in `_node_row`
+        # prima ancora di arrivare alle azioni. E' la regola del capitolo 31 del Metodo, e me la
+        # sono persa qui.
+        cfg.set("actions.nodes", [{"id": f"n{i}", "name": f"Nodo {i}",
+                                   "url": f"https://10.0.0.{i + 2}:8443"} for i in range(nodi)])
         cfg.set("actions.items", azioni)
         camere = types.SimpleNamespace(all_cameras=lambda: [])
         presenza = types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None)
@@ -739,3 +744,37 @@ class LElencoAzioniEraUnaListaOraEUnAlberoTest(unittest.TestCase):
         self.addCleanup(dlg.deleteLater)
         ramo = dlg.elenco.topLevelItem(0)
         self.assertFalse(bool(ramo.flags() & Qt.ItemFlag.ItemIsUserCheckable))
+
+    def test_a_node_without_an_url_does_not_take_the_window_with_it(self):
+        """Il 20/12 un nodo senza `url` ha fatto saltare `_node_row`, e da li' le Impostazioni
+        intere: `KeyError: 'url'` prima ancora che la finestra si aprisse. Un nodo abbinato l'url
+        ce l'ha sempre -- ma «sempre» vuol dire «finche' nessuno tocca il file di configurazione»,
+        e la riga che mostra un indirizzo non e' il posto dove morire."""
+        import types
+
+        from mirto.config import Config
+        from mirto.gui.settings import SettingsDialog
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+        cfg.set("actions.nodes", [{"id": "n0", "name": "Senza indirizzo"}])
+        camere = types.SimpleNamespace(all_cameras=lambda: [])
+        presenza = types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None)
+
+        class Portachiavi:
+            def get(self, _n):
+                return ""
+
+            def set(self, _n, _v):
+                pass
+
+            def delete(self, _n):
+                pass
+
+        core = types.SimpleNamespace(config=cfg, cameras=camere, actions=None, notifier=None,
+                                     telemetry=None, secrets=Portachiavi(), recorder=None,
+                                     schedule=None, presence=presenza, audio=None,
+                                     reload_config=lambda: None)
+        dlg = SettingsDialog(core)      # non deve sollevare
+        self.addCleanup(dlg.deleteLater)

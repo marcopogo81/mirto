@@ -2728,7 +2728,12 @@ class SettingsDialog(QDialog):
                             c=T.INFO, vecchia=_html.escape(agg[0] or "?"), nuova=_html.escape(agg[1])))
         if meta.get("modello"):
             lunghe.append(_html.escape(meta["modello"]))
-        lunghe.append(_html.escape(nd["url"]))
+        # `.get` e non `nd["url"]`: una chiave che manca non deve portarsi via **tutte** le
+        # Impostazioni. Il 20/12 un nodo senza `url` ha fatto saltare `_node_row`, e da lì
+        # `_tab_nodes_actions`, e da lì la finestra intera: `KeyError: 'url'` prima ancora che si
+        # aprisse. Un nodo abbinato l'url ce l'ha sempre, ma «sempre» qui vuol dire «finché nessuno
+        # tocca il file di configurazione», e la riga che lo mostra non è il posto dove morire.
+        lunghe.append(_html.escape(str(nd.get("url") or "")))
         lunghe += corte[2 if meta.get("modello") else 1:]
         lunghe += _pairing_parts((eng.node_info.get(nid) if eng else None) or {}, nd)
         return {"title": nd.get("name") or nid, "sub": " · ".join(corte), "dot": dot,
