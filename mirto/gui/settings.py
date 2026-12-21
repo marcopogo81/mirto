@@ -2040,8 +2040,10 @@ class SettingsDialog(QDialog):
         from ..actions.presets import proposte_per_scopo  # noqa: PLC0415
 
         nodi = self.cfg.get("actions.nodes") or []
+        eng = self.core.actions
         per_nodo = {}
-        muti: list[str] = []
+        muti: list[str] = []            # ha provato a rispondere e non risponde
+        in_lettura: list[str] = []      # sto ancora leggendo: non e' un guasto, e' un attimo
         for n in nodi:
             nid = str(n["id"])
             cmds = self._node_cmds.get(nid)
@@ -2049,8 +2051,22 @@ class SettingsDialog(QDialog):
             if cmds is None or casse is None:
                 self._read_node_commands(nid)
                 self._read_node_casse(nid)
-                # Chi non ha risposto si segna **per nome**, perche' la finestra lo deve dire.
-                muti.append(str(n.get("name") or nid))
+                # «Muto» e «non l'ho ancora letto» sono due cose diverse, e tenerle insieme
+                # sarebbe lo stesso difetto del cap. 31: *«non lo so» non e' uno stato*. Alla
+                # prima apertura della libreria la cache e' vuota **sempre**, anche col nodo
+                # vivissimo: chiamarlo muto vorrebbe dire un avviso rosso che quasi ogni volta
+                # dice il falso, e un avviso che dice il falso si impara a saltare (cap. 37).
+                #
+                # Chi lo sa davvero e' il motore: `node_online` vale False quando ha provato e il
+                # nodo non ha risposto, None mentre sta controllando. E' lo **stesso** dato che la
+                # scheda Nodi mostra come «non risponde», quindi le due schermate non possono
+                # contraddirsi — due posti che decidono per conto loro non vanno mai d'accordo
+                # (12/12, il flusso piccolo).
+                nome = str(n.get("name") or nid)
+                if eng is not None and eng.node_online.get(nid) is False:
+                    muti.append(nome)
+                else:
+                    in_lettura.append(nome)
                 continue
             # «Già importata» guarda il comando **e** lo scopo: chi ha il campanello non per questo
             # ha già lo scherzo, anche se suonano lo stesso jingle.
@@ -2079,10 +2095,11 @@ class SettingsDialog(QDialog):
             per_nodo[QUESTO_COMPUTER] = del_computer
         voci = libreria_aggregata(per_nodo)
         if not voci:
-            self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.') if muti
-                       else _('Hai già importato tutte le azioni pronte.'))
+            self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.')
+                       if in_lettura or muti else _('Hai già importato tutte le azioni pronte.'))
             return
-        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi), muti=muti)
+        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi), muti=muti,
+                             in_lettura=in_lettura)
         if dlg.exec() and dlg.scelte:
             self._actions.extend(dlg.scelte)
             self._refresh_tutte_le_azioni()
@@ -4049,11 +4066,12 @@ class LibreriaDialog(QDialog):
     """
 
     def __init__(self, voci: list[dict], parent=None, nomi: dict | None = None,
-                 muti: list[str] | None = None):
+                 muti: list[str] | None = None, in_lettura: list[str] | None = None):
         super().__init__(parent)
         from ..actions.pannello_azioni import quante_volte_presente  # noqa: PLC0415
 
         self.muti = list(muti or [])
+        self.in_lettura = list(in_lettura or [])
         self.setWindowTitle(_('Libreria azioni'))
         self.resize(680, 480)
         self.voci = list(voci)
@@ -4085,7 +4103,7 @@ class LibreriaDialog(QDialog):
         # Sta qui dentro e non in un messaggio che si chiude: la libreria si usa lo stesso, e
         # chiudere un avviso non fa ricomparire le voci che mancano.
         if self.muti:
-            manca = QLabel(_('⚠ Non ho sentito {chi}: finché non risponde non posso proporti le sue '
+            manca = QLabel(_('⚠ {chi} non risponde: finché non torna non posso proporti le sue '
                              'azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo '
                              'quelle che manda questo computer.',
                              chi=", ".join(self.muti)))
@@ -4093,6 +4111,16 @@ class LibreriaDialog(QDialog):
             manca.setStyleSheet(f"color:{T.ALARM}; font-size:{T.SIZE_SMALL}px")
             lay.addWidget(manca)
             self.avviso_nodi_muti = manca
+        if self.in_lettura:
+            # Colore neutro, non rosso: non c'e' niente che non va, sto solo ancora chiedendo. Un
+            # avviso rosso per un'attesa normale e' il modo di far perdere di valore al rosso.
+            aspetta = QLabel(_('Sto ancora leggendo le azioni di {chi}: richiudi e riapri questa '
+                               'finestra fra un istante per vederle tutte.',
+                               chi=", ".join(self.in_lettura)))
+            aspetta.setWordWrap(True)
+            aspetta.setStyleSheet(f"color:{T.INFO}; font-size:{T.SIZE_SMALL}px")
+            lay.addWidget(aspetta)
+            self.avviso_in_lettura = aspetta
         # **Un albero, non una lista** (19/12). La lista era piatta e ordinata alfabeticamente, e
         # l'unica voce che raccoglieva più cose — «Avvisi dei suoni», tre suoni dentro — non diceva
         # quali. Marco: *«non si capisce cosa contenga»*. Qui le categorie sono rami che si aprono, e

@@ -809,7 +809,7 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication([])
 
-    def _libreria(self, muti):
+    def _libreria(self, muti=(), in_lettura=()):
         from mirto.gui.settings import LibreriaDialog
 
         voci = [{"chiave": "avvisa|generic|sempre||suono:glass", "titolo": "🔔 Vetro rotto",
@@ -817,7 +817,8 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
                  "per_nodo": {"questo-computer": {"name": "🔔 Vetro rotto", "action": "avvisa",
                                                   "kind": "generic", "quando": "sempre",
                                                   "targets": ["suono:glass"]}}}]
-        return LibreriaDialog(voci, nomi={"nodo:questo-computer": "Questo computer"}, muti=muti)
+        return LibreriaDialog(voci, nomi={"nodo:questo-computer": "Questo computer"},
+                              muti=list(muti), in_lettura=list(in_lettura))
 
     def test_a_node_that_did_not_answer_is_named_in_the_window(self):
         dlg = self._libreria(["Porta"])
@@ -830,9 +831,29 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
         # fra quello che vede invece che nel nodo.
         self.assertIn("antifurto", detto.casefold(), f"deve dire cosa non puo' proporre: {detto!r}")
 
+    def test_a_node_still_being_read_is_not_called_mute(self):
+        """La prima apertura della libreria trova **sempre** la cache vuota, anche col nodo vivo.
+
+        E' il caso che la prima stesura sbagliava: chiamava muto chiunque non avesse ancora
+        risposto, cioe' quasi ogni volta. Un avviso rosso che dice il falso quasi sempre vale meno
+        di nessun avviso, perche' insegna a non leggere i rossi (cap. 37). Il dato che distingue i
+        due casi non si deduce da una cache vuota: lo tiene il motore, in `node_online`.
+        """
+        dlg = self._libreria(in_lettura=["Porta"])
+        self.addCleanup(dlg.deleteLater)
+        self.assertFalse(hasattr(dlg, "avviso_nodi_muti"),
+                         "«non l'ho ancora letto» non e' «non risponde»")
+        self.assertTrue(hasattr(dlg, "avviso_in_lettura"), "ma qualcosa va detto lo stesso")
+        detto = dlg.avviso_in_lettura.text()
+        self.assertIn("Porta", detto, detto)
+        for allarmante in ("⚠", "non risponde"):
+            self.assertNotIn(allarmante, detto,
+                             f"un'attesa normale non si annuncia come un guasto: {detto!r}")
+
     def test_with_every_node_answering_there_is_no_warning(self):
-        dlg = self._libreria([])
+        dlg = self._libreria()
         self.addCleanup(dlg.deleteLater)
         self.assertFalse(hasattr(dlg, "avviso_nodi_muti"),
                          "senza nodi muti non c'e' niente da avvisare: un avviso che c'e' sempre "
                          "si impara a saltarlo, e il giorno che dice una cosa vera non lo legge piu' nessuno")
+        self.assertFalse(hasattr(dlg, "avviso_in_lettura"))
