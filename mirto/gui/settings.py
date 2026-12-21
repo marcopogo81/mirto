@@ -2041,6 +2041,7 @@ class SettingsDialog(QDialog):
 
         nodi = self.cfg.get("actions.nodes") or []
         per_nodo = {}
+        muti: list[str] = []
         for n in nodi:
             nid = str(n["id"])
             cmds = self._node_cmds.get(nid)
@@ -2048,6 +2049,8 @@ class SettingsDialog(QDialog):
             if cmds is None or casse is None:
                 self._read_node_commands(nid)
                 self._read_node_casse(nid)
+                # Chi non ha risposto si segna **per nome**, perche' la finestra lo deve dire.
+                muti.append(str(n.get("name") or nid))
                 continue
             # «Già importata» guarda il comando **e** lo scopo: chi ha il campanello non per questo
             # ha già lo scherzo, anche se suonano lo stesso jingle.
@@ -2076,12 +2079,10 @@ class SettingsDialog(QDialog):
             per_nodo[QUESTO_COMPUTER] = del_computer
         voci = libreria_aggregata(per_nodo)
         if not voci:
-            self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.')
-                       if any(self._node_cmds.get(str(n["id"])) is None
-                              or self._node_casse.get(str(n["id"])) is None for n in nodi)
+            self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.') if muti
                        else _('Hai già importato tutte le azioni pronte.'))
             return
-        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi))
+        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi), muti=muti)
         if dlg.exec() and dlg.scelte:
             self._actions.extend(dlg.scelte)
             self._refresh_tutte_le_azioni()
@@ -4047,10 +4048,12 @@ class LibreriaDialog(QDialog):
     che è il momento in cui quella domanda ha senso.
     """
 
-    def __init__(self, voci: list[dict], parent=None, nomi: dict | None = None):
+    def __init__(self, voci: list[dict], parent=None, nomi: dict | None = None,
+                 muti: list[str] | None = None):
         super().__init__(parent)
         from ..actions.pannello_azioni import quante_volte_presente  # noqa: PLC0415
 
+        self.muti = list(muti or [])
         self.setWindowTitle(_('Libreria azioni'))
         self.resize(680, 480)
         self.voci = list(voci)
@@ -4069,6 +4072,27 @@ class LibreriaDialog(QDialog):
         testa.setWordWrap(True)
         testa.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px;")
         lay.addWidget(testa)
+        # Un nodo che non risponde porta via **le sue** proposte, cioe' quasi tutte: antifurto,
+        # campanello, dissuasori, Natale. Restano gli avvisi dei suoni, che li manda questo
+        # computer — ed e' esattamente quello che Marco ha visto il 21/12: una sola categoria su
+        # tre, e nessuno che gli dicesse perche'.
+        #
+        # L'avviso c'era, e dal 6/12 non poteva piu' scattare: diceva «sto leggendo le azioni dei
+        # nodi» solo `if not voci`, e da quando gli avvisi dei suoni ci sono sempre, `voci` non e'
+        # mai vuoto. Una regressione silenziosa di una funzione aggiunta altrove — e la libreria
+        # non era rotta, era monca, che e' peggio da riconoscere.
+        #
+        # Sta qui dentro e non in un messaggio che si chiude: la libreria si usa lo stesso, e
+        # chiudere un avviso non fa ricomparire le voci che mancano.
+        if self.muti:
+            manca = QLabel(_('⚠ Non ho sentito {chi}: finché non risponde non posso proporti le sue '
+                             'azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo '
+                             'quelle che manda questo computer.',
+                             chi=", ".join(self.muti)))
+            manca.setWordWrap(True)
+            manca.setStyleSheet(f"color:{T.ALARM}; font-size:{T.SIZE_SMALL}px")
+            lay.addWidget(manca)
+            self.avviso_nodi_muti = manca
         # **Un albero, non una lista** (19/12). La lista era piatta e ordinata alfabeticamente, e
         # l'unica voce che raccoglieva più cose — «Avvisi dei suoni», tre suoni dentro — non diceva
         # quali. Marco: *«non si capisce cosa contenga»*. Qui le categorie sono rami che si aprono, e

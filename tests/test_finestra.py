@@ -778,3 +778,61 @@ class LElencoAzioniEraUnaListaOraEUnAlberoTest(unittest.TestCase):
                                      reload_config=lambda: None)
         dlg = SettingsDialog(core)      # non deve sollevare
         self.addCleanup(dlg.deleteLater)
+
+
+class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
+    """Marco, 21/12, con uno screenshot: *«compaiono solo le azioni attivate da suoni»* (21/12).
+
+    Il nodo «Porta» era `timed out`. Un nodo che non risponde non dichiara cosa sa fare, quindi la
+    libreria non puo' proporre **le sue** azioni — antifurto, campanello, dissuasori, Natale: due
+    categorie su tre. Restano gli avvisi dei suoni, che li manda questo computer.
+
+    Fin qui e' giusto. Il difetto e' che **non lo diceva**: la libreria si apriva monca e muta, e
+    una finestra monca senza spiegazione si legge come una finestra rotta.
+
+    L'avviso c'era ed era diventato irraggiungibile. Diceva «sto leggendo le azioni pronte dei
+    nodi» solo `if not voci`, e dal 6/12 — da quando gli avvisi dei suoni compaiono in libreria —
+    `voci` non e' mai vuoto. Una funzione aggiunta in un punto ha spento una garanzia in un altro,
+    senza rompere niente: e' il difetto che nessuna prova rossa segnala, perche' non c'e' niente
+    di rotto da segnalare.
+
+    Due prove, perche' sono due fatti diversi: che l'avviso ci sia quando serve, e che **non** ci
+    sia quando non serve — un avviso che c'e' sempre si impara a non leggere (cap. 37).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _libreria(self, muti):
+        from mirto.gui.settings import LibreriaDialog
+
+        voci = [{"chiave": "avvisa|generic|sempre||suono:glass", "titolo": "🔔 Vetro rotto",
+                 "categoria": "suoni", "ordine": 0, "nodi": ["questo-computer"],
+                 "per_nodo": {"questo-computer": {"name": "🔔 Vetro rotto", "action": "avvisa",
+                                                  "kind": "generic", "quando": "sempre",
+                                                  "targets": ["suono:glass"]}}}]
+        return LibreriaDialog(voci, nomi={"nodo:questo-computer": "Questo computer"}, muti=muti)
+
+    def test_a_node_that_did_not_answer_is_named_in_the_window(self):
+        dlg = self._libreria(["Porta"])
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(hasattr(dlg, "avviso_nodi_muti"),
+                        "con un nodo muto la libreria deve dire perche' e' monca")
+        detto = dlg.avviso_nodi_muti.text()
+        self.assertIn("Porta", detto, f"deve nominare il nodo che manca: {detto!r}")
+        # Non basta nominarlo: chi legge deve capire **cosa** gli manca, se no cerca il guasto
+        # fra quello che vede invece che nel nodo.
+        self.assertIn("antifurto", detto.casefold(), f"deve dire cosa non puo' proporre: {detto!r}")
+
+    def test_with_every_node_answering_there_is_no_warning(self):
+        dlg = self._libreria([])
+        self.addCleanup(dlg.deleteLater)
+        self.assertFalse(hasattr(dlg, "avviso_nodi_muti"),
+                         "senza nodi muti non c'e' niente da avvisare: un avviso che c'e' sempre "
+                         "si impara a saltarlo, e il giorno che dice una cosa vera non lo legge piu' nessuno")

@@ -1985,5 +1985,6 @@
  "🚨 Persona rilevata": "🚨 Person detected",
  "🦅 Dissuasore": "🦅 Deterrent",
  "🦅 {name}: {what} su {camera} → {sound}": "🦅 {name}: {what} on {camera} → {sound}",
- "🧪 Avviso di PROVA (nessun allarme reale)": "🧪 TEST alert (not a real alarm)"
+ "🧪 Avviso di PROVA (nessun allarme reale)": "🧪 TEST alert (not a real alarm)",
+ "⚠ Non ho sentito {chi}: finché non risponde non posso proporti le sue azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo quelle che manda questo computer.": "⚠ I haven't heard from {chi}: until it answers I can't offer you its actions — burglar alarm, doorbell, deterrents. Below there are only the ones this computer sends."
 }
