@@ -168,9 +168,13 @@ QCheckBox::indicator:checked:disabled {{ background: #35537E; border-color: #355
    sotto-elementi della vista. Stessa misura e stessi colori di tutte le altre, così una spunta in
    Mirto si riconosce ovunque sia.
    `top left` perché una voce di quell'albero è alta due righe — titolo e descrizione — e una
-   casella centrata fra le due non si capisce a quale si riferisce. */
-QTreeView::indicator, QListView::indicator {{ width: 18px; height: 18px; border: 2px solid #6B7F9C;
-    border-radius: 5px; background: {RAISED}; subcontrol-position: top left; margin-top: 4px;
+   casella centrata fra le due non si capisce a quale si riferisce.
+   22px e non i 18 delle altre: una voce qui è alta il doppio di una riga normale, e una casella
+   della misura di sempre ci sta dentro come un bottone perso in mezzo. Marco, 22/12: *«se la fa
+   un pelo più grossa è perfetta, perché prende tutta la riga»*. Vale solo per elenchi e alberi —
+   le caselle di una finestra normale stanno accanto a una riga di testo e i 18px sono giusti. */
+QTreeView::indicator, QListView::indicator {{ width: 22px; height: 22px; border: 2px solid #6B7F9C;
+    border-radius: 6px; background: {RAISED}; subcontrol-position: top left; margin-top: 4px;
     margin-right: 6px; }}
 QTreeView::indicator:hover, QListView::indicator:hover {{ border-color: {INFO}; }}
 QTreeView::indicator:checked, QListView::indicator:checked {{ background: {INFO}; border-color: {INFO};
