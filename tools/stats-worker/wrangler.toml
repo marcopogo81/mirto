@@ -14,7 +14,7 @@ preview_urls = false    # niente indirizzi di anteprima pubblici
 enabled = false
 
 [vars]
-LATEST_VERSION = "0.5.0"   # Mirto avvisa chi ne ha una più vecchia. Questo file è la verità del
+LATEST_VERSION = "0.6.0"   # Mirto avvisa chi ne ha una più vecchia. Questo file è la verità del
                            # repository; il servizio vivo cambia solo con «npx wrangler deploy»,
                            # che si fa **dopo** aver pubblicato la release — altrimenti si manda
                            # la gente a scaricare una versione che non esiste ancora.

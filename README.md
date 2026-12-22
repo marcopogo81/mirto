@@ -18,12 +18,12 @@ it, and only towards the channels you configure.
 
 ## Download
 
-### **[⬇ Mirto 0.5.0 — macOS and Windows](https://github.com/marcopogo81/mirto/releases/latest)**
+### **[⬇ Mirto 0.6.0 — macOS and Windows](https://github.com/marcopogo81/mirto/releases/latest)**
 
 | | File on the release page | |
 |---|---|---|
-| **macOS** | `Mirto-0.5.0-macos.dmg` | Apple Silicon |
-| **Windows** | `Mirto-0.5.0-setup.exe` | tested on Windows 11 |
+| **macOS** | `Mirto-0.6.0-macos.dmg` | Apple Silicon |
+| **Windows** | `Mirto-0.6.0-setup.exe` | tested on Windows 11 |
 
 Every release is listed on the [Releases page](https://github.com/marcopogo81/mirto/releases), each with
 a `SHA256SUMS` file and a bill of materials. Or [build it from the sources](#quick-start-macos), which is
@@ -301,7 +301,7 @@ pyinstaller packaging/mirto.spec     # macOS → dist/Mirto.app · Windows → d
 On Windows, [Inno Setup 6](https://jrsoftware.org/isinfo.php) turns that folder into an installer:
 
 ```bat
-iscc /DMirtoVersion=0.5.0 packaging\mirto.iss   :: → dist\Mirto-0.5.0-setup.exe
+iscc /DMirtoVersion=0.6.0 packaging\mirto.iss   :: → dist\Mirto-0.6.0-setup.exe
 ```
 
 Tagging `v<version>` does all of this in CI and opens a draft Release with both files, their SHA-256 sums

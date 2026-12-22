@@ -5,6 +5,73 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 > **The program used to be called MyHouse** (until 7 November 2026). Entries below that say *Mirto* for
 > dates before then are not a mistake: the name was changed throughout rather than left half-and-half.
 
+## [0.6.0] – 2026-12-22
+
+### Found by using it
+
+Four days with the library open on the screen. Every entry below starts with something Marco saw
+and could not explain, and in three cases out of four the thing that was broken was not the one
+that looked broken.
+
+- **The library reads what Mirto already knows, instead of asking the node again.** Marco, looking
+  at a window with one category out of three: *"the action library lives in Mirto, why are you
+  talking about the node? did you even look at the code?"* He was right. The ready-made actions are
+  built by Mirto; what is needed from the node is **which commands it has**, and the engine already
+  holds that — it reads it when the node announces itself and re-reads it when it changes. The
+  settings window was not using it: it kept a copy of its own, requested from the node on every
+  opening, and until that copy arrived it threw the whole node away with a `continue`. The first
+  opening after a restart always came before the answer, so the burglar alarm, the doorbell, the
+  deterrents and the prank were simply not there.
+  Measured before changing anything, instead of assumed: with the commands alone and **no**
+  speakers, all six proposals come out. The outputs choose which speaker to use, not whether an
+  entry exists — that `continue` was not protecting anything. A guardian now requires whoever
+  builds the library to ask the engine, and it runs in the container rather than only on the Mac.
+- **"I already have this one" is decided by one key, in one place.** With *Christmas is coming*
+  installed, the **doorbell** disappeared from the library. Two places were deciding whether two
+  actions are the same thing, with two different keys: the library looked at command, kind, when,
+  sounds and targets; the already-imported filter looked only at command and when. `audio_generato|
+  sempre` is shared by the doorbell, Christmas and the portable doorbell — and `dissuasore|sempre`
+  by all three deterrents, so importing one would have made the other two vanish, with nobody ever
+  noticing, because an entry that disappears leaves no trace. It was never two defects: it was one
+  table written twice.
+- **What you already have is shown switched off, not hidden.** Marco: *"in the pranks you have to
+  allow for christmas to exist and to say it is already installed"*. Whoever looked for *Christmas
+  is coming* and did not find it could not tell whether they had already taken it or Mirto does not
+  have it — two very different things that an absence does not distinguish. The same now goes for
+  the sound alerts, which filtered the same way: two categories of one window behaving in two ways
+  are not learned, they are guessed.
+  The first attempt gave those entries no checkbox at all, reasoning that a box you cannot click
+  should not be there. The result was worse than the problem: with no box the text started further
+  left than every other row, and it read as a misaligned line rather than as something you have.
+  They now carry a **ticked** and dimmed box, and the import skips them — what is *shown* and what
+  is *taken* are two different questions, and a test demands exactly that, in the state where the
+  defect would be born.
+- **The checkboxes in lists and trees are Mirto's own.** Marco: *"the checkboxes are hard to see and
+  not aligned with the text, you lose track of what the checkbox refers to"*. The stylesheet gave
+  big blue boxes to `QCheckBox`, and a tree is not a QCheckBox: its boxes are sub-elements of the
+  view, and they were the only ones in Mirto still drawn by Qt — small, dark, borderless. They now
+  have the size and colours of every other box, sit at the **top left** because an entry here is two
+  lines tall and a box centred between them says nothing about which one it belongs to, and are
+  22px rather than 18 for the same reason. One rule was missing too: on a ticked **and** disabled
+  box the disabled rule won, and it would have drawn an empty grey box — the opposite of what it
+  means.
+- **A node that is not answering says so, and "I haven't read it yet" is not "it is not answering".**
+  The library can be short of two categories out of three for a good reason, and it used to be
+  short in silence. The warning existed and had become unreachable: it fired only when the list was
+  empty, and since the sound alerts are always in it, the list is never empty. There are two
+  warnings now — red for a node that has been asked and is silent, neutral for one still being
+  read — and which of the two it is comes from the engine's own `node_online`, the same fact the
+  Nodes page shows, rather than from a cache that is empty for both reasons.
+- **The deterrent's kind no longer names who it is aimed at.** It read "Deterrent (birds and
+  animals)", and a prank uses that output to play a joke **on a person**: under "Actions triggered
+  by recognising people" you could read a line that contradicted itself. Who it is for is said by
+  the "for: …" beside it, which is the only place where it is true case by case.
+- Three buttons on every row of the action tree used to open the **first** action in the list.
+  `clicked` carries an argument, and a `lambda k=i:` receives it in place of `k`, so `k` became
+  `False`, which is zero. The rest of the program had been writing `_c=False` in seventeen places;
+  this one was copied from the cards, where the signal is one of ours and carries nothing. A
+  guardian now catches it, and the code was changed so the guardian can see it.
+
 ## [Unreleased]
 
 - **The action library is grouped by what *starts* an action, not by what it does.** Marco, looking
