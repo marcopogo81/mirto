@@ -904,3 +904,90 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
                          "senza nodi muti non c'e' niente da avvisare: un avviso che c'e' sempre "
                          "si impara a saltarlo, e il giorno che dice una cosa vera non lo legge piu' nessuno")
         self.assertFalse(hasattr(dlg, "avviso_in_lettura"))
+
+
+class LaLibreriaUsaQuelloCheMirtoSaGiaTest(unittest.TestCase):
+    """Marco, 22/12: *«la libreria azioni sta su mirto, perché dici il nodo? ma il codice l'hai
+    guardato?»*. Aveva ragione lui.
+
+    Le azioni pronte le costruisce Mirto (`proposte_per_scopo`); del nodo serve sapere **quali
+    comandi ha**, e quel dato il motore ce l'ha già: lo legge quando il nodo si presenta e lo
+    rilegge quando cambia, in `node_commands`.
+
+    La finestra Impostazioni non lo usava. Se n'era fatta una copia sua, chiesta da capo al nodo a
+    ogni apertura, e finché non arrivava buttava via il nodo intero con un `continue`: alla prima
+    apertura dopo un riavvio restavano i soli avvisi dei suoni. Non era un nodo rotto né una
+    categoria sbagliata — era una finestra che ignorava quello che il programma sapeva già.
+
+    Prima di correggere è stato misurato che quel `continue` non proteggeva niente: con i soli
+    comandi e **nessuna** cassa escono tutte e sei le proposte. Le uscite scelgono quale cassa
+    usare, non se una voce esiste.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_actions_are_there_before_the_node_answers_this_window(self):
+        from mirto.gui.settings import SettingsDialog
+
+        dlg = SettingsDialog.__new__(SettingsDialog)        # senza costruire tutta la finestra
+        self.addCleanup(lambda: None)
+
+        class Motore:
+            node_online = {"n1": True}
+
+            @staticmethod
+            def tipi_comandi(_nid):
+                return {"sirena": "siren", "audio_generato": "generic", "dissuasore": "deterrent"}
+
+        class Core:
+            actions = Motore()
+
+        class Cfg:
+            @staticmethod
+            def get(chiave, default=None):
+                if chiave == "actions.nodes":
+                    return [{"id": "n1", "name": "Porta", "url": "http://x"}]
+                return {} if chiave == "smarthome" else default
+
+        dlg.core, dlg.cfg = Core(), Cfg()
+        dlg._actions = []                                   # noqa: SLF001
+        dlg._node_cmds, dlg._node_casse = {}, {}            # la cache della finestra è VUOTA
+        dlg._reading_cmds, dlg._reading_casse = set(), set()  # noqa: SLF001
+        dlg._bg = lambda _lavoro, _poi=None: None           # noqa: SLF001
+
+        # `_apri_libreria_globale` apre una finestra; qui interessa solo cosa raccoglie, quindi
+        # si intercetta la finestra invece di mostrarla.
+        visto = {}
+        import mirto.gui.settings as S
+
+        class FintaLibreria:
+            scelte: list = []
+
+            def __init__(self, voci, _parent=None, nomi=None, muti=None, in_lettura=None):
+                visto.update(voci=voci, muti=muti or [], in_lettura=in_lettura or [])
+
+            def exec(self):
+                return 0
+
+        vera, S.LibreriaDialog = S.LibreriaDialog, FintaLibreria
+        try:
+            dlg._apri_libreria_globale()                    # noqa: SLF001
+        finally:
+            S.LibreriaDialog = vera
+        voci, muti, in_lettura = visto["voci"], visto["muti"], visto["in_lettura"]
+        categorie = {v.get("categoria") for v in voci}
+        self.assertIn("persone", categorie,
+                      f"con la cache vuota le azioni devono esserci lo stesso: {categorie}")
+        self.assertIn("animali", categorie, categorie)
+        titoli = {v["titolo"] for v in voci}
+        for atteso in ("Antifurto", "Campanello", "🐈 Dissuasore gatti"):
+            self.assertIn(atteso, titoli, f"manca «{atteso}»: {sorted(titoli)}")
+        self.assertEqual((muti, in_lettura), ([], []),
+                         "e non c'è niente da aspettare: il dato c'era già")

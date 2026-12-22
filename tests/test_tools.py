@@ -590,6 +590,35 @@ class UnaChiamataRimandataDiceACheCosaAppartieneTest(unittest.TestCase):
                                    "singleShot(ms, oggetto, lambda):\n  " + "\n  ".join(guai))
 
 
+class LeCapacitaDiUnNodoSiLeggonoDaChiLeTieneTest(unittest.TestCase):
+    """Un guardiano che gira **qui**, perche' quello che l'ha preso girava solo sul Mac (22/12).
+
+    `engine.node_commands` e' il posto dove Mirto tiene i comandi di un nodo: li legge quando il
+    nodo si presenta, li rilegge quando cambia, e li offre con `tipi_comandi`. La finestra delle
+    Impostazioni se n'era fatta una copia sua, richiesta da capo al nodo a ogni apertura, e finche'
+    non arrivava la libreria restava senza le azioni dei nodi.
+
+    Non si puo' vietare `client.actions()` in blocco — serve a chi aggiorna davvero la cache — ma
+    si puo' pretendere che chi costruisce la libreria **sappia** che quel dato esiste gia'. Il
+    guardiano e' stretto apposta: guarda una funzione sola e chiede una cosa sola.
+    """
+
+    def test_the_library_asks_the_engine_for_what_the_engine_already_knows(self):
+        import ast
+
+        f = ROOT / "mirto" / "gui" / "settings.py"
+        albero = ast.parse(f.read_text(encoding="utf-8"))
+        fatta = next((n for n in ast.walk(albero)
+                      if isinstance(n, ast.FunctionDef) and n.name == "_apri_libreria_globale"), None)
+        self.assertIsNotNone(fatta, "«_apri_libreria_globale» non c'e' piu': il guardiano e' cieco, "
+                                    "riscrivilo su chi costruisce la libreria adesso")
+        chiamate = {n.func.attr for n in ast.walk(fatta)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+        self.assertIn("tipi_comandi", chiamate,
+                      "chi costruisce la libreria deve partire da quello che il motore sa gia': "
+                      "senza, la prima apertura dopo un riavvio resta senza le azioni dei nodi")
+
+
 class UnSegnaleCheParlaCopreIlPrimoDefaultDellaLambdaTest(unittest.TestCase):
     """`b.clicked.connect(lambda k=i: tocca(k))`: `k` non e' `i`, e' `False` (20/12).
 

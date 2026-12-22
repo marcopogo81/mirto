@@ -2047,9 +2047,23 @@ class SettingsDialog(QDialog):
         in_lettura: list[str] = []      # sto ancora leggendo: non e' un guasto, e' un attimo
         for n in nodi:
             nid = str(n["id"])
+            # I comandi **li sa gia' Mirto**: il motore li legge quando il nodo si presenta e li
+            # rilegge quando cambia (`info_rev`), e li tiene in `node_commands`. Questa finestra
+            # se n'era fatta una copia sua, richiesta da capo al nodo a ogni apertura — e finche'
+            # non arrivava buttava via il nodo intero, cioe' antifurto, campanello, dissuasori e
+            # prank. Marco, 22/12: *«la libreria azioni sta su mirto, perche' dici il nodo?»*.
+            #
+            # Misurato prima di scriverlo: con i soli comandi e **nessuna** cassa, le proposte
+            # sono tutte e sei. Le uscite servono a scegliere quale cassa usare, non a decidere
+            # se una voce esiste — quindi non c'e' niente per cui valga la pena non mostrare
+            # niente.
             cmds = self._node_cmds.get(nid)
+            if cmds is None:
+                dal_motore = eng.tipi_comandi(nid) if eng is not None else {}
+                if dal_motore:
+                    cmds = [{"nome": nome, "tipo": tipo} for nome, tipo in dal_motore.items()]
             casse = self._node_casse.get(nid)
-            if cmds is None or casse is None:
+            if cmds is None:
                 self._read_node_commands(nid)
                 self._read_node_casse(nid)
                 # «Muto» e «non l'ho ancora letto» sono due cose diverse, e tenerle insieme
@@ -2084,9 +2098,13 @@ class SettingsDialog(QDialog):
             # Non si **tolgono** piu': si segnano. Una voce che sparisce non si distingue da una
             # che non esiste, e chi cerca «Christmas is coming» e non la trova non sa se l'ha gia'
             # presa o se Mirto non ce l'ha.
+            # `casse or []`: se non si sono ancora lette si va avanti lo stesso. Chiederle resta
+            # utile — scelgono l'uscita giusta — ma aspettarle voleva dire una libreria vuota.
+            if casse is None:
+                self._read_node_casse(nid)
             per_nodo[nid] = [{**a, "gia_presente": chiave_azione(a) in gia}
                              for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
-                                                         uscite=casse, domotica=casa_smart)]
+                                                         uscite=casse or [], domotica=casa_smart)]
         # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
         # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
         # sapeva proporre solo quello che un nodo dichiara di saper fare, perché non c'era altro.
