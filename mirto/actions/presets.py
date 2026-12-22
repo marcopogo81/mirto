@@ -127,8 +127,8 @@ def default_action(node: str, cmd: str, kind: str, label: str) -> dict:
 SUONI, PERSONE, ANIMALI = "suoni", "persone", "animali"
 CATEGORIE = (
     (SUONI, N_("Azioni attivate dai suoni")),
-    (PERSONE, N_("Azioni attivate da persone")),
-    (ANIMALI, N_("Azioni attivate da animali")),
+    (PERSONE, N_("Azioni attivate dal riconoscimento di persone")),
+    (ANIMALI, N_("Azioni attivate dal riconoscimento di animali")),
 )
 
 SCOPI = (

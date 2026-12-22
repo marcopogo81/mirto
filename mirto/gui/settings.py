@@ -4107,9 +4107,8 @@ class LibreriaDialog(QDialog):
         # «sui tuoi nodi» fino al 6/12, e da stasera non è più vero: gli avvisi dei suoni non hanno
         # nodo, li manda questo computer. Una riga di aiuto che nomina solo i nodi fa cercare sui
         # nodi la ragione per cui una voce non si capisce.
-        testa = QLabel(_('Azioni già pronte: sui tuoi nodi, e su questo computer per gli avvisi. '
-                         'Scegli quelle che vuoi e importale: restano modificabili come tutte le '
-                         'altre.'))
+        testa = QLabel(_('Queste sono azioni pre-configurate che coprono la maggior parte degli '
+                         'usi e formano una base per le customizzazioni.'))
         testa.setWordWrap(True)
         testa.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px;")
         lay.addWidget(testa)
@@ -4172,17 +4171,20 @@ class LibreriaDialog(QDialog):
             voce = QTreeWidgetItem(ramo, [f"{v['titolo']}  ·  {dove}"
                                           + (_("  ·  ✓ già installata") if gia else "")
                                           + f"\n{describe_action(prima).partition('  ·  ')[2]}"])
+            voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             if gia:
-                # Si vede e non si prende. Toglierla dall'elenco sarebbe stato piu' semplice ed e'
-                # quello che faceva prima: chi cercava «Christmas is coming» non la trovava e non
-                # sapeva se l'aveva gia' presa o se Mirto non ce l'ha. Spenta, la domanda non nasce.
-                # `setDisabled` e non un colore inventato: Qt la disegna gia' spenta col grigio
-                # del tema, e la rende non selezionabile — un meccanismo invece di due righe che
-                # imitano un meccanismo. E senza `setCheckState` il riquadro non compare affatto,
-                # cosi' non c'e' una casella che sembra cliccabile e non lo e'.
+                # **Spuntata** e spenta. La prima stesura non le dava nessuna casella — «non c'e'
+                # una casella che sembra cliccabile e non lo e'» — e il risultato era il contrario
+                # di quello che voleva dire: senza casella il testo partiva piu' a sinistra delle
+                # altre righe, e Marco (22/12) ha letto una riga sfalsata invece di una cosa che
+                # ce l'ha gia'. Una spunta smorzata lo dice in un colpo d'occhio, e tiene le righe
+                # in colonna.
+                #
+                # `_spuntate` le salta: quello che si **vede** e quello che si **prende** sono due
+                # domande diverse, e la prova che lo pretende e' in tests/test_finestra.py.
+                voce.setCheckState(0, Qt.CheckState.Checked)
                 voce.setDisabled(True)
             else:
-                voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 voce.setCheckState(0, Qt.CheckState.Unchecked)
             voce.setData(0, Qt.ItemDataRole.UserRole, i)
             self.voce_di[i] = voce
@@ -4228,6 +4230,12 @@ class LibreriaDialog(QDialog):
         for i, v in enumerate(self.voci):
             voce = self.voce_di.get(i)
             if voce is None or voce.checkState(0) != Qt.CheckState.Checked:
+                continue
+            if v.get("gia_presente"):
+                # Dal 22/12 una gia' installata si **vede** spuntata, per dire che c'e'. Non e' una
+                # scelta dell'utente: va saltata qui, se no «Importa» la riporterebbe dentro una
+                # seconda volta — ed e' il genere di difetto che una spunta messa per chiarezza si
+                # porta dietro se nessuno ci pensa.
                 continue
             nid = self.dove[i].currentData() if i in self.dove else v["nodi"][0]
             fuori.append(v["per_nodo"][nid])

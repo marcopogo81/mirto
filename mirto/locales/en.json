@@ -308,10 +308,7 @@
  "Azione «{get}» non valida: {exc}": "Invalid action “{get}”: {exc}",
  "Azione «{nome}»: adesso è {stato}.": "Action «{nome}»: now {stato}.",
  "Azioni": "Actions",
- "Azioni attivate da animali": "Actions triggered by animals",
- "Azioni attivate da persone": "Actions triggered by people",
  "Azioni attivate dai suoni": "Actions triggered by sounds",
- "Azioni già pronte: sui tuoi nodi, e su questo computer per gli avvisi. Scegli quelle che vuoi e importale: restano modificabili come tutte le altre.": "Ready-made actions: on your nodes, and on this computer for alerts. Pick the ones you want and import them: they stay editable like all the others.",
  "Azioni non configurate.": "Actions not configured.",
  "BROKER ABBINATI": "PAIRED BROKERS",
  "Barra spaziatrice: riproduci o metti in pausa": "Space bar: play or pause",
@@ -1987,5 +1984,8 @@
  "🧪 Avviso di PROVA (nessun allarme reale)": "🧪 TEST alert (not a real alarm)",
  "⚠ {chi} non risponde: finché non torna non posso proporti le sue azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo quelle che manda questo computer.": "⚠ {chi} is not answering: until it is back I can't offer you its actions — burglar alarm, doorbell, deterrents. Below there are only the ones this computer sends.",
  "Sto ancora leggendo le azioni di {chi}: richiudi e riapri questa finestra fra un istante per vederle tutte.": "Still reading the actions of {chi}: close and reopen this window in a moment to see them all.",
- "  ·  ✓ già installata": "  ·  ✓ already installed"
+ "  ·  ✓ già installata": "  ·  ✓ already installed",
+ "Azioni attivate dal riconoscimento di persone": "Actions triggered by recognising people",
+ "Azioni attivate dal riconoscimento di animali": "Actions triggered by recognising animals",
+ "Queste sono azioni pre-configurate che coprono la maggior parte degli usi e formano una base per le customizzazioni.": "These are pre-configured actions covering most uses, and a starting point for your own."
 }

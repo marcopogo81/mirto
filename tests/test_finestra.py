@@ -843,6 +843,11 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
         self.assertIn("già installata", natale.text(0), natale.text(0))
         self.assertFalse(natale.flags() & Qt.ItemFlag.ItemIsEnabled,
                          "si vede, ma non si prende una seconda volta")
+        # **Spuntata**, non senza casella: dal 22/12 è così che si dice «ce l'hai già». Senza
+        # casella il testo partiva più a sinistra delle altre righe e si leggeva come una riga
+        # sfalsata — Marco: *«quelle già attive non si capisce sono attive»*.
+        self.assertEqual(natale.checkState(0), Qt.CheckState.Checked,
+                         "una casella spuntata e spenta lo dice in un colpo d'occhio")
         # E quella che non c'è ancora resta normale: è il controllo che distingue «spente tutte»
         # da «spenta quella giusta».
         campanello = voci["Campanello"]
@@ -853,8 +858,15 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
         """Spenta nell'elenco **e** fuori da quello che «Importa» porta via: due cose diverse."""
         dlg = self._libreria_con([self._voce("🎄 Christmas is coming", gia=True)])
         self.addCleanup(dlg.deleteLater)
+        from PySide6.QtCore import Qt
+
+        # Si **vede** spuntata: e' proprio la condizione in cui il difetto sarebbe nato, perche'
+        # `_spuntate` guarda le spunte. Quello che si vede e quello che si prende sono due
+        # domande diverse, e questa prova esiste per tenerle tali.
+        self.assertEqual(dlg.voce_di[0].checkState(0), Qt.CheckState.Checked)
         dlg._importa()      # noqa: SLF001
-        self.assertEqual(dlg.scelte, [], "nessuno l'ha spuntata, e non si poteva nemmeno")
+        self.assertEqual(dlg.scelte, [],
+                         "spuntata per dire «ce l'hai», non per riportartela dentro due volte")
 
     def _libreria(self, muti=(), in_lettura=()):
         from mirto.gui.settings import LibreriaDialog

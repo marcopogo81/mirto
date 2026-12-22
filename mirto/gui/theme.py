@@ -158,6 +158,25 @@ QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {INFO
 QCheckBox::indicator:checked {{ background: {INFO}; border-color: {INFO}; image: url("{CHECK}"); }}
 QRadioButton::indicator:checked {{ background: {INFO}; border-color: #FFFFFF; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: #3A4A60; background: #1E2836; }}
+/* Spuntata **e** spenta: «ce l'hai già, e non si tocca». Senza questa riga vinceva la `:disabled`
+   qui sopra e si vedeva una casella vuota e grigia, cioè il contrario di quello che dice — Marco,
+   22/12: *«quelle già attive non si capisce sono attive»*. La spunta resta, smorzata. */
+QCheckBox::indicator:checked:disabled {{ background: #35537E; border-color: #35537E; image: url("{CHECK}"); }}
+/* Le caselle **dentro gli elenchi e gli alberi**. Erano le uniche di Mirto disegnate da Qt invece
+   che da qui: piccole, scure, senza bordo — «si vedono poco» (Marco, 22/12). La regola sopra
+   parlava solo di `QCheckBox`, e un QTreeWidget non è un QCheckBox: le sue caselle sono
+   sotto-elementi della vista. Stessa misura e stessi colori di tutte le altre, così una spunta in
+   Mirto si riconosce ovunque sia.
+   `top left` perché una voce di quell'albero è alta due righe — titolo e descrizione — e una
+   casella centrata fra le due non si capisce a quale si riferisce. */
+QTreeView::indicator, QListView::indicator {{ width: 18px; height: 18px; border: 2px solid #6B7F9C;
+    border-radius: 5px; background: {RAISED}; subcontrol-position: top left; margin-top: 4px;
+    margin-right: 6px; }}
+QTreeView::indicator:hover, QListView::indicator:hover {{ border-color: {INFO}; }}
+QTreeView::indicator:checked, QListView::indicator:checked {{ background: {INFO}; border-color: {INFO};
+    image: url("{CHECK}"); }}
+QTreeView::indicator:disabled, QListView::indicator:disabled {{ border-color: #3A4A60; background: #1E2836; }}
+QTreeView::indicator:checked:disabled, QListView::indicator:checked:disabled {{ background: #35537E; border-color: #35537E; image: url("{CHECK}"); }}
 QTabWidget::pane {{ border: none; background: {PANEL}; border-radius: 12px; padding: 8px; }}
 QTabBar::tab {{ background: transparent; color: {MUTED}; padding: 8px 14px; border: none; font-weight: 600; }}
 QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {INFO}; }}
