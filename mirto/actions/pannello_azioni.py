@@ -118,6 +118,29 @@ def albero_azioni(azioni: list[dict], nodi: list[dict], salvate=()) -> list[dict
     return fuori
 
 
+def chiave_azione(a: dict) -> str:
+    """**Cosa fa** un'azione, in una stringa: due azioni con la stessa chiave sono la stessa cosa.
+
+    Serve in due posti che devono per forza dire lo stesso: quali voci la libreria tiene distinte, e
+    quali di quelle il nodo ha già. Stavano in due, con due chiavi diverse, e il 22/12 Marco ha
+    trovato il risultato: con «Christmas is coming» installata il **campanello spariva** dalla
+    libreria. L'altra chiave era `(action, quando)` — e `audio_generato|sempre` ce l'hanno uguale il
+    campanello, il Natale e il campanello portatile, mentre i tre dissuasori condividono tutti
+    `dissuasore|sempre` e si distinguono solo per il bersaglio: importato uno, **gli altri due
+    sparivano**.
+
+    Non erano due difetti: era una tabella sola scritta due volte, e due posti che dicono la stessa
+    cosa non vanno mai d'accordo (12/12, il flusso piccolo). Chi aggiunge un campo che distingue due
+    azioni lo aggiunge qui, e tutt'e due i posti lo imparano insieme.
+
+    Il nome **non** c'entra: una proposta si chiama «Campanello – Porta» e la stessa cosa su un
+    altro nodo si chiama diversamente, e l'utente puo' rinominarle entrambe.
+    """
+    suoni = ",".join(str(s) for s in (a.get("sounds") or []))
+    cosa = ",".join(str(t) for t in (a.get("targets") or []))
+    return f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}|{suoni}|{cosa}"
+
+
 def libreria_aggregata(per_nodo: dict) -> list[dict]:
     """Le azioni pronte di **tutti** i nodi, senza ripetere due volte la stessa cosa.
 
@@ -149,11 +172,10 @@ def libreria_aggregata(per_nodo: dict) -> list[dict]:
             # avvisi dei suoni hanno comando, tipo, «quando» e suono identici
             # (`avvisa|generic|sempre|`) e si distinguono solo per *cosa sentono*. Senza, nove
             # sarebbero sparite dentro la prima e la libreria avrebbe scritto «presente su 10 nodi».
-            suoni = ",".join(str(s) for s in (a.get("sounds") or []))
-            cosa = ",".join(str(t) for t in (a.get("targets") or []))
-            chiave = f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}|{suoni}|{cosa}"
+            chiave = chiave_azione(a)
             voce = voci.setdefault(chiave, {"chiave": chiave, "titolo": "", "nodi": [],
-                                                "per_nodo": {}, "categoria": ""})
+                                                "per_nodo": {}, "categoria": "",
+                                                "gia_presente": False})
             # Qui **non** c'e' una protezione contro il nodo contato due volte, ed e' voluto: se un
             # giorno due proposte si pestassero di nuovo sulla stessa chiave, una sparirebbe
             # comunque dall'elenco, e il conto sbagliato e' l'unico segnale che resta. Filtrarlo
@@ -167,6 +189,11 @@ def libreria_aggregata(per_nodo: dict) -> list[dict]:
             if not voce.get("categoria"):
                 voce["categoria"] = str(a.get("categoria") or "")
                 voce["ordine"] = len(voci)      # l'ordine in cui le proposte sono arrivate
+            # «Ce l'ho gia'» viaggia con la voce: la libreria la mostra lo stesso, spenta. Una
+            # voce che sparisce non si distingue da una che non esiste — Marco, 22/12:
+            # *«devi prevedere che esista christmas e che dica che e' gia' installata»*.
+            if a.get("gia_presente"):
+                voce["gia_presente"] = True
             if not voce["titolo"]:
                 # Il titolo senza il nome del nodo attaccato: qui l'azione non è ancora di nessuno.
                 voce["titolo"] = str(a.get("name") or "").rsplit(" – ", 1)[0]

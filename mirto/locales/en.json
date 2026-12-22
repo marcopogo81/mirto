@@ -481,7 +481,6 @@
  "Dispositivi in rete": "Devices on the network",
  "Dispositivo": "Device",
  "Dissuasore": "Deterrent",
- "Dissuasore (uccelli e animali)": "Deterrent (birds and animals)",
  "Dissuasore uccelli e animali": "Deterrent for birds and animals",
  "Doppio clic per aprire «Stato e diagnosi» di questo nodo.": "Double-click to open «Status and diagnosis» for this node.",
  "Doppio clic per ingrandire · tasto destro per scattare una foto": "Double-click to enlarge · right-click to take a photo",
@@ -1987,5 +1986,6 @@
  "🦅 {name}: {what} su {camera} → {sound}": "🦅 {name}: {what} on {camera} → {sound}",
  "🧪 Avviso di PROVA (nessun allarme reale)": "🧪 TEST alert (not a real alarm)",
  "⚠ {chi} non risponde: finché non torna non posso proporti le sue azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo quelle che manda questo computer.": "⚠ {chi} is not answering: until it is back I can't offer you its actions — burglar alarm, doorbell, deterrents. Below there are only the ones this computer sends.",
- "Sto ancora leggendo le azioni di {chi}: richiudi e riapri questa finestra fra un istante per vederle tutte.": "Still reading the actions of {chi}: close and reopen this window in a moment to see them all."
+ "Sto ancora leggendo le azioni di {chi}: richiudi e riapri questa finestra fra un istante per vederle tutte.": "Still reading the actions of {chi}: close and reopen this window in a moment to see them all.",
+ "  ·  ✓ già installata": "  ·  ✓ already installed"
 }

@@ -4492,14 +4492,17 @@ class LaLibreriaPerCosaAttivaTest(unittest.TestCase):
         self.assertEqual(primi, ["sound:" + k for k in list(SOUNDS)[:3]],
                          "dentro la categoria l'ordine è quello di SOUNDS, che è una scelta")
 
-    def test_an_already_imported_sound_is_not_offered_again(self):
+    def test_an_already_imported_sound_is_offered_switched_off(self):
+        """Era «non viene offerto» e dal 22/12 è «offerto spento» (Marco: *«dica che è già
+        installata»*). Le voci restano tutte: a distinguerle è `gia_presente`, non l'assenza."""
         from mirto.actions.presets import proposte_del_computer
 
-        voci = proposte_del_computer(set(), gia_sentiti={"glass", "alarm"})
-        obiettivi = {a["targets"][0] for a in voci}
-        self.assertNotIn("sound:glass", obiettivi)
-        self.assertNotIn("sound:alarm", obiettivi)
-        self.assertIn("sound:scream", obiettivi)
+        voci = {a["targets"][0]: a for a in proposte_del_computer(set(), gia_sentiti={"glass", "alarm"})}
+        for avuto in ("sound:glass", "sound:alarm"):
+            self.assertIn(avuto, voci, "non sparisce")
+            self.assertTrue(voci[avuto].get("gia_presente"), avuto)
+        self.assertIn("sound:scream", voci)
+        self.assertFalse(voci["sound:scream"].get("gia_presente"))
 
 
 class IlCampanelloTaceAProtezioneInseritaTest(unittest.TestCase):

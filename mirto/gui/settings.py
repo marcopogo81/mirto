@@ -2036,7 +2036,8 @@ class SettingsDialog(QDialog):
 
     def _apri_libreria_globale(self) -> None:
         """La libreria di **tutte** le azioni pronte, senza ripetere la stessa cosa per ogni nodo."""
-        from ..actions.pannello_azioni import libreria_aggregata, nomi_dispositivi  # noqa: PLC0415
+        from ..actions.pannello_azioni import (  # noqa: PLC0415
+            chiave_azione, libreria_aggregata, nomi_dispositivi)
         from ..actions.presets import proposte_per_scopo  # noqa: PLC0415
 
         nodi = self.cfg.get("actions.nodes") or []
@@ -2068,10 +2069,11 @@ class SettingsDialog(QDialog):
                 else:
                     in_lettura.append(nome)
                 continue
-            # «Già importata» guarda il comando **e** lo scopo: chi ha il campanello non per questo
-            # ha già lo scherzo, anche se suonano lo stesso jingle.
-            gia = {(a.get("action"), str(a.get("quando") or "")) for a in self._actions
-                   if str(a.get("node")) == nid}
+            # «Già importata» si decide con **la stessa chiave** che tiene distinte le voci in
+            # libreria, e non con una seconda scritta qui: erano due, e il 22/12 Marco ha visto il
+            # risultato — con Christmas installata spariva il campanello, e importato un dissuasore
+            # sarebbero spariti gli altri due. Vedi `chiave_azione`.
+            gia = {chiave_azione(a) for a in self._actions if str(a.get("node")) == nid}
             taken = {a.get("name") for a in self._actions}
             # C'e' una casa smart? Senza, «Accendi qualcosa di casa» non si propone: e' la stessa
             # regola del Natale senza il suo suono — una voce che, importata, non potrebbe fare
@@ -2079,9 +2081,12 @@ class SettingsDialog(QDialog):
             # non deve far sparire una voce dalla libreria.
             smart = self.cfg.get("smarthome") or {}
             casa_smart = bool(smart.get("enabled")) and bool(str(smart.get("host") or "").strip())
-            per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
-                                                           uscite=casse, domotica=casa_smart)
-                             if (a.get("action"), str(a.get("quando") or "")) not in gia]
+            # Non si **tolgono** piu': si segnano. Una voce che sparisce non si distingue da una
+            # che non esiste, e chi cerca «Christmas is coming» e non la trova non sa se l'ha gia'
+            # presa o se Mirto non ce l'ha.
+            per_nodo[nid] = [{**a, "gia_presente": chiave_azione(a) in gia}
+                             for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
+                                                         uscite=casse, domotica=casa_smart)]
         # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
         # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
         # sapeva proporre solo quello che un nodo dichiara di saper fare, perché non c'era altro.
@@ -4144,10 +4149,23 @@ class LibreriaDialog(QDialog):
                 ramo.setExpanded(True)
                 rami[cat] = ramo
             prima = next(iter(v["per_nodo"].values()))
-            voce = QTreeWidgetItem(ramo, [f"{v['titolo']}  ·  {quante_volte_presente(v, self.nomi)}\n"
-                                          f"{describe_action(prima).partition('  ·  ')[2]}"])
-            voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            voce.setCheckState(0, Qt.CheckState.Unchecked)
+            gia = bool(v.get("gia_presente"))
+            dove = quante_volte_presente(v, self.nomi)
+            voce = QTreeWidgetItem(ramo, [f"{v['titolo']}  ·  {dove}"
+                                          + (_("  ·  ✓ già installata") if gia else "")
+                                          + f"\n{describe_action(prima).partition('  ·  ')[2]}"])
+            if gia:
+                # Si vede e non si prende. Toglierla dall'elenco sarebbe stato piu' semplice ed e'
+                # quello che faceva prima: chi cercava «Christmas is coming» non la trovava e non
+                # sapeva se l'aveva gia' presa o se Mirto non ce l'ha. Spenta, la domanda non nasce.
+                # `setDisabled` e non un colore inventato: Qt la disegna gia' spenta col grigio
+                # del tema, e la rende non selezionabile — un meccanismo invece di due righe che
+                # imitano un meccanismo. E senza `setCheckState` il riquadro non compare affatto,
+                # cosi' non c'e' una casella che sembra cliccabile e non lo e'.
+                voce.setDisabled(True)
+            else:
+                voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                voce.setCheckState(0, Qt.CheckState.Unchecked)
             voce.setData(0, Qt.ItemDataRole.UserRole, i)
             self.voce_di[i] = voce
             if len(v["nodi"]) > 1:

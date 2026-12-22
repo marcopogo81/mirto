@@ -517,11 +517,22 @@ class LaLibreriaProponeAnchePerQuestoComputerTest(unittest.TestCase):
         fumo = next(a for a in self.proposte() if a["targets"] == ["sound:smoke_alarm"])
         self.assertTrue(fumo["passi"][0].get("anche_in_pausa"))
 
-    def test_a_sound_already_watched_is_not_proposed_again(self):
-        """Come «già importata» per le proposte di un nodo: la libreria è una spesa, non un elenco."""
+    def test_a_sound_already_watched_comes_out_marked_not_missing(self):
+        """Era «non viene riproposto», e dal 22/12 è «si vede, spento» — come i nodi.
+
+        Il valore che la prima stesura proteggeva — non prendere due volte la stessa cosa — non è
+        cambiato ed è ancora qui sotto. Quello che è cambiato è **come** si ottiene: toglierlo
+        dall'elenco lasciava due categorie della stessa finestra a comportarsi in due modi, e in
+        una libreria dove sparire vuol dire «ce l'hai» in metà delle righe e «non esiste»
+        nell'altra metà non si impara niente, si indovina.
+        """
         p = self.proposte(gia={"glass", "smoke_alarm"})
-        self.assertNotIn("sound:glass", [t for a in p for t in a["targets"]])
-        self.assertIn("sound:alarm", [t for a in p for t in a["targets"]])
+        quali = {t: a for a in p for t in a["targets"]}
+        self.assertIn("sound:glass", quali, "non deve sparire: deve dire che c'è già")
+        self.assertTrue(quali["sound:glass"].get("gia_presente"), quali["sound:glass"])
+        self.assertIn("sound:alarm", quali)
+        self.assertFalse(quali["sound:alarm"].get("gia_presente"),
+                         "e quello che non hai resta prendibile")
 
     def test_due_avvisi_sono_due_voci_non_una(self):
         """La chiave dei doppioni non vedeva **cosa sentono**, e si sarebbero mangiate a vicenda.
@@ -1006,3 +1017,72 @@ class IlCampanelloCheTiSegueTest(unittest.TestCase):
                                "duration": 12,
                                "passi": [{"comando": "a", "volte": 1}, {"comando": "b", "volte": 2}]})
         self.assertIn("12 s", due)
+
+
+class ChiAbbiaGiaUnAzioneSiDecideConUnaChiaveSolaTest(unittest.TestCase):
+    """Marco, 22/12: con «Christmas is coming» installata, il **campanello** spariva dalla libreria.
+
+    Due posti decidevano «sono la stessa azione» con due chiavi diverse: `libreria_aggregata`
+    guardava comando, tipo, quando, suoni e bersagli, mentre il filtro delle «già importate»
+    guardava solo comando e quando. `audio_generato|sempre` ce l'hanno uguale il campanello, il
+    Natale e il campanello portatile; `dissuasore|sempre` tutti e tre i dissuasori.
+
+    Quindi non era il difetto di Christmas: bastava importare **un** dissuasore per far sparire gli
+    altri due, e nessuno se ne sarebbe accorto — perché una voce che sparisce dalla libreria non
+    lascia traccia, e chi non la trova pensa che Mirto non ce l'abbia.
+
+    Queste prove guardano `chiave_azione`, che adesso è l'unico posto dove quella domanda ha una
+    risposta. Il giorno che qualcuno aggiunge un campo che distingue due azioni, lo aggiunge lì e
+    tutt'e due i posti lo imparano insieme.
+    """
+
+    COMANDI = ({"nome": "sirena", "tipo": "siren"},
+               {"nome": "audio_generato", "tipo": "generic"},
+               {"nome": "dissuasore", "tipo": "deterrent"})
+    USCITE = ({"nome": "jack", "tipo": "analog"},)
+
+    def _proposte(self):
+        from mirto.actions.presets import proposte_per_scopo
+
+        return proposte_per_scopo("n1", "Porta", list(self.COMANDI), set(), uscite=list(self.USCITE))
+
+    def test_two_different_ready_made_actions_never_share_a_key(self):
+        from mirto.actions.pannello_azioni import chiave_azione
+
+        visto: dict[str, str] = {}
+        for a in self._proposte():
+            k = chiave_azione(a)
+            if k in visto:
+                self.fail(f"«{a['name']}» e «{visto[k]}» hanno la stessa chiave ({k}): "
+                          f"importata una, l'altra sparirebbe dalla libreria")
+            visto[k] = a["name"]
+        self.assertGreater(len(visto), 3, "il banco deve avere abbastanza proposte da far male")
+
+    def test_taking_one_deterrent_leaves_the_other_two(self):
+        """Il caso che nessuno avrebbe visto: tre voci, una chiave sola prima del 22/12."""
+        from mirto.actions.pannello_azioni import chiave_azione
+
+        tutte = self._proposte()
+        dissuasori = [a for a in tutte if str(a.get("action")) == "dissuasore"]
+        self.assertEqual(len(dissuasori), 3, [a["name"] for a in dissuasori])
+        preso = {chiave_azione(dissuasori[0])}
+        restano = [a["name"] for a in dissuasori[1:] if chiave_azione(a) not in preso]
+        self.assertEqual(len(restano), 2,
+                         f"importato «{dissuasori[0]['name']}» devono restare gli altri due: {restano}")
+
+    def test_the_kind_of_a_deterrent_does_not_name_animals(self):
+        """Un prank usa l'uscita del dissuasore per fare uno scherzo **a una persona**.
+
+        Finché il tipo si chiamava «Dissuasore (uccelli e animali)», sotto «Azioni attivate da
+        persone» si leggeva una riga che parlava di uccelli — e Marco l'ha letta come una
+        categoria sbagliata, che è una lettura giusta di una riga che si contraddice. Per chi sia
+        lo dice «per: …» accanto, che è l'unico posto dove è vero caso per caso.
+
+        Lo stesso difetto era già stato corretto sulla riga accanto (`generic`) il 26/10.
+        """
+        from mirto.actions.presets import ACTION_KINDS
+
+        detto = str(ACTION_KINDS["deterrent"])
+        for bestia in ("animali", "uccelli", "animals", "birds"):
+            self.assertNotIn(bestia, detto.casefold(),
+                             f"il nome del tipo non deve dire a chi è rivolto: {detto!r}")

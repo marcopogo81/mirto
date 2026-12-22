@@ -809,6 +809,53 @@ class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = QApplication.instance() or QApplication([])
 
+    def _voce(self, titolo, gia=False, categoria="persone", chiave=None):
+        return {"chiave": chiave or titolo, "titolo": titolo, "categoria": categoria, "ordine": 0,
+                "nodi": ["n1"], "gia_presente": gia,
+                "per_nodo": {"n1": {"name": f"{titolo} – Porta", "action": "audio_generato",
+                                    "kind": "generic", "quando": "sempre", "targets": ["person"]}}}
+
+    def _libreria_con(self, voci):
+        from mirto.gui.settings import LibreriaDialog
+
+        return LibreriaDialog(voci, nomi={"nodo:n1": "Porta"})
+
+    def test_an_action_already_installed_is_shown_switched_off_not_hidden(self):
+        """Marco, 22/12: *«devi prevedere che esista christmas e che dica che è già installata»*.
+
+        Prima le già importate venivano **tolte** dall'elenco. Chi cercava «Christmas is coming» e
+        non la trovava non poteva sapere se l'aveva già presa o se Mirto non ce l'ha: due cose
+        molto diverse che l'assenza non distingue.
+        """
+        from PySide6.QtCore import Qt
+
+        dlg = self._libreria_con([self._voce("🎄 Christmas is coming", gia=True),
+                                  self._voce("Campanello", chiave="campanello")])
+        self.addCleanup(dlg.deleteLater)
+        voci = {}
+        for r in range(dlg.elenco.topLevelItemCount()):
+            ramo = dlg.elenco.topLevelItem(r)
+            for c in range(ramo.childCount()):
+                figlio = ramo.child(c)
+                voci[figlio.text(0).split("  ·  ")[0]] = figlio
+        self.assertIn("🎄 Christmas is coming", voci, f"non deve sparire: {list(voci)}")
+        natale = voci["🎄 Christmas is coming"]
+        self.assertIn("già installata", natale.text(0), natale.text(0))
+        self.assertFalse(natale.flags() & Qt.ItemFlag.ItemIsEnabled,
+                         "si vede, ma non si prende una seconda volta")
+        # E quella che non c'è ancora resta normale: è il controllo che distingue «spente tutte»
+        # da «spenta quella giusta».
+        campanello = voci["Campanello"]
+        self.assertTrue(campanello.flags() & Qt.ItemFlag.ItemIsUserCheckable, campanello.text(0))
+        self.assertNotIn("già installata", campanello.text(0))
+
+    def test_an_already_installed_action_cannot_be_imported_by_mistake(self):
+        """Spenta nell'elenco **e** fuori da quello che «Importa» porta via: due cose diverse."""
+        dlg = self._libreria_con([self._voce("🎄 Christmas is coming", gia=True)])
+        self.addCleanup(dlg.deleteLater)
+        dlg._importa()      # noqa: SLF001
+        self.assertEqual(dlg.scelte, [], "nessuno l'ha spuntata, e non si poteva nemmeno")
+
     def _libreria(self, muti=(), in_lettura=()):
         from mirto.gui.settings import LibreriaDialog
 

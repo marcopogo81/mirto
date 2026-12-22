@@ -15,7 +15,16 @@ ACTION_KINDS = {"siren": N_("Sirena"), "light": N_("Luci"), "audio": N_("Audio")
                 # obiettivi non è un dissuasore — e chiamarla «relè, presa, servizio HTTP» diceva la
                 # cosa sbagliata a chi aveva appena importato un campanello che suona un jingle.
                 "generic": N_("Uscita o suono del nodo"),
-                "deterrent": N_("Dissuasore (uccelli e animali)")}
+                # «Dissuasore (uccelli e animali)» fino al 22/12, e il commento qui sopra
+                # racconta che lo stesso difetto era stato corretto sulla riga accanto il 26/10
+                # senza guardare questa. Un prank fa uno scherzo **a una persona** usando
+                # l'uscita del dissuasore, e in libreria si leggeva «Azioni attivate da persone →
+                # Prank · Dissuasore (uccelli e animali) · per: Persona»: Marco l'ha letto come
+                # una categoria sbagliata, ed e' una lettura giusta di una riga che si contraddice.
+                #
+                # Il nome del tipo dice **cos'e' l'uscita**; per chi sia lo dice gia' «per: …»
+                # accanto, che e' l'unico posto dove e' vero caso per caso.
+                "deterrent": N_("Dissuasore")}
 MANUAL_KINDS = {"audio"}  # mai in automatico
 
 
@@ -410,20 +419,21 @@ def proposte_del_computer(taken: set, gia_sentiti: set | None = None) -> list[di
     L'**allarme fumo** resta comunque diverso dagli altri: è l'unico che scavalca il silenzio degli
     avvisi (`anche_in_pausa`), e quello è un campo del passo, non dell'obiettivo.
 
-    ``gia_sentiti``: i suoni per cui un avviso esiste già, da non riproporre — come «già importata»
-    per le proposte dei nodi.
+    ``gia_sentiti``: i suoni per cui un avviso esiste già. Dal 22/12 **non spariscono**: escono con
+    ``gia_presente`` e la libreria li mostra spenti, come fa per le proposte dei nodi. Toglierli
+    sarebbe stato più breve, e lascerebbe due categorie della stessa finestra a comportarsi in due
+    modi — una libreria dove sparire vuol dire «ce l'hai» in metà delle righe e «non esiste»
+    nell'altra metà non si impara, si indovina.
     """
     from ..audio.classes import SEMPRE, SOUNDS  # noqa: PLC0415
 
     gia = set(gia_sentiti or ())
     presi, fuori = set(taken), []
     for chiave, (nome, emoji, *_r) in SOUNDS.items():
-        if chiave in gia:
-            continue
         label = unique_name(f"{emoji} {_(nome)}", presi)
         presi.add(label)
         fuori.append({**azione_di_avviso(chiave, label, anche_in_pausa=chiave in SEMPRE),
-                      "categoria": SUONI})
+                      "categoria": SUONI, "gia_presente": chiave in gia})
     return fuori
 
 
