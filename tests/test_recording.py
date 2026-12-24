@@ -323,6 +323,8 @@ class LiveTest(unittest.TestCase):
             src = N(info=N(id="mac", name="Mac", kind="local", url=None), frame=None, ts=0.0)
             src.latest = lambda: (src.frame, src.ts, 0)
 
+            prodotti = [0]          # quanti fotogrammi il finto ha davvero messo a disposizione
+
             def feed():
                 i = 0
                 while not stop.is_set():
@@ -330,6 +332,7 @@ class LiveTest(unittest.TestCase):
                     f[:, (i * 16) % 600:(i * 16) % 600 + 40] = 255
                     src.frame, src.ts = f, time.time()
                     i += 1
+                    prodotti[0] = i
                     time.sleep(1 / 15)
 
             threading.Thread(target=feed, daemon=True).start()
@@ -345,8 +348,22 @@ class LiveTest(unittest.TestCase):
                 rec.stop()
                 stop.set()
             segs = store.segments("mac")
-            self.assertGreaterEqual(len(segs), 3)
-            self.assertLess(abs(segs[0].start - t0), 5)
+            # Il 21/12 questa prova e' caduta sul Mac di Marco dicendo soltanto «2 not greater than
+            # or equal to 3», e quel numero non distingue le due cose che vuol dire: una macchina
+            # lenta, oppure una registrazione locale che non chiude gli spezzoni — che sarebbe un
+            # difetto vero, perche' una clip di un evento avrebbe dei buchi. Nel contenitore sono
+            # 40 giri su 40 verdi, quindi da qui non si vede: l'unico modo di sapere quale delle
+            # due e' far dire alla prova cosa ha misurato. «Quello che spiega un fallimento si
+            # tiene almeno fin dove il fallimento si vede» (26/10).
+            quanto = time.time() - t0
+            come_e_andata = (
+                f"encoder={FF.encoder} · stato={rec.state} · errore={rec.error!r} · "
+                f"{prodotti[0]} fotogrammi dal finto in {quanto:.1f}s "
+                f"({prodotti[0] / quanto:.1f}/s, il finto ne offre 15) · "
+                f"spezzoni chiesti da 2s, avuti {len(segs)}: "
+                + (", ".join(f"{s.end - s.start:.1f}s" for s in segs) or "nessuno"))
+            self.assertGreaterEqual(len(segs), 3, come_e_andata)
+            self.assertLess(abs(segs[0].start - t0), 5, come_e_andata)
             out = Path(tmp) / "ev.mp4"
             err = M.ffmpeg_concat_clip(FF.path, segs, segs[0].start + 1, segs[-1].end - 0.5, out, Path(tmp) / ".tmp")
             self.assertEqual(err, "")

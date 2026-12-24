@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStackedWidget,
     QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
@@ -48,6 +50,7 @@ from ..actions.pannello_azione import aiuto as aiuto_campo, blocchi_del_trigger,
 from ..actions.smarthome import chiave_di as chiave_smart, comandi_di, dispositivi_per_le_azioni
 from ..actions.presets import (
     ACTION_KINDS,
+    CATEGORIE,
     MANUAL_KINDS,
     describe_action,
     kind_from_node,
@@ -1826,6 +1829,22 @@ class SettingsDialog(QDialog):
         # riga compatta è giusta per «generico · acceso»; qui la descrizione è «Dissuasore (uccelli
         # e animali) · per: Cane · ogni 5 min al massimo, 40 volte al giorno · solo Porta · su
         # Porta», e accanto a un titolo non ci sta a nessuna larghezza ragionevole.
+        # **Un albero, dal 19/12.** Marco: *«le raggruppo per nodo di appartenenza usando un albero
+        # che si espande sui device per mostrare le categorie e sotto le azioni, con lo stato ed i
+        # loro pulsanti»*. Le schede in fila si leggevano finche' erano quattro.
+        #
+        # Le righe restano **schede**, non celle di una tabella: i badge sono HTML (la tipologia nel
+        # suo riquadro colorato, lo stato, il ⚠) e un QTreeWidgetItem non rende HTML. Quindi ogni
+        # foglia porta un suo widget, con la QLabel ricca e i tre pulsanti — gli stessi di prima,
+        # nello stesso ordine.
+        self.azioni_albero = QTreeWidget()
+        self.azioni_albero.setHeaderHidden(True)
+        self.azioni_albero.setRootIsDecorated(True)
+        self.azioni_albero.setIndentation(16)
+        self.azioni_albero.setColumnCount(1)
+        self.azioni_albero.setStyleSheet(
+            f"QTreeWidget{{background:transparent; border:0;}}"
+            f"QTreeWidget::item{{padding:2px 0;}}")
         self.azioni_cards = CardList("", selectable=False)
         # Il doppio clic dà la **posizione** nell'elenco, non l'azione: finché l'elenco mostra tutte le
         # azioni in ordine le due coincidono, ma è una coincidenza, e il giorno che si filtra qualcosa
@@ -1834,6 +1853,9 @@ class SettingsDialog(QDialog):
         self.azioni_cards.activated.connect(self._azione_in_riga)
         # Altezza naturale, e lo spazio che avanza sotto: senza questo le schede si allungano a
         # riempire la pagina, che e' il difetto di sopra visto dall'altra parte.
+        lay.addWidget(self.azioni_albero, 0)
+        # La CardList resta nel ramo: la usa il caso «nessuna azione», che e' una scheda e non un
+        # albero vuoto — un albero senza rami non ha dove scrivere «comincia da qui».
         lay.addWidget(self.azioni_cards, 0)
         lay.addStretch(1)
         # Le proposte di **tutti** i nodi, lette in disparte: la libreria è delle azioni, non di un
@@ -1856,7 +1878,8 @@ class SettingsDialog(QDialog):
     def _refresh_azioni(self) -> None:
         import html as _html  # noqa: PLC0415
 
-        from ..actions.pannello_azioni import righe_azioni  # noqa: PLC0415
+        from ..actions.pannello_azioni import albero_azioni  # noqa: PLC0415
+        from .cards import secondary_button  # noqa: PLC0415
         from .testi import riquadro_tipologia  # noqa: PLC0415
 
         if not hasattr(self, "azioni_cards"):
@@ -1868,8 +1891,14 @@ class SettingsDialog(QDialog):
             return _("&nbsp;&nbsp;<span style='color:{color}; font-size:11px; font-weight:800; "
                      "letter-spacing:1px'>{text}</span>", color=color, text=text)
 
-        righe, self._azioni_in_elenco = [], []
-        for r in righe_azioni(self._actions, nodi, salvate):
+        def riga_di(r: dict) -> QWidget:
+            """La foglia: titolo coi badge, cosa fa, e i tre pulsanti.
+
+            I pulsanti prendono l'indice **per valore** (`k=i`), come facevano le schede: catturarlo
+            dalla chiusura vorrebbe dire che tutti e tre finiscono sull'ultima azione disegnata. E
+            l'indice e' quello in `self._actions`, non la posizione nell'albero — dove le posizioni
+            contano anche i rami (difetto del 25/10, in una forma peggiore).
+            """
             i = r["i"]
             tag = (badge(_("DA SALVARE"), "#E8A33D") if r["da_salvare"]
                    else badge(_("ATTIVA"), "#2FB383") if r["accesa"] else badge(_("SPENTA"), "#6B7A8F"))
@@ -1878,20 +1907,72 @@ class SettingsDialog(QDialog):
                 tag = badge("⚠", "#E8A33D") + tag
             sotto = r["cosa"]
             if r["dove"]:
-                sotto = _('{cosa} · su {dove}', cosa=sotto, dove=r["dove"]) if sotto else _('su {dove}', dove=r["dove"])
-            self._azioni_in_elenco.append(i)
-            righe.append({"title": _html.escape(r["titolo"]) + "&nbsp;&nbsp;"
-                                   + riquadro_tipologia(r["tipologia"], corto=True) + tag,
-                          "sub": _html.escape(sotto),
-                          "dot": "#2FB383" if r["accesa"] else "#6B7A8F",
-                          "buttons": [(_("Prova"), lambda k=i: self._test_azione(k), False),
-                                      (_('Modifica…'), lambda k=i: self._modifica_azione_globale(k), False),
-                                      (_("Elimina"), lambda k=i: self._delete_action(k), True)]})
-        if not righe:
-            righe = [{"title": _('Nessuna azione.'), "style": "add",
-                      "sub": _('«Libreria azioni» per prenderne una già fatta — antifurto, campanello, '
-                               'dissuasore, scherzo — oppure «Nuova azione» per farla da zero.')}]
-        self.azioni_cards.set_rows(righe)
+                sotto = (_('{cosa} · su {dove}', cosa=sotto, dove=r["dove"]) if sotto
+                         else _('su {dove}', dove=r["dove"]))
+            riga = QWidget()
+            dentro = QHBoxLayout(riga)
+            dentro.setContentsMargins(4, 4, 4, 4)
+            dentro.setSpacing(8)
+            testo = QLabel(f"<b>{_html.escape(r['titolo'])}</b>&nbsp;&nbsp;"
+                           f"{riquadro_tipologia(r['tipologia'], corto=True)}{tag}"
+                           f"<br><span style='color:{T.MUTED}; font-size:{T.SIZE_SMALL}px'>"
+                           f"{_html.escape(sotto)}</span>")
+            testo.setTextFormat(Qt.TextFormat.RichText)
+            testo.setWordWrap(True)
+            dentro.addWidget(testo, 1)
+            # `*_a` prima dell'indice, e non e' uno sfizio: **`clicked` passa un argomento**
+            # (`checked`, un bool). Una `lambda k=i:` lo riceve al posto di `k`, quindi `k`
+            # diventa `False`, cioe' **zero**, e tutti e tre i pulsanti di tutte le righe
+            # aprivano la prima azione dell'elenco.
+            #
+            # E' il difetto del 25/10 tornato per un'altra strada — li' l'indice veniva dalla
+            # posizione della riga, qui da Qt — e l'ha preso la prova scritta per quello, che
+            # chiedeva `["Antifurto", "Campanello"]` e si e' sentita rispondere
+            # `["Antifurto", "Antifurto"]`. Le schede non lo avevano perche' `CardList` chiama i
+            # suoi callback da se', senza passare niente.
+            #
+            # E la lambda sta **dentro** `connect`, non in una variabile: la prima stesura teneva
+            # `(etichetta, lambda ..., pericolo)` nella tupla e faceva `connect(azione)`, e cosi' il
+            # guardiano scritto apposta non la vedeva — cercava `connect(lambda ...)`. Un guardiano
+            # verde su un codice che non guarda e' il difetto del 12/12. Il metodo nella tupla e la
+            # lambda nel `connect` costano uguale e si lasciano controllare.
+            for etichetta, cosa_fa, pericolo in (
+                    (_("Prova"), self._test_azione, False),
+                    (_('Modifica…'), self._modifica_azione_globale, False),
+                    (_("Elimina"), self._delete_action, True)):
+                b = secondary_button(etichetta, T.ALARM if pericolo else T.INFO)
+                b.clicked.connect(lambda *_a, k=i, f=cosa_fa: f(k))
+                dentro.addWidget(b, 0)
+            return riga
+
+        self._azioni_in_elenco = []
+        self.azioni_albero.clear()
+        rami = albero_azioni(self._actions, nodi, salvate)
+        for ramo in rami:
+            capo = QTreeWidgetItem(self.azioni_albero, [str(ramo["titolo"])])
+            capo.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            for sotto_ramo in ramo["rami"]:
+                quante = len(sotto_ramo["righe"])
+                nodo_tipo = QTreeWidgetItem(capo, [""])
+                nodo_tipo.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                etichetta = QLabel(riquadro_tipologia(sotto_ramo["tipologia"], corto=True)
+                                   + f"&nbsp;&nbsp;<span style='color:{T.MUTED}; "
+                                     f"font-size:{T.SIZE_SMALL}px'>{quante}</span>")
+                etichetta.setTextFormat(Qt.TextFormat.RichText)
+                self.azioni_albero.setItemWidget(nodo_tipo, 0, etichetta)
+                for r in sotto_ramo["righe"]:
+                    self._azioni_in_elenco.append(r["i"])
+                    foglia = QTreeWidgetItem(nodo_tipo, [""])
+                    foglia.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                    self.azioni_albero.setItemWidget(foglia, 0, riga_di(r))
+        self.azioni_albero.expandAll()
+        self.azioni_albero.setHidden(not rami)
+        # «Nessuna azione» resta una **scheda**: un albero senza rami non ha dove scriverlo.
+        self.azioni_cards.setHidden(bool(rami))
+        self.azioni_cards.set_rows([] if rami else [
+            {"title": _('Nessuna azione.'), "style": "add",
+             "sub": _('«Libreria azioni» per prenderne una già fatta — antifurto, campanello, '
+                      'dissuasore, scherzo — oppure «Nuova azione» per farla da zero.')}])
         self._mostra_limiti_azioni()
 
     def _mostra_limiti_azioni(self) -> None:
@@ -1955,27 +2036,75 @@ class SettingsDialog(QDialog):
 
     def _apri_libreria_globale(self) -> None:
         """La libreria di **tutte** le azioni pronte, senza ripetere la stessa cosa per ogni nodo."""
-        from ..actions.pannello_azioni import libreria_aggregata, nomi_dispositivi  # noqa: PLC0415
+        from ..actions.pannello_azioni import (  # noqa: PLC0415
+            chiave_azione, libreria_aggregata, nomi_dispositivi)
         from ..actions.presets import proposte_per_scopo  # noqa: PLC0415
 
         nodi = self.cfg.get("actions.nodes") or []
+        eng = self.core.actions
         per_nodo = {}
+        muti: list[str] = []            # ha provato a rispondere e non risponde
+        in_lettura: list[str] = []      # sto ancora leggendo: non e' un guasto, e' un attimo
         for n in nodi:
             nid = str(n["id"])
+            # I comandi **li sa gia' Mirto**: il motore li legge quando il nodo si presenta e li
+            # rilegge quando cambia (`info_rev`), e li tiene in `node_commands`. Questa finestra
+            # se n'era fatta una copia sua, richiesta da capo al nodo a ogni apertura — e finche'
+            # non arrivava buttava via il nodo intero, cioe' antifurto, campanello, dissuasori e
+            # prank. Marco, 22/12: *«la libreria azioni sta su mirto, perche' dici il nodo?»*.
+            #
+            # Misurato prima di scriverlo: con i soli comandi e **nessuna** cassa, le proposte
+            # sono tutte e sei. Le uscite servono a scegliere quale cassa usare, non a decidere
+            # se una voce esiste — quindi non c'e' niente per cui valga la pena non mostrare
+            # niente.
             cmds = self._node_cmds.get(nid)
+            if cmds is None:
+                dal_motore = eng.tipi_comandi(nid) if eng is not None else {}
+                if dal_motore:
+                    cmds = [{"nome": nome, "tipo": tipo} for nome, tipo in dal_motore.items()]
             casse = self._node_casse.get(nid)
-            if cmds is None or casse is None:
+            if cmds is None:
                 self._read_node_commands(nid)
                 self._read_node_casse(nid)
+                # «Muto» e «non l'ho ancora letto» sono due cose diverse, e tenerle insieme
+                # sarebbe lo stesso difetto del cap. 31: *«non lo so» non e' uno stato*. Alla
+                # prima apertura della libreria la cache e' vuota **sempre**, anche col nodo
+                # vivissimo: chiamarlo muto vorrebbe dire un avviso rosso che quasi ogni volta
+                # dice il falso, e un avviso che dice il falso si impara a saltare (cap. 37).
+                #
+                # Chi lo sa davvero e' il motore: `node_online` vale False quando ha provato e il
+                # nodo non ha risposto, None mentre sta controllando. E' lo **stesso** dato che la
+                # scheda Nodi mostra come «non risponde», quindi le due schermate non possono
+                # contraddirsi — due posti che decidono per conto loro non vanno mai d'accordo
+                # (12/12, il flusso piccolo).
+                nome = str(n.get("name") or nid)
+                if eng is not None and eng.node_online.get(nid) is False:
+                    muti.append(nome)
+                else:
+                    in_lettura.append(nome)
                 continue
-            # «Già importata» guarda il comando **e** lo scopo: chi ha il campanello non per questo
-            # ha già lo scherzo, anche se suonano lo stesso jingle.
-            gia = {(a.get("action"), str(a.get("quando") or "")) for a in self._actions
-                   if str(a.get("node")) == nid}
+            # «Già importata» si decide con **la stessa chiave** che tiene distinte le voci in
+            # libreria, e non con una seconda scritta qui: erano due, e il 22/12 Marco ha visto il
+            # risultato — con Christmas installata spariva il campanello, e importato un dissuasore
+            # sarebbero spariti gli altri due. Vedi `chiave_azione`.
+            gia = {chiave_azione(a) for a in self._actions if str(a.get("node")) == nid}
             taken = {a.get("name") for a in self._actions}
-            per_nodo[nid] = [a for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
-                                                           uscite=casse)
-                             if (a.get("action"), str(a.get("quando") or "")) not in gia]
+            # C'e' una casa smart? Senza, «Accendi qualcosa di casa» non si propone: e' la stessa
+            # regola del Natale senza il suo suono — una voce che, importata, non potrebbe fare
+            # niente. Si guarda la configurazione e non il broker: un broker momentaneamente giu'
+            # non deve far sparire una voce dalla libreria.
+            smart = self.cfg.get("smarthome") or {}
+            casa_smart = bool(smart.get("enabled")) and bool(str(smart.get("host") or "").strip())
+            # Non si **tolgono** piu': si segnano. Una voce che sparisce non si distingue da una
+            # che non esiste, e chi cerca «Christmas is coming» e non la trova non sa se l'ha gia'
+            # presa o se Mirto non ce l'ha.
+            # `casse or []`: se non si sono ancora lette si va avanti lo stesso. Chiederle resta
+            # utile — scelgono l'uscita giusta — ma aspettarle voleva dire una libreria vuota.
+            if casse is None:
+                self._read_node_casse(nid)
+            per_nodo[nid] = [{**a, "gia_presente": chiave_azione(a) in gia}
+                             for a in proposte_per_scopo(nid, str(n.get("name") or nid), cmds, taken,
+                                                         uscite=casse or [], domotica=casa_smart)]
         # **Le voci che non hanno bisogno di nessun nodo**: gli avvisi dei suoni, che li manda questo
         # computer. Marco, 6/12: *«voglio vederle nella libreria azioni»*. Fino a oggi la libreria
         # sapeva proporre solo quello che un nodo dichiara di saper fare, perché non c'era altro.
@@ -1990,11 +2119,10 @@ class SettingsDialog(QDialog):
         voci = libreria_aggregata(per_nodo)
         if not voci:
             self._info(_('Sto leggendo le azioni pronte dei nodi: riprova fra un istante.')
-                       if any(self._node_cmds.get(str(n["id"])) is None
-                              or self._node_casse.get(str(n["id"])) is None for n in nodi)
-                       else _('Hai già importato tutte le azioni pronte.'))
+                       if in_lettura or muti else _('Hai già importato tutte le azioni pronte.'))
             return
-        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi))
+        dlg = LibreriaDialog(voci, self, nomi=nomi_dispositivi(nodi), muti=muti,
+                             in_lettura=in_lettura)
         if dlg.exec() and dlg.scelte:
             self._actions.extend(dlg.scelte)
             self._refresh_tutte_le_azioni()
@@ -2657,7 +2785,12 @@ class SettingsDialog(QDialog):
                             c=T.INFO, vecchia=_html.escape(agg[0] or "?"), nuova=_html.escape(agg[1])))
         if meta.get("modello"):
             lunghe.append(_html.escape(meta["modello"]))
-        lunghe.append(_html.escape(nd["url"]))
+        # `.get` e non `nd["url"]`: una chiave che manca non deve portarsi via **tutte** le
+        # Impostazioni. Il 20/12 un nodo senza `url` ha fatto saltare `_node_row`, e da lì
+        # `_tab_nodes_actions`, e da lì la finestra intera: `KeyError: 'url'` prima ancora che si
+        # aprisse. Un nodo abbinato l'url ce l'ha sempre, ma «sempre» qui vuol dire «finché nessuno
+        # tocca il file di configurazione», e la riga che lo mostra non è il posto dove morire.
+        lunghe.append(_html.escape(str(nd.get("url") or "")))
         lunghe += corte[2 if meta.get("modello") else 1:]
         lunghe += _pairing_parts((eng.node_info.get(nid) if eng else None) or {}, nd)
         return {"title": nd.get("name") or nid, "sub": " · ".join(corte), "dot": dot,
@@ -3955,10 +4088,13 @@ class LibreriaDialog(QDialog):
     che è il momento in cui quella domanda ha senso.
     """
 
-    def __init__(self, voci: list[dict], parent=None, nomi: dict | None = None):
+    def __init__(self, voci: list[dict], parent=None, nomi: dict | None = None,
+                 muti: list[str] | None = None, in_lettura: list[str] | None = None):
         super().__init__(parent)
         from ..actions.pannello_azioni import quante_volte_presente  # noqa: PLC0415
 
+        self.muti = list(muti or [])
+        self.in_lettura = list(in_lettura or [])
         self.setWindowTitle(_('Libreria azioni'))
         self.resize(680, 480)
         self.voci = list(voci)
@@ -3971,20 +4107,87 @@ class LibreriaDialog(QDialog):
         # «sui tuoi nodi» fino al 6/12, e da stasera non è più vero: gli avvisi dei suoni non hanno
         # nodo, li manda questo computer. Una riga di aiuto che nomina solo i nodi fa cercare sui
         # nodi la ragione per cui una voce non si capisce.
-        testa = QLabel(_('Azioni già pronte: sui tuoi nodi, e su questo computer per gli avvisi. '
-                         'Scegli quelle che vuoi e importale: restano modificabili come tutte le '
-                         'altre.'))
+        testa = QLabel(_('Queste sono azioni pre-configurate che coprono la maggior parte degli '
+                         'usi e formano una base per le customizzazioni.'))
         testa.setWordWrap(True)
         testa.setStyleSheet(f"color:{T.MUTED}; font-size:{T.SIZE_SMALL}px;")
         lay.addWidget(testa)
-        self.elenco = QListWidget()
+        # Un nodo che non risponde porta via **le sue** proposte, cioe' quasi tutte: antifurto,
+        # campanello, dissuasori, Natale. Restano gli avvisi dei suoni, che li manda questo
+        # computer — ed e' esattamente quello che Marco ha visto il 21/12: una sola categoria su
+        # tre, e nessuno che gli dicesse perche'.
+        #
+        # L'avviso c'era, e dal 6/12 non poteva piu' scattare: diceva «sto leggendo le azioni dei
+        # nodi» solo `if not voci`, e da quando gli avvisi dei suoni ci sono sempre, `voci` non e'
+        # mai vuoto. Una regressione silenziosa di una funzione aggiunta altrove — e la libreria
+        # non era rotta, era monca, che e' peggio da riconoscere.
+        #
+        # Sta qui dentro e non in un messaggio che si chiude: la libreria si usa lo stesso, e
+        # chiudere un avviso non fa ricomparire le voci che mancano.
+        if self.muti:
+            manca = QLabel(_('⚠ {chi} non risponde: finché non torna non posso proporti le sue '
+                             'azioni — antifurto, campanello, dissuasori. Qui sotto ci sono solo '
+                             'quelle che manda questo computer.',
+                             chi=", ".join(self.muti)))
+            manca.setWordWrap(True)
+            manca.setStyleSheet(f"color:{T.ALARM}; font-size:{T.SIZE_SMALL}px")
+            lay.addWidget(manca)
+            self.avviso_nodi_muti = manca
+        if self.in_lettura:
+            # Colore neutro, non rosso: non c'e' niente che non va, sto solo ancora chiedendo. Un
+            # avviso rosso per un'attesa normale e' il modo di far perdere di valore al rosso.
+            aspetta = QLabel(_('Sto ancora leggendo le azioni di {chi}: richiudi e riapri questa '
+                               'finestra fra un istante per vederle tutte.',
+                               chi=", ".join(self.in_lettura)))
+            aspetta.setWordWrap(True)
+            aspetta.setStyleSheet(f"color:{T.INFO}; font-size:{T.SIZE_SMALL}px")
+            lay.addWidget(aspetta)
+            self.avviso_in_lettura = aspetta
+        # **Un albero, non una lista** (19/12). La lista era piatta e ordinata alfabeticamente, e
+        # l'unica voce che raccoglieva più cose — «Avvisi dei suoni», tre suoni dentro — non diceva
+        # quali. Marco: *«non si capisce cosa contenga»*. Qui le categorie sono rami che si aprono, e
+        # dentro c'è una voce per cosa, con la sua spunta.
+        self.elenco = QTreeWidget()
+        self.elenco.setHeaderHidden(True)
+        self.elenco.setRootIsDecorated(True)
+        self.elenco.setIndentation(18)
+        self.voce_di: dict[int, QTreeWidgetItem] = {}
+        rami: dict[str, QTreeWidgetItem] = {}
+        nomi_cat = dict(CATEGORIE)
         for i, v in enumerate(self.voci):
+            cat = str(v.get("categoria") or "")
+            ramo = rami.get(cat)
+            if ramo is None:
+                # Una categoria che non ha voci **non compare**: un ramo vuoto da aprire per
+                # scoprire che non c'è niente è un clic chiesto per niente. Per questo i rami
+                # nascono qui, incontrando la prima voce, e non in testa su tutte e tre.
+                ramo = QTreeWidgetItem(self.elenco, [_(nomi_cat.get(cat, cat)) if cat else _("Altro")])
+                ramo.setFlags(Qt.ItemFlag.ItemIsEnabled)   # il ramo non si spunta: non è una cosa
+                ramo.setExpanded(True)
+                rami[cat] = ramo
             prima = next(iter(v["per_nodo"].values()))
-            voce = QListWidgetItem(f"{v['titolo']}  ·  {quante_volte_presente(v, self.nomi)}\n"
-                                   f"{describe_action(prima).partition('  ·  ')[2]}")
+            gia = bool(v.get("gia_presente"))
+            dove = quante_volte_presente(v, self.nomi)
+            voce = QTreeWidgetItem(ramo, [f"{v['titolo']}  ·  {dove}"
+                                          + (_("  ·  ✓ già installata") if gia else "")
+                                          + f"\n{describe_action(prima).partition('  ·  ')[2]}"])
             voce.setFlags(voce.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            voce.setCheckState(Qt.CheckState.Unchecked)
-            self.elenco.addItem(voce)
+            if gia:
+                # **Spuntata** e spenta. La prima stesura non le dava nessuna casella — «non c'e'
+                # una casella che sembra cliccabile e non lo e'» — e il risultato era il contrario
+                # di quello che voleva dire: senza casella il testo partiva piu' a sinistra delle
+                # altre righe, e Marco (22/12) ha letto una riga sfalsata invece di una cosa che
+                # ce l'ha gia'. Una spunta smorzata lo dice in un colpo d'occhio, e tiene le righe
+                # in colonna.
+                #
+                # `_spuntate` le salta: quello che si **vede** e quello che si **prende** sono due
+                # domande diverse, e la prova che lo pretende e' in tests/test_finestra.py.
+                voce.setCheckState(0, Qt.CheckState.Checked)
+                voce.setDisabled(True)
+            else:
+                voce.setCheckState(0, Qt.CheckState.Unchecked)
+            voce.setData(0, Qt.ItemDataRole.UserRole, i)
+            self.voce_di[i] = voce
             if len(v["nodi"]) > 1:
                 # La stessa azione su più nodi: **dove** crearla si sceglie qui, riga per riga.
                 combo = QComboBox()
@@ -3995,9 +4198,9 @@ class LibreriaDialog(QDialog):
                 dentro.setContentsMargins(0, 0, 8, 0)
                 dentro.addStretch(1)
                 dentro.addWidget(combo, 0)
-                voce.setSizeHint(riga.sizeHint().expandedTo(voce.sizeHint()))
-                self.elenco.setItemWidget(voce, riga)
+                self.elenco.setItemWidget(voce, 0, riga)
                 self.dove[i] = combo
+        self.elenco.expandAll()
         lay.addWidget(self.elenco, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         bb.button(QDialogButtonBox.StandardButton.Cancel).setText(_("Annulla"))
@@ -4007,7 +4210,7 @@ class LibreriaDialog(QDialog):
         bb.addButton(self.importa, QDialogButtonBox.ButtonRole.AcceptRole)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
-        self.elenco.itemChanged.connect(lambda _i: self._aggiorna())
+        self.elenco.itemChanged.connect(lambda _i, _c=0: self._aggiorna())
         self._aggiorna()
 
     def _aggiorna(self) -> None:
@@ -4016,9 +4219,23 @@ class LibreriaDialog(QDialog):
         self.importa.setText(_("Importa ({n})", n=quante) if quante else _("Importa"))
 
     def _spuntate(self) -> list[dict]:
+        """Le voci spuntate, lette **dalla voce dell'albero**, non dalla posizione della riga.
+
+        È il difetto del 25/10 in un'altra veste: lì l'elenco usava la posizione per sapere quale
+        azione aprire, e con l'ordine cambiato apriva un'altra. In un albero la posizione non vuol
+        dire proprio niente — i rami contano come righe — quindi ogni voce si porta dietro il
+        proprio indice (`UserRole`).
+        """
         fuori = []
         for i, v in enumerate(self.voci):
-            if self.elenco.item(i).checkState() != Qt.CheckState.Checked:
+            voce = self.voce_di.get(i)
+            if voce is None or voce.checkState(0) != Qt.CheckState.Checked:
+                continue
+            if v.get("gia_presente"):
+                # Dal 22/12 una gia' installata si **vede** spuntata, per dire che c'e'. Non e' una
+                # scelta dell'utente: va saltata qui, se no «Importa» la riporterebbe dentro una
+                # seconda volta — ed e' il genere di difetto che una spunta messa per chiarezza si
+                # porta dietro se nessuno ci pensa.
                 continue
             nid = self.dove[i].currentData() if i in self.dove else v["nodi"][0]
             fuori.append(v["per_nodo"][nid])

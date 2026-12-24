@@ -5,7 +5,106 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versions follow
 > **The program used to be called MyHouse** (until 7 November 2026). Entries below that say *Mirto* for
 > dates before then are not a mistake: the name was changed throughout rather than left half-and-half.
 
+## [0.6.0] – 2026-12-22
+
+### Found by using it
+
+Four days with the library open on the screen. Every entry below starts with something Marco saw
+and could not explain, and in three cases out of four the thing that was broken was not the one
+that looked broken.
+
+- **The library reads what Mirto already knows, instead of asking the node again.** Marco, looking
+  at a window with one category out of three: *"the action library lives in Mirto, why are you
+  talking about the node? did you even look at the code?"* He was right. The ready-made actions are
+  built by Mirto; what is needed from the node is **which commands it has**, and the engine already
+  holds that — it reads it when the node announces itself and re-reads it when it changes. The
+  settings window was not using it: it kept a copy of its own, requested from the node on every
+  opening, and until that copy arrived it threw the whole node away with a `continue`. The first
+  opening after a restart always came before the answer, so the burglar alarm, the doorbell, the
+  deterrents and the prank were simply not there.
+  Measured before changing anything, instead of assumed: with the commands alone and **no**
+  speakers, all six proposals come out. The outputs choose which speaker to use, not whether an
+  entry exists — that `continue` was not protecting anything. A guardian now requires whoever
+  builds the library to ask the engine, and it runs in the container rather than only on the Mac.
+- **"I already have this one" is decided by one key, in one place.** With *Christmas is coming*
+  installed, the **doorbell** disappeared from the library. Two places were deciding whether two
+  actions are the same thing, with two different keys: the library looked at command, kind, when,
+  sounds and targets; the already-imported filter looked only at command and when. `audio_generato|
+  sempre` is shared by the doorbell, Christmas and the portable doorbell — and `dissuasore|sempre`
+  by all three deterrents, so importing one would have made the other two vanish, with nobody ever
+  noticing, because an entry that disappears leaves no trace. It was never two defects: it was one
+  table written twice.
+- **What you already have is shown switched off, not hidden.** Marco: *"in the pranks you have to
+  allow for christmas to exist and to say it is already installed"*. Whoever looked for *Christmas
+  is coming* and did not find it could not tell whether they had already taken it or Mirto does not
+  have it — two very different things that an absence does not distinguish. The same now goes for
+  the sound alerts, which filtered the same way: two categories of one window behaving in two ways
+  are not learned, they are guessed.
+  The first attempt gave those entries no checkbox at all, reasoning that a box you cannot click
+  should not be there. The result was worse than the problem: with no box the text started further
+  left than every other row, and it read as a misaligned line rather than as something you have.
+  They now carry a **ticked** and dimmed box, and the import skips them — what is *shown* and what
+  is *taken* are two different questions, and a test demands exactly that, in the state where the
+  defect would be born.
+- **The checkboxes in lists and trees are Mirto's own.** Marco: *"the checkboxes are hard to see and
+  not aligned with the text, you lose track of what the checkbox refers to"*. The stylesheet gave
+  big blue boxes to `QCheckBox`, and a tree is not a QCheckBox: its boxes are sub-elements of the
+  view, and they were the only ones in Mirto still drawn by Qt — small, dark, borderless. They now
+  have the size and colours of every other box, sit at the **top left** because an entry here is two
+  lines tall and a box centred between them says nothing about which one it belongs to, and are
+  22px rather than 18 for the same reason. One rule was missing too: on a ticked **and** disabled
+  box the disabled rule won, and it would have drawn an empty grey box — the opposite of what it
+  means.
+- **A node that is not answering says so, and "I haven't read it yet" is not "it is not answering".**
+  The library can be short of two categories out of three for a good reason, and it used to be
+  short in silence. The warning existed and had become unreachable: it fired only when the list was
+  empty, and since the sound alerts are always in it, the list is never empty. There are two
+  warnings now — red for a node that has been asked and is silent, neutral for one still being
+  read — and which of the two it is comes from the engine's own `node_online`, the same fact the
+  Nodes page shows, rather than from a cache that is empty for both reasons.
+- **The deterrent's kind no longer names who it is aimed at.** It read "Deterrent (birds and
+  animals)", and a prank uses that output to play a joke **on a person**: under "Actions triggered
+  by recognising people" you could read a line that contradicted itself. Who it is for is said by
+  the "for: …" beside it, which is the only place where it is true case by case.
+- Three buttons on every row of the action tree used to open the **first** action in the list.
+  `clicked` carries an argument, and a `lambda k=i:` receives it in place of `k`, so `k` became
+  `False`, which is zero. The rest of the program had been writing `_c=False` in seventeen places;
+  this one was copied from the cards, where the signal is one of ours and carries nothing. A
+  guardian now catches it, and the code was changed so the guardian can see it.
+
 ## [Unreleased]
+
+- **The action library is grouped by what *starts* an action, not by what it does.** Marco, looking
+  at his own screen: *"Sound alerts: you can't tell what's inside it."* It was one row holding three
+  sounds — glass, siren, screams — and you found out which only by importing it. The library had
+  already been turned once, on 26 October, from node commands to purposes; this turns it on the same
+  axis again, to **what sets it off**, which is the question you have when you open it.
+  Three branches that expand: **sounds** (one entry per recognisable sound, ten of them),
+  **people** (burglar alarm, doorbell, portable doorbell, Christmas is coming, *switch something on
+  at home*, prank) and **animals** (three separate deterrents — cats, dogs, birds — where there used
+  to be one that arrived aimed at pigeons; whoever wanted it for the neighbour's cat had to import
+  it, open it, remove the birds and tick the cat, which is the work they came to the library to
+  avoid).
+  One entry per sound **reverses the decision of 7 December**, and the reason is the context rather
+  than taste: that day the library was flat, and twelve rows in a row were twelve rows to read.
+  Inside a branch that expands they are not, and the cost of the single row had shown itself. Apart
+  they can also be switched off one at a time. The smoke alarm stays the only one that jumps the
+  alert silence, because that is a field of the step, not of the target.
+  **Switch something on at home** hands over the trigger — a person, house open, one step — and
+  leaves the device to be attached; it is born switched off, because an action that is on and does
+  nothing is worse than one that is off. It is only offered where a smart home is configured: a test
+  that already existed rejected the first version, which offered it everywhere.
+- **The action list is a tree: device, then type, then the actions.** Marco: *"group them by the node
+  they belong to, with a tree that expands on the devices to show the categories and the actions
+  underneath, with their state and their buttons."* In a flat list they read fine while there were
+  four of them; the question in front of that screen is almost always *what does this node do*, not
+  *how many actions do I have*. An action that touches two devices appears under both — asking which
+  one it belongs to has no answer.
+- **A doorbell stays silent while the house is armed, when there is only one node.** With a single
+  speaker the burglar alarm comes first: a chime where the siren should be confuses whoever hears it
+  and whoever gets the alert — the same defect as the prank of 26 October. With two or more nodes it
+  keeps ringing, because the speaker doing the doorbell is not the one doing the alarm. Being
+  silenced does not eat its daily count.
 
 ## [0.5.0] – 2026-12-19
 

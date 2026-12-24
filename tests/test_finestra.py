@@ -599,3 +599,407 @@ class IlSalutoDiChiusuraDiceLaVeritaTest(unittest.TestCase):
             "recording": type("R", (), {"registrano_anche_senza_mirto": staticmethod(rotta)})()})()
         testa, coda = MainWindow._saluto_di_chiusura(finestra)   # noqa: SLF001
         self.assertTrue(testa and coda, "senza risposta non ha nemmeno salutato")
+class LElencoAzioniEraUnaListaOraEUnAlberoTest(unittest.TestCase):
+    """L'elenco delle azioni e la libreria, disegnati (19/12/2026).
+
+    Queste prove sono **l'unico collaudo** di questo lavoro: PySide6 non si installa nel contenitore
+    dove scrivo, quindi l'albero non l'ho mai visto girare. Le cose che la logica gia' prova —
+    categorie, raggruppamento, ordine — stanno in `test_actions`; qui c'e' solo quello che riguarda
+    il disegno: che i rami esistano, che i pulsanti tocchino l'azione giusta, che «nessuna azione»
+    resti leggibile.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'e' finestra ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _con_azioni(self, azioni, nodi=1):
+        import types
+
+        from mirto.config import Config
+        from mirto.gui.settings import SettingsDialog
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+        # Il finto imita il **contratto intero**, non la meta' che serve a me: un nodo in
+        # configurazione ha anche `url`, e senza il 20/12 la finestra e' esplosa in `_node_row`
+        # prima ancora di arrivare alle azioni. E' la regola del capitolo 31 del Metodo, e me la
+        # sono persa qui.
+        cfg.set("actions.nodes", [{"id": f"n{i}", "name": f"Nodo {i}",
+                                   "url": f"https://10.0.0.{i + 2}:8443"} for i in range(nodi)])
+        cfg.set("actions.items", azioni)
+        camere = types.SimpleNamespace(all_cameras=lambda: [])
+        presenza = types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None)
+
+        class Portachiavi:
+            def get(self, _n):
+                return ""
+
+            def set(self, _n, _v):
+                pass
+
+            def delete(self, _n):
+                pass
+
+        core = types.SimpleNamespace(config=cfg, cameras=camere, actions=None, notifier=None,
+                                     telemetry=None, secrets=Portachiavi(), recorder=None,
+                                     schedule=None, presence=presenza, audio=None,
+                                     reload_config=lambda: None)
+        return SettingsDialog(core)
+
+    AZIONI = [
+        {"name": "Antifurto", "node": "n0", "action": "sirena", "kind": "siren",
+         "quando": "protetta", "targets": ["person"], "enabled": True},
+        {"name": "Campanello", "node": "n0", "action": "audio", "kind": "generic",
+         "quando": "sempre", "targets": ["person"], "enabled": True},
+    ]
+
+    def test_the_tree_has_a_branch_per_device_with_the_types_inside(self):
+        dlg = self._con_azioni(self.AZIONI)
+        albero = dlg.azioni_albero
+        self.assertEqual(albero.topLevelItemCount(), 1, "un nodo, un ramo")
+        capo = albero.topLevelItem(0)
+        self.assertEqual(capo.text(0), "Nodo 0")
+        self.assertEqual(capo.childCount(), 2, "antifurto e campanello sono due tipologie")
+        self.assertTrue(all(capo.child(i).childCount() == 1 for i in range(2)),
+                        "sotto ogni tipologia la sua azione")
+
+    def test_the_buttons_touch_the_action_of_their_own_leaf(self):
+        """Il difetto del 25/10 in una forma peggiore: in un albero le posizioni contano anche i
+        rami, quindi un indice preso dalla posizione aprirebbe quasi sempre un'altra azione."""
+        from PySide6.QtWidgets import QPushButton
+
+        dlg = self._con_azioni(self.AZIONI)
+        aperte = []
+        dlg._modifica_azione_globale = lambda k: aperte.append(k)      # noqa: SLF001
+        dlg._refresh_azioni()                                          # noqa: SLF001
+        capo = dlg.azioni_albero.topLevelItem(0)
+        for i in range(capo.childCount()):
+            foglia = capo.child(i).child(0)
+            riga = dlg.azioni_albero.itemWidget(foglia, 0)
+            modifica = [b for b in riga.findChildren(QPushButton) if "odifica" in b.text()]
+            self.assertEqual(len(modifica), 1, "un solo «Modifica…» per riga")
+            modifica[0].click()
+        nomi = [dlg._actions[k]["name"] for k in aperte]               # noqa: SLF001
+        self.assertEqual(sorted(nomi), ["Antifurto", "Campanello"],
+                         "ogni pulsante ha aperto l'azione della sua foglia")
+
+    def test_with_no_actions_the_tree_is_hidden_and_the_card_explains(self):
+        """Un albero senza rami non ha dove scrivere «comincia da qui»: quel caso resta una scheda."""
+        dlg = self._con_azioni([])
+        self.assertTrue(dlg.azioni_albero.isHidden())
+        self.assertFalse(dlg.azioni_cards.isHidden())
+
+    def test_with_actions_the_card_steps_aside(self):
+        dlg = self._con_azioni(self.AZIONI)
+        self.assertFalse(dlg.azioni_albero.isHidden())
+        self.assertTrue(dlg.azioni_cards.isHidden())
+
+    def test_the_library_groups_by_what_starts_the_action(self):
+        """La libreria: tre rami, e le voci dentro. Era una lista piatta dove «Avvisi dei suoni»
+        conteneva tre suoni e non lo diceva."""
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        self.assertEqual(dlg.elenco.topLevelItemCount(), 1, "solo i suoni, qui non ci sono nodi")
+        ramo = dlg.elenco.topLevelItem(0)
+        self.assertIn("suoni", ramo.text(0).lower())
+        self.assertEqual(ramo.childCount(), len(voci))
+
+    def test_checking_a_leaf_is_what_gets_imported(self):
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from PySide6.QtCore import Qt
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        ramo = dlg.elenco.topLevelItem(0)
+        ramo.child(2).setCheckState(0, Qt.CheckState.Checked)
+        scelte = dlg._spuntate()                                        # noqa: SLF001
+        self.assertEqual(len(scelte), 1)
+        self.assertEqual(scelte[0]["name"], voci[2]["titolo"],
+                         "la voce importata e' quella spuntata, non quella alla sua posizione")
+
+    def test_a_branch_cannot_be_checked(self):
+        """Una categoria non e' una cosa che si importa: spuntarla non deve voler dire niente."""
+        from mirto.actions.presets import proposte_del_computer
+        from mirto.gui.settings import LibreriaDialog
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from PySide6.QtCore import Qt
+
+        voci = libreria_aggregata({"computer:questo": proposte_del_computer(set())})
+        dlg = LibreriaDialog(voci)
+        self.addCleanup(dlg.deleteLater)
+        ramo = dlg.elenco.topLevelItem(0)
+        self.assertFalse(bool(ramo.flags() & Qt.ItemFlag.ItemIsUserCheckable))
+
+    def test_a_node_without_an_url_does_not_take_the_window_with_it(self):
+        """Il 20/12 un nodo senza `url` ha fatto saltare `_node_row`, e da li' le Impostazioni
+        intere: `KeyError: 'url'` prima ancora che la finestra si aprisse. Un nodo abbinato l'url
+        ce l'ha sempre -- ma «sempre» vuol dire «finche' nessuno tocca il file di configurazione»,
+        e la riga che mostra un indirizzo non e' il posto dove morire."""
+        import types
+
+        from mirto.config import Config
+        from mirto.gui.settings import SettingsDialog
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = Config(Path(tmp.name) / "c.yaml")
+        cfg.set("actions.nodes", [{"id": "n0", "name": "Senza indirizzo"}])
+        camere = types.SimpleNamespace(all_cameras=lambda: [])
+        presenza = types.SimpleNamespace(enabled=False, people=lambda: [], last_check=None)
+
+        class Portachiavi:
+            def get(self, _n):
+                return ""
+
+            def set(self, _n, _v):
+                pass
+
+            def delete(self, _n):
+                pass
+
+        core = types.SimpleNamespace(config=cfg, cameras=camere, actions=None, notifier=None,
+                                     telemetry=None, secrets=Portachiavi(), recorder=None,
+                                     schedule=None, presence=presenza, audio=None,
+                                     reload_config=lambda: None)
+        dlg = SettingsDialog(core)      # non deve sollevare
+        self.addCleanup(dlg.deleteLater)
+
+
+class UnNodoCheNonRispondeSiDeveVedereInLibreriaTest(unittest.TestCase):
+    """Marco, 21/12, con uno screenshot: *«compaiono solo le azioni attivate da suoni»* (21/12).
+
+    Il nodo «Porta» era `timed out`. Un nodo che non risponde non dichiara cosa sa fare, quindi la
+    libreria non puo' proporre **le sue** azioni — antifurto, campanello, dissuasori, Natale: due
+    categorie su tre. Restano gli avvisi dei suoni, che li manda questo computer.
+
+    Fin qui e' giusto. Il difetto e' che **non lo diceva**: la libreria si apriva monca e muta, e
+    una finestra monca senza spiegazione si legge come una finestra rotta.
+
+    L'avviso c'era ed era diventato irraggiungibile. Diceva «sto leggendo le azioni pronte dei
+    nodi» solo `if not voci`, e dal 6/12 — da quando gli avvisi dei suoni compaiono in libreria —
+    `voci` non e' mai vuoto. Una funzione aggiunta in un punto ha spento una garanzia in un altro,
+    senza rompere niente: e' il difetto che nessuna prova rossa segnala, perche' non c'e' niente
+    di rotto da segnalare.
+
+    Due prove, perche' sono due fatti diversi: che l'avviso ci sia quando serve, e che **non** ci
+    sia quando non serve — un avviso che c'e' sempre si impara a non leggere (cap. 37).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _voce(self, titolo, gia=False, categoria="persone", chiave=None):
+        return {"chiave": chiave or titolo, "titolo": titolo, "categoria": categoria, "ordine": 0,
+                "nodi": ["n1"], "gia_presente": gia,
+                "per_nodo": {"n1": {"name": f"{titolo} – Porta", "action": "audio_generato",
+                                    "kind": "generic", "quando": "sempre", "targets": ["person"]}}}
+
+    def _libreria_con(self, voci):
+        from mirto.gui.settings import LibreriaDialog
+
+        return LibreriaDialog(voci, nomi={"nodo:n1": "Porta"})
+
+    def test_an_action_already_installed_is_shown_switched_off_not_hidden(self):
+        """Marco, 22/12: *«devi prevedere che esista christmas e che dica che è già installata»*.
+
+        Prima le già importate venivano **tolte** dall'elenco. Chi cercava «Christmas is coming» e
+        non la trovava non poteva sapere se l'aveva già presa o se Mirto non ce l'ha: due cose
+        molto diverse che l'assenza non distingue.
+        """
+        from PySide6.QtCore import Qt
+
+        dlg = self._libreria_con([self._voce("🎄 Christmas is coming", gia=True),
+                                  self._voce("Campanello", chiave="campanello")])
+        self.addCleanup(dlg.deleteLater)
+        voci = {}
+        for r in range(dlg.elenco.topLevelItemCount()):
+            ramo = dlg.elenco.topLevelItem(r)
+            for c in range(ramo.childCount()):
+                figlio = ramo.child(c)
+                voci[figlio.text(0).split("  ·  ")[0]] = figlio
+        self.assertIn("🎄 Christmas is coming", voci, f"non deve sparire: {list(voci)}")
+        natale = voci["🎄 Christmas is coming"]
+        self.assertIn("già installata", natale.text(0), natale.text(0))
+        self.assertFalse(natale.flags() & Qt.ItemFlag.ItemIsEnabled,
+                         "si vede, ma non si prende una seconda volta")
+        # **Spuntata**, non senza casella: dal 22/12 è così che si dice «ce l'hai già». Senza
+        # casella il testo partiva più a sinistra delle altre righe e si leggeva come una riga
+        # sfalsata — Marco: *«quelle già attive non si capisce sono attive»*.
+        self.assertEqual(natale.checkState(0), Qt.CheckState.Checked,
+                         "una casella spuntata e spenta lo dice in un colpo d'occhio")
+        # E quella che non c'è ancora resta normale: è il controllo che distingue «spente tutte»
+        # da «spenta quella giusta».
+        campanello = voci["Campanello"]
+        self.assertTrue(campanello.flags() & Qt.ItemFlag.ItemIsUserCheckable, campanello.text(0))
+        self.assertNotIn("già installata", campanello.text(0))
+
+    def test_an_already_installed_action_cannot_be_imported_by_mistake(self):
+        """Spenta nell'elenco **e** fuori da quello che «Importa» porta via: due cose diverse."""
+        dlg = self._libreria_con([self._voce("🎄 Christmas is coming", gia=True)])
+        self.addCleanup(dlg.deleteLater)
+        from PySide6.QtCore import Qt
+
+        # Si **vede** spuntata: e' proprio la condizione in cui il difetto sarebbe nato, perche'
+        # `_spuntate` guarda le spunte. Quello che si vede e quello che si prende sono due
+        # domande diverse, e questa prova esiste per tenerle tali.
+        self.assertEqual(dlg.voce_di[0].checkState(0), Qt.CheckState.Checked)
+        dlg._importa()      # noqa: SLF001
+        self.assertEqual(dlg.scelte, [],
+                         "spuntata per dire «ce l'hai», non per riportartela dentro due volte")
+
+    def _libreria(self, muti=(), in_lettura=()):
+        from mirto.gui.settings import LibreriaDialog
+
+        voci = [{"chiave": "avvisa|generic|sempre||suono:glass", "titolo": "🔔 Vetro rotto",
+                 "categoria": "suoni", "ordine": 0, "nodi": ["questo-computer"],
+                 "per_nodo": {"questo-computer": {"name": "🔔 Vetro rotto", "action": "avvisa",
+                                                  "kind": "generic", "quando": "sempre",
+                                                  "targets": ["suono:glass"]}}}]
+        return LibreriaDialog(voci, nomi={"nodo:questo-computer": "Questo computer"},
+                              muti=list(muti), in_lettura=list(in_lettura))
+
+    def test_a_node_that_did_not_answer_is_named_in_the_window(self):
+        dlg = self._libreria(["Porta"])
+        self.addCleanup(dlg.deleteLater)
+        self.assertTrue(hasattr(dlg, "avviso_nodi_muti"),
+                        "con un nodo muto la libreria deve dire perche' e' monca")
+        detto = dlg.avviso_nodi_muti.text()
+        self.assertIn("Porta", detto, f"deve nominare il nodo che manca: {detto!r}")
+        # Non basta nominarlo: chi legge deve capire **cosa** gli manca, se no cerca il guasto
+        # fra quello che vede invece che nel nodo.
+        self.assertIn("antifurto", detto.casefold(), f"deve dire cosa non puo' proporre: {detto!r}")
+
+    def test_a_node_still_being_read_is_not_called_mute(self):
+        """La prima apertura della libreria trova **sempre** la cache vuota, anche col nodo vivo.
+
+        E' il caso che la prima stesura sbagliava: chiamava muto chiunque non avesse ancora
+        risposto, cioe' quasi ogni volta. Un avviso rosso che dice il falso quasi sempre vale meno
+        di nessun avviso, perche' insegna a non leggere i rossi (cap. 37). Il dato che distingue i
+        due casi non si deduce da una cache vuota: lo tiene il motore, in `node_online`.
+        """
+        dlg = self._libreria(in_lettura=["Porta"])
+        self.addCleanup(dlg.deleteLater)
+        self.assertFalse(hasattr(dlg, "avviso_nodi_muti"),
+                         "«non l'ho ancora letto» non e' «non risponde»")
+        self.assertTrue(hasattr(dlg, "avviso_in_lettura"), "ma qualcosa va detto lo stesso")
+        detto = dlg.avviso_in_lettura.text()
+        self.assertIn("Porta", detto, detto)
+        for allarmante in ("⚠", "non risponde"):
+            self.assertNotIn(allarmante, detto,
+                             f"un'attesa normale non si annuncia come un guasto: {detto!r}")
+
+    def test_with_every_node_answering_there_is_no_warning(self):
+        dlg = self._libreria()
+        self.addCleanup(dlg.deleteLater)
+        self.assertFalse(hasattr(dlg, "avviso_nodi_muti"),
+                         "senza nodi muti non c'e' niente da avvisare: un avviso che c'e' sempre "
+                         "si impara a saltarlo, e il giorno che dice una cosa vera non lo legge piu' nessuno")
+        self.assertFalse(hasattr(dlg, "avviso_in_lettura"))
+
+
+class LaLibreriaUsaQuelloCheMirtoSaGiaTest(unittest.TestCase):
+    """Marco, 22/12: *«la libreria azioni sta su mirto, perché dici il nodo? ma il codice l'hai
+    guardato?»*. Aveva ragione lui.
+
+    Le azioni pronte le costruisce Mirto (`proposte_per_scopo`); del nodo serve sapere **quali
+    comandi ha**, e quel dato il motore ce l'ha già: lo legge quando il nodo si presenta e lo
+    rilegge quando cambia, in `node_commands`.
+
+    La finestra Impostazioni non lo usava. Se n'era fatta una copia sua, chiesta da capo al nodo a
+    ogni apertura, e finché non arrivava buttava via il nodo intero con un `continue`: alla prima
+    apertura dopo un riavvio restavano i soli avvisi dei suoni. Non era un nodo rotto né una
+    categoria sbagliata — era una finestra che ignorava quello che il programma sapeva già.
+
+    Prima di correggere è stato misurato che quel `continue` non proteggeva niente: con i soli
+    comandi e **nessuna** cassa escono tutte e sei le proposte. Le uscite scelgono quale cassa
+    usare, non se una voce esiste.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"senza PySide6 non c'è finestra da aprire ({exc})") from exc
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_actions_are_there_before_the_node_answers_this_window(self):
+        from mirto.gui.settings import SettingsDialog
+
+        dlg = SettingsDialog.__new__(SettingsDialog)        # senza costruire tutta la finestra
+        self.addCleanup(lambda: None)
+
+        class Motore:
+            node_online = {"n1": True}
+
+            @staticmethod
+            def tipi_comandi(_nid):
+                return {"sirena": "siren", "audio_generato": "generic", "dissuasore": "deterrent"}
+
+        class Core:
+            actions = Motore()
+
+        class Cfg:
+            @staticmethod
+            def get(chiave, default=None):
+                if chiave == "actions.nodes":
+                    return [{"id": "n1", "name": "Porta", "url": "http://x"}]
+                return {} if chiave == "smarthome" else default
+
+        dlg.core, dlg.cfg = Core(), Cfg()
+        dlg._actions = []                                   # noqa: SLF001
+        dlg._node_cmds, dlg._node_casse = {}, {}            # la cache della finestra è VUOTA
+        dlg._reading_cmds, dlg._reading_casse = set(), set()  # noqa: SLF001
+        dlg._bg = lambda _lavoro, _poi=None: None           # noqa: SLF001
+
+        # `_apri_libreria_globale` apre una finestra; qui interessa solo cosa raccoglie, quindi
+        # si intercetta la finestra invece di mostrarla.
+        visto = {}
+        import mirto.gui.settings as S
+
+        class FintaLibreria:
+            scelte: list = []
+
+            def __init__(self, voci, _parent=None, nomi=None, muti=None, in_lettura=None):
+                visto.update(voci=voci, muti=muti or [], in_lettura=in_lettura or [])
+
+            def exec(self):
+                return 0
+
+        vera, S.LibreriaDialog = S.LibreriaDialog, FintaLibreria
+        try:
+            dlg._apri_libreria_globale()                    # noqa: SLF001
+        finally:
+            S.LibreriaDialog = vera
+        voci, muti, in_lettura = visto["voci"], visto["muti"], visto["in_lettura"]
+        categorie = {v.get("categoria") for v in voci}
+        self.assertIn("persone", categorie,
+                      f"con la cache vuota le azioni devono esserci lo stesso: {categorie}")
+        self.assertIn("animali", categorie, categorie)
+        titoli = {v["titolo"] for v in voci}
+        for atteso in ("Antifurto", "Campanello", "🐈 Dissuasore gatti"):
+            self.assertIn(atteso, titoli, f"manca «{atteso}»: {sorted(titoli)}")
+        self.assertEqual((muti, in_lettura), ([], []),
+                         "e non c'è niente da aspettare: il dato c'era già")

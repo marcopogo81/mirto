@@ -2670,7 +2670,12 @@ class LaSchedaDelleAzioniTest(unittest.TestCase):
             "garage": [{"name": "Sirena – Garage", "node": "garage", "action": "sirena", "kind": "siren"}],
         }
         voci = libreria_aggregata(per_nodo)
-        self.assertEqual([v["titolo"] for v in voci], ["Luci", "Sirena"])
+        # Due nodi che propongono la stessa cosa la mostrano **una volta sola**: e' questo che la
+        # prova guarda. L'ordine no -- fino al 19/12 l'asserzione diceva ["Luci", "Sirena"] e
+        # passava per via dell'alfabeto, non per una decisione; adesso l'ordine e' quello di arrivo
+        # e ha una prova sua, qui sotto.
+        self.assertEqual(sorted(v["titolo"] for v in voci), ["Luci", "Sirena"])
+        self.assertEqual(len(voci), 2, "la sirena dei due nodi e' una voce sola")
         sirena = next(v for v in voci if v["titolo"] == "Sirena")
         self.assertEqual(sorted(sirena["nodi"]), ["garage", "ingresso"])
         self.assertEqual(sirena["per_nodo"]["garage"]["name"], "Sirena – Garage",
@@ -4348,3 +4353,357 @@ class AscoltareIlMicrofonoNonSiConfiguraTest(unittest.TestCase):
         motore.listen(20)
         self.assertEqual(scelto.secondi, 20, "ha ignorato il nodo scelto a mano")
         self.assertIsNone(altro.secondi)
+
+
+class LaLibreriaPerCosaAttivaTest(unittest.TestCase):
+    """La libreria raccolta per **cosa fa partire** un'azione (19/12/2026).
+
+    Marco, guardando la sua schermata: *«Avvisi dei suoni: non si capisce cosa contenga»*. Era una
+    riga sola con dentro tre suoni — vetro, sirena, urla — e chi la importava lo scopriva aprendola.
+    La libreria era già girata una volta, il 26/10, da comandi del nodo a scopi; questo giro la gira
+    sullo stesso asse, da *cosa fa* a *cosa la fa partire*, che è la domanda di chi la apre.
+    """
+
+    CMDS = [{"nome": "sirena", "tipo": "siren"},
+            {"nome": "audio_generato", "tipo": "generic"},
+            {"nome": "dissuasore", "tipo": "deterrent"}]
+
+    def voci(self, domotica=True):
+        from mirto.actions.pannello_azioni import libreria_aggregata
+        from mirto.actions.presets import proposte_del_computer, proposte_per_scopo
+
+        return libreria_aggregata({
+            "n1": proposte_per_scopo("n1", "Porta", self.CMDS, set(), uscite=[], domotica=domotica),
+            "computer:questo": proposte_del_computer(set()),
+        })
+
+    def test_without_a_smart_home_that_entry_is_not_offered(self):
+        """Stessa regola del Natale senza il suo suono e del campanello portatile senza la cassa
+        Bluetooth: una voce che, importata, non potrebbe fare niente e' peggio di una libreria piu'
+        corta. L'ha fatta notare una prova che c'era gia' — `test_a_node_that_cannot_do_something_
+        is_not_offered_it` — bocciando la prima stesura, che la offriva sempre."""
+        titoli = [v["titolo"] for v in self.voci(domotica=False)]
+        self.assertFalse([t for t in titoli if "casa" in t.lower()], titoli)
+
+    def test_three_categories_and_every_entry_is_in_one(self):
+        from mirto.actions.presets import ANIMALI, PERSONE, SUONI
+
+        viste = {v["categoria"] for v in self.voci()}
+        self.assertEqual(viste, {SUONI, PERSONE, ANIMALI})
+        self.assertTrue(all(v.get("categoria") for v in self.voci()),
+                        "una voce senza categoria finirebbe in un ramo «Altro» che nessuno cerca")
+
+    def test_every_sound_is_its_own_entry(self):
+        """**Capovolge il 7/12**, e il perché conta. Quel giorno Marco aveva chiesto una riga sola
+        per gli avvisi, perché la libreria era **piatta** e dodici righe erano dodici righe da
+        leggere. Dentro una categoria che si espande quel motivo non c'è più, e resta il costo:
+        una riga che ne contiene tre non dice quali. Separate si spengono anche una per una."""
+        from mirto.actions.presets import SUONI
+        from mirto.audio.classes import SOUNDS
+
+        suoni = [v for v in self.voci() if v["categoria"] == SUONI]
+        self.assertEqual(len(suoni), len(SOUNDS),
+                         "una voce per suono riconoscibile, non una riga che ne contiene tre")
+        for v in suoni:
+            prima = next(iter(v["per_nodo"].values()))
+            self.assertEqual(len(prima.get("targets") or []), 1,
+                             f"«{v['titolo']}» ne ascolta più d'uno: allora non si spegne da sola")
+
+    def test_the_smoke_alarm_is_still_the_only_one_that_jumps_the_silence(self):
+        """Separarle non doveva livellarle: l'allarme fumo scavalca il silenzio degli avvisi, e
+        quello è un campo del passo. Se lo prendessero tutte, anche un cane che abbaia scavalcherebbe
+        la pausa — e la pausa la si chiede proprio dopo un falso allarme."""
+        from mirto.actions.presets import SUONI
+
+        scavalcano = []
+        for v in (x for x in self.voci() if x["categoria"] == SUONI):
+            prima = next(iter(v["per_nodo"].values()))
+            if any(p.get("anche_in_pausa") for p in (prima.get("passi") or [])):
+                scavalcano.append(prima.get("targets")[0])
+        self.assertEqual(scavalcano, ["sound:smoke_alarm"])
+
+    def test_three_deterrents_each_pointing_at_its_own_animal(self):
+        """Ce n'era uno solo, puntato su piccioni e corvidi: chi lo voleva per il gatto del vicino
+        doveva importarlo, aprirlo, togliere gli uccelli e spuntare il gatto — cioè fare a mano la
+        cosa per cui era venuto in libreria."""
+        from mirto.actions.presets import ANIMALI
+
+        per_titolo = {v["titolo"]: next(iter(v["per_nodo"].values()))
+                      for v in self.voci() if v["categoria"] == ANIMALI}
+        self.assertEqual(len(per_titolo), 3, f"tre dissuasori, non {len(per_titolo)}")
+        bersagli = {t: set(a.get("targets") or []) for t, a in per_titolo.items()}
+        gatti = next(b for t, b in bersagli.items() if "gatt" in t.lower())
+        cani = next(b for t, b in bersagli.items() if "can" in t.lower())
+        uccelli = next(b for t, b in bersagli.items() if "uccell" in t.lower())
+        self.assertEqual(gatti, {"cat"})
+        self.assertEqual(cani, {"dog"})
+        self.assertTrue(uccelli and all(b.startswith("bird") for b in uccelli), uccelli)
+        self.assertNotIn("bird", uccelli,
+                         "«bird» generico farebbe partire il dissuasore per ogni passero, e un "
+                         "dissuasore che parte per ogni passero si spegne il secondo giorno")
+        for a in per_titolo.values():
+            self.assertEqual(a.get("quando"), "sempre", "un dissuasore vale anche a casa aperta")
+            self.assertNotIn("person", a.get("targets") or [])
+
+    def test_the_smarthome_entry_comes_with_the_trigger_and_no_device(self):
+        """Marco: *«azione smarthome — fornisci la base del trigger e l'utente aggancia i
+        controlli»*. Tutto quello che si può decidere senza sapere che casa è, è deciso."""
+        from mirto.actions.presets import PERSONE
+
+        smart = [v for v in self.voci()
+                 if v["categoria"] == PERSONE and "casa" in v["titolo"].lower()]
+        self.assertEqual(len(smart), 1, "manca la voce che comanda un dispositivo di casa")
+        a = next(iter(smart[0]["per_nodo"].values()))
+        self.assertEqual(a.get("targets"), ["person"], "il trigger è una persona")
+        self.assertEqual(a.get("quando"), "sempre")
+        passi = a.get("passi") or []
+        self.assertEqual(len(passi), 1)
+        self.assertEqual(passi[0].get("dispositivo"), "smart:",
+                         "il tipo c'è, il quale no: «vuoto» vorrebbe dire «il nodo dell'azione», e "
+                         "un'azione accesa per sbaglio manderebbe al Raspberry un comando che non ha")
+        self.assertTrue(a.get("action"), "senza «action» il motore la rifiuta e importarla la fa sparire")
+
+    def test_it_is_born_off_because_it_cannot_work_yet(self):
+        """Un'azione accesa che non fa niente è peggio di una spenta: è il difetto del LED del
+        18/10, dove l'interfaccia diceva «riuscita» e l'hardware restava fermo."""
+        from mirto.actions.presets import PERSONE
+
+        smart = next(v for v in self.voci()
+                     if v["categoria"] == PERSONE and "casa" in v["titolo"].lower())
+        a = next(iter(smart["per_nodo"].values()))
+        self.assertFalse(a.get("enabled", True))
+
+    def test_the_order_is_the_declared_one_not_the_alphabet(self):
+        """I titoli cominciano quasi tutti con un'emoji, quindi l'alfabeto ordina per punto di
+        codice Unicode — a caso, per chi guarda. Con i dieci suoni veniva «Cane, Uccelli, Spari,
+        Fumo…» e il vetro rotto, che è il primo per cui si accende un avviso, finiva ultimo."""
+        from mirto.actions.presets import CATEGORIE, SUONI
+        from mirto.audio.classes import SOUNDS
+
+        voci = self.voci()
+        categorie_viste = []
+        for v in voci:
+            if v["categoria"] not in categorie_viste:
+                categorie_viste.append(v["categoria"])
+        self.assertEqual(categorie_viste, [c for c, _n in CATEGORIE if c in categorie_viste],
+                         "le categorie escono nell'ordine in cui sono dichiarate")
+        suoni = [v for v in voci if v["categoria"] == SUONI]
+        primi = [next(iter(v["per_nodo"].values())).get("targets")[0] for v in suoni[:3]]
+        self.assertEqual(primi, ["sound:" + k for k in list(SOUNDS)[:3]],
+                         "dentro la categoria l'ordine è quello di SOUNDS, che è una scelta")
+
+    def test_an_already_imported_sound_is_offered_switched_off(self):
+        """Era «non viene offerto» e dal 22/12 è «offerto spento» (Marco: *«dica che è già
+        installata»*). Le voci restano tutte: a distinguerle è `gia_presente`, non l'assenza."""
+        from mirto.actions.presets import proposte_del_computer
+
+        voci = {a["targets"][0]: a for a in proposte_del_computer(set(), gia_sentiti={"glass", "alarm"})}
+        for avuto in ("sound:glass", "sound:alarm"):
+            self.assertIn(avuto, voci, "non sparisce")
+            self.assertTrue(voci[avuto].get("gia_presente"), avuto)
+        self.assertIn("sound:scream", voci)
+        self.assertFalse(voci["sound:scream"].get("gia_presente"))
+
+
+class IlCampanelloTaceAProtezioneInseritaTest(unittest.TestCase):
+    """Un campanello con **un nodo solo** non suona mentre la casa e' protetta (19/12/2026).
+
+    Marco: *«Campanello anche si spegne se si ha un solo nodo, altrimenti potrebbe stare acceso»*.
+    Con una cassa sola l'antifurto ha la precedenza: un din-don mentre dovrebbe suonare la sirena
+    confonde chi lo sente in casa e chi riceve l'avviso. E' lo stesso difetto del prank del 26/10,
+    dove uno scherzo arrivava sul telefono di chi non e' in casa identico a un'intrusione.
+    """
+
+    def motore(self, nodi=1, armed=True):
+        """Un motore con le sue azioni gia' dentro e nessun nodo vero da chiamare.
+
+        Niente simulatore: quello che si prova qui e' **il cancello**, cioe' chi passa e chi no, e
+        per saperlo non serve che qualcosa suoni davvero. Le azioni scelte finiscono in `subito`.
+        """
+        from mirto.actions.engine import ActionEngine, ActionSpec
+
+        cfg = Config(Path(self.tmp.name) / "config.yaml")
+        cfg.set("actions.nodes", [{"id": f"n{i}", "name": f"Nodo {i}"} for i in range(nodi)])
+        # `armed` si legge dalla configurazione, non si scrive sul motore: si mette dove sta.
+        cfg.set("actions.armed", bool(armed))
+        core = types.SimpleNamespace(config=cfg, secrets=mem_secrets(), notifier=FakeNotifier())
+        eng = ActionEngine(core)
+        eng.specs = [
+            ActionSpec(name="Campanello", node="n0", action="audio_generato", kind="generic",
+                       mode="auto", quando="sempre", targets=["person"], duration=4),
+            ActionSpec(name="Antifurto", node="n0", action="sirena", kind="siren",
+                       mode="auto", quando="protetta", targets=["person"], duration=60),
+            ActionSpec(name="Dissuasore", node="n0", action="dissuasore", kind="deterrent",
+                       mode="auto", quando="sempre", targets=["cat"], duration=8),
+        ]
+        return eng
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        # `label`, non `labels`: il campo si chiama cosi' (`Event.targets()` legge quello). Scritto
+        # al plurale, le prime stesure di queste prove passavano per il **valore di serie**
+        # («person») invece che per quello che credevo di impostare -- e la prova del dissuasore,
+        # che e' l'unica a cambiarlo, e' caduta ed e' stata l'unica a dirmelo.
+        self.ev = Event("cam1", "Ingresso", 0.9, np.zeros((10, 10, 3), np.uint8), label="person")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def partite(self, eng):
+        """I nomi che il cancello ha fatto passare. `_scatta` li torna gia': non serve far finta
+        di eseguire niente, e cosi' la prova non dipende da **come** si eseguono."""
+        return eng._scatta(self.ev, forte=True)      # noqa: SLF001
+
+    def test_with_one_node_and_the_house_armed_it_stays_silent(self):
+        eng = self.motore(nodi=1, armed=True)
+        self.assertNotIn("Campanello", self.partite(eng))
+
+    def test_with_the_house_open_it_rings(self):
+        eng = self.motore(nodi=1, armed=False)
+        self.assertIn("Campanello", self.partite(eng),
+                      "a casa aperta un campanello suona: e' tutto quello che fa")
+
+    def test_with_two_nodes_it_rings_even_armed(self):
+        """Con due nodi la cassa che fa il campanello non e' quella che fa l'antifurto, quindi la
+        ragione per tacere non c'e'."""
+        eng = self.motore(nodi=2, armed=True)
+        self.assertIn("Campanello", self.partite(eng))
+
+    def test_being_silenced_does_not_eat_the_daily_count(self):
+        """Zittito non vuol dire consumato (prova A-14 #25 per il prank): se contasse mentre tace,
+        chi disinserisce troverebbe il tetto mangiato da scatti che non ha sentito."""
+        eng = self.motore(nodi=1, armed=True)
+        self.partite(eng)
+        self.assertNotIn("Campanello", eng._deterrent_day)       # noqa: SLF001
+        self.assertNotIn("Campanello", eng._deterrent_last)      # noqa: SLF001
+
+    def test_an_alert_on_the_phone_is_not_a_doorbell(self):
+        """Un avviso e' «sempre» anche lui, ma non fa rumore in casa: zittirlo vorrebbe dire non
+        sapere cos'e' successo proprio mentre la casa e' protetta."""
+        from mirto.actions.engine import ActionSpec
+
+        eng = self.motore(nodi=1, armed=True)
+        eng.specs = [ActionSpec(name="Avviso", node="", action="avvisa", kind="generic", mode="auto",
+                                quando="sempre", targets=["person"], notify=False,
+                                passi=[{"comando": "avvisa", "dispositivo": "computer:questo"}])]
+        self.assertIn("Avviso", self.partite(eng))
+
+    def test_a_deterrent_is_not_a_doorbell_either(self):
+        eng = self.motore(nodi=1, armed=True)
+        self.ev.label = "cat"
+        self.assertIn("Dissuasore", self.partite(eng),
+                      "un dissuasore non punta le persone: la regola del campanello non lo tocca")
+
+
+class LElencoAzioniAdAlberoTest(unittest.TestCase):
+    """L'elenco raccolto per dispositivo, e dentro per tipologia (19/12/2026).
+
+    Marco: *«le raggruppo per nodo di appartenenza usando un albero che si espande sui device per
+    mostrare le categorie e sotto le azioni, con lo stato ed i loro pulsanti»*. In fila si leggevano
+    finche' erano quattro; la domanda davanti a quella schermata e' quasi sempre *cosa fa questo
+    nodo*, non *quante azioni ho*.
+    """
+
+    NODI = [{"id": "n1", "name": "Porta"}, {"id": "n2", "name": "Garage"}]
+
+    def albero(self, azioni, salvate=()):
+        from mirto.actions.pannello_azioni import albero_azioni
+
+        return albero_azioni(azioni, self.NODI, salvate)
+
+    def test_one_branch_per_device_and_the_types_underneath(self):
+        rami = self.albero([
+            {"name": "Antifurto", "node": "n1", "action": "sirena", "kind": "siren",
+             "quando": "protetta", "targets": ["person"]},
+            {"name": "Campanello", "node": "n1", "action": "audio", "kind": "generic",
+             "quando": "sempre", "targets": ["person"]},
+            {"name": "Gatti", "node": "n2", "action": "diss", "kind": "deterrent",
+             "quando": "sempre", "targets": ["cat"]},
+        ])
+        self.assertEqual([r["titolo"] for r in rami], ["Garage", "Porta"])
+        porta = next(r for r in rami if r["titolo"] == "Porta")
+        self.assertEqual([s["tipologia"] for s in porta["rami"]], ["antifurto", "campanello"])
+        self.assertEqual([r["nome"] for s in porta["rami"] for r in s["righe"]],
+                         ["Antifurto", "Campanello"])
+
+    def test_an_action_on_two_devices_appears_under_both(self):
+        """Chiedersi «a quale dei due appartiene» non ha una risposta, e metterla sotto il primo la
+        farebbe sparire dalla pagina dell'altro. E' la stessa scelta del conteggio sulla card del
+        nodo (24/10)."""
+        rami = self.albero([
+            {"name": "Doppia", "node": "n1", "action": "luci", "kind": "light", "quando": "sempre",
+             "targets": ["person"],
+             "passi": [{"comando": "luci"}, {"comando": "suono", "dispositivo": "nodo:n2"}]},
+        ])
+        titoli = {r["titolo"] for r in rami}
+        self.assertEqual(titoli, {"Porta", "Garage"})
+        for ramo in rami:
+            self.assertEqual([r["nome"] for s in ramo["rami"] for r in s["righe"]], ["Doppia"])
+
+    def test_every_row_keeps_its_index(self):
+        """I pulsanti stanno sulla foglia e devono toccare **quell'**azione. E' il difetto del
+        25/10 — l'indice preso dalla posizione della riga apriva un'altra azione — e in un albero
+        sarebbe peggio, perche' li' le posizioni contano anche i rami."""
+        azioni = [
+            {"name": "Prima", "node": "n1", "action": "a", "kind": "generic", "quando": "sempre",
+             "targets": ["person"]},
+            {"name": "Seconda", "node": "n2", "action": "b", "kind": "deterrent", "quando": "sempre",
+             "targets": ["cat"]},
+            {"name": "Terza", "node": "n1", "action": "c", "kind": "siren", "quando": "protetta",
+             "targets": ["person"]},
+        ]
+        per_nome = {r["nome"]: r["i"] for ramo in self.albero(azioni)
+                    for s in ramo["rami"] for r in s["righe"]}
+        self.assertEqual(per_nome, {"Prima": 0, "Seconda": 1, "Terza": 2},
+                         "l'indice e' quello in self._actions, non la posizione nell'albero")
+
+    def test_the_rows_say_state_and_what_is_unsaved(self):
+        azioni = [
+            {"name": "Accesa", "node": "n1", "action": "a", "kind": "generic", "quando": "sempre",
+             "targets": ["person"], "enabled": True},
+            {"name": "Spenta", "node": "n1", "action": "b", "kind": "generic", "quando": "sempre",
+             "targets": ["person"], "enabled": False},
+        ]
+        righe = {r["nome"]: r for ramo in self.albero(azioni, salvate=["Accesa"])
+                 for s in ramo["rami"] for r in s["righe"]}
+        self.assertTrue(righe["Accesa"]["accesa"])
+        self.assertFalse(righe["Spenta"]["accesa"])
+        self.assertFalse(righe["Accesa"]["da_salvare"])
+        self.assertTrue(righe["Spenta"]["da_salvare"])
+
+    def test_no_actions_no_branches(self):
+        self.assertEqual(self.albero([]), [])
+
+    def test_the_types_are_alphabetical_and_that_is_enough(self):
+        """Le quattro tipologie che possono convivere sotto un dispositivo — antifurto, campanello,
+        dissuasore, prank — escono in alfabetico nell'ordine in cui si racconterebbero, quindi qui
+        l'alfabeto basta. La quinta, «avviso», vive sul ramo di questo computer e non le incontra:
+        e' il motivo per cui una costante che dichiarava l'ordine e' stata tolta, dopo che una
+        mutazione l'ha trovata indistinguibile."""
+        azioni = [
+            {"name": "Scherzo", "node": "n1", "action": "a", "kind": "deterrent",
+             "quando": "prank", "targets": ["person"]},
+            {"name": "Din don", "node": "n1", "action": "c", "kind": "generic",
+             "quando": "sempre", "targets": ["person"]},
+            {"name": "Sirena", "node": "n1", "action": "d", "kind": "siren",
+             "quando": "protetta", "targets": ["person"]},
+        ]
+        porta = next(r for r in self.albero(azioni) if r["titolo"] == "Porta")
+        self.assertEqual([s["tipologia"] for s in porta["rami"]],
+                         ["antifurto", "campanello", "prank"])
+
+    def test_an_alert_lives_on_this_computer_not_under_a_node(self):
+        """E' la ragione per cui l'ordine alfabetico basta, e va provata: se un giorno un avviso
+        finisse sotto un nodo, quel commento diventerebbe falso senza che nessuno se ne accorga."""
+        from mirto.actions.blocchi import QUESTO_COMPUTER
+
+        rami = self.albero([
+            {"name": "Sento un vetro", "node": "", "action": "avvisa", "kind": "generic",
+             "quando": "sempre", "targets": ["sound:glass"], "cooldown": 0,
+             "passi": [{"comando": "avvisa", "dispositivo": QUESTO_COMPUTER, "durata": 1}]},
+            {"name": "Sirena", "node": "n1", "action": "d", "kind": "siren",
+             "quando": "protetta", "targets": ["person"]},
+        ])
+        per_ramo = {r["chiave"]: [s["tipologia"] for s in r["rami"]] for r in rami}
+        self.assertEqual(per_ramo.get(QUESTO_COMPUTER), ["avviso"])
+        self.assertEqual(per_ramo.get("nodo:n1"), ["antifurto"])

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from ..i18n import _, questo_computer
 from .blocchi import QUESTO_COMPUTER, dispositivi_di, dispositivo_di
-from .presets import describe_action, tipologia_di
+from .presets import CATEGORIE, describe_action, tipologia_di
 
 
 def nomi_dispositivi(nodi: list[dict]) -> dict[str, str]:
@@ -75,6 +75,72 @@ def righe_azioni(azioni: list[dict], nodi: list[dict], salvate=()) -> list[dict]
     return fuori
 
 
+def albero_azioni(azioni: list[dict], nodi: list[dict], salvate=()) -> list[dict]:
+    """Le azioni raccolte **per dispositivo, e dentro per tipologia**: la forma dell'elenco (19/12).
+
+    Marco: *«le raggruppo per nodo di appartenenza usando un albero che si espande sui device per
+    mostrare le categorie e sotto le azioni»*. In fila erano una lista piatta, e con quattro azioni
+    si legge; con tre nodi e venti azioni non si legge più — e la domanda che uno si fa davanti a
+    quella schermata è quasi sempre *cosa fa questo nodo*, non *quante azioni ho*.
+
+    Torna i rami, ognuno con dentro i suoi rami e le righe: ``{"chiave", "titolo", "rami": [...],
+    "righe": [...]}``. Le righe sono quelle di `righe_azioni` — stesso contenuto, stesso indice —
+    perché l'albero cambia **come si guardano**, non cosa sono.
+
+    **Un'azione sta sotto il dispositivo su cui agisce**, e se ne tocca due compare sotto tutti e
+    due: `dispositivi_di` lo sa già, ed è la stessa scelta del conteggio sulla card del nodo
+    (24/10). Chiedersi «a quale dei due appartiene» non ha una risposta, e metterla sotto il primo
+    la farebbe sparire dalla pagina dell'altro.
+    """
+    nomi = nomi_dispositivi(nodi)
+    righe = {r["i"]: r for r in righe_azioni(azioni, nodi, salvate)}
+    rami: dict[str, dict] = {}
+    for i, a in enumerate(azioni or []):
+        dove = sorted(dispositivi_di(a)) or [QUESTO_COMPUTER]
+        for chiave in dove:
+            ramo = rami.setdefault(chiave, {"chiave": chiave, "titolo": nomi.get(chiave, chiave),
+                                            "rami": {}, "righe": []})
+            tipologia = righe[i]["tipologia"]
+            sotto = ramo["rami"].setdefault(tipologia, {"chiave": f"{chiave}/{tipologia}",
+                                                        "tipologia": tipologia, "righe": []})
+            sotto["righe"].append(righe[i])
+    fuori = []
+    for chiave, ramo in sorted(rami.items(), key=lambda kv: kv[1]["titolo"].lower()):
+        # Le tipologie in ordine alfabetico, e qui **non è una svista**: antifurto, campanello,
+        # dissuasore, prank escono già nell'ordine in cui si racconterebbero. Avevo scritto una
+        # costante per dichiararlo — come per le categorie della libreria, dove l'alfabeto ordina
+        # per emoji e sbaglia — e una mutazione l'ha trovata indistinguibile: l'unica tipologia
+        # che l'alfabeto metterebbe altrove è «avviso», e un avviso vive sul ramo di questo
+        # computer, dove non incontra nessuna delle altre. Una costante che nessuna prova può
+        # distinguere è peggio di non averla: dice che una decisione è stata presa, e non c'è.
+        fuori.append({"chiave": chiave, "titolo": ramo["titolo"],
+                      "rami": [ramo["rami"][t] for t in sorted(ramo["rami"])]})
+    return fuori
+
+
+def chiave_azione(a: dict) -> str:
+    """**Cosa fa** un'azione, in una stringa: due azioni con la stessa chiave sono la stessa cosa.
+
+    Serve in due posti che devono per forza dire lo stesso: quali voci la libreria tiene distinte, e
+    quali di quelle il nodo ha già. Stavano in due, con due chiavi diverse, e il 22/12 Marco ha
+    trovato il risultato: con «Christmas is coming» installata il **campanello spariva** dalla
+    libreria. L'altra chiave era `(action, quando)` — e `audio_generato|sempre` ce l'hanno uguale il
+    campanello, il Natale e il campanello portatile, mentre i tre dissuasori condividono tutti
+    `dissuasore|sempre` e si distinguono solo per il bersaglio: importato uno, **gli altri due
+    sparivano**.
+
+    Non erano due difetti: era una tabella sola scritta due volte, e due posti che dicono la stessa
+    cosa non vanno mai d'accordo (12/12, il flusso piccolo). Chi aggiunge un campo che distingue due
+    azioni lo aggiunge qui, e tutt'e due i posti lo imparano insieme.
+
+    Il nome **non** c'entra: una proposta si chiama «Campanello – Porta» e la stessa cosa su un
+    altro nodo si chiama diversamente, e l'utente puo' rinominarle entrambe.
+    """
+    suoni = ",".join(str(s) for s in (a.get("sounds") or []))
+    cosa = ",".join(str(t) for t in (a.get("targets") or []))
+    return f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}|{suoni}|{cosa}"
+
+
 def libreria_aggregata(per_nodo: dict) -> list[dict]:
     """Le azioni pronte di **tutti** i nodi, senza ripetere due volte la stessa cosa.
 
@@ -106,20 +172,45 @@ def libreria_aggregata(per_nodo: dict) -> list[dict]:
             # avvisi dei suoni hanno comando, tipo, «quando» e suono identici
             # (`avvisa|generic|sempre|`) e si distinguono solo per *cosa sentono*. Senza, nove
             # sarebbero sparite dentro la prima e la libreria avrebbe scritto «presente su 10 nodi».
-            suoni = ",".join(str(s) for s in (a.get("sounds") or []))
-            cosa = ",".join(str(t) for t in (a.get("targets") or []))
-            chiave = f"{a.get('action')}|{a.get('kind')}|{a.get('quando') or ''}|{suoni}|{cosa}"
-            voce = voci.setdefault(chiave, {"chiave": chiave, "titolo": "", "nodi": [], "per_nodo": {}})
+            chiave = chiave_azione(a)
+            voce = voci.setdefault(chiave, {"chiave": chiave, "titolo": "", "nodi": [],
+                                                "per_nodo": {}, "categoria": "",
+                                                "gia_presente": False})
             # Qui **non** c'e' una protezione contro il nodo contato due volte, ed e' voluto: se un
             # giorno due proposte si pestassero di nuovo sulla stessa chiave, una sparirebbe
             # comunque dall'elenco, e il conto sbagliato e' l'unico segnale che resta. Filtrarlo
             # nasconderebbe il sintomo lasciando il difetto. Lo guarda una prova.
             voce["nodi"].append(str(nid))
             voce["per_nodo"][str(nid)] = a
+            # La categoria viene **dalla proposta**, che la porta con sé: qui non si deduce niente.
+            # Dedurla vorrebbe dire una seconda tabella che dice la stessa cosa, e due tabelle che
+            # dicono la stessa cosa non vanno mai d'accordo (è la lezione del 12/12 sul flusso
+            # piccolo, due programmi e due decisioni separate).
+            if not voce.get("categoria"):
+                voce["categoria"] = str(a.get("categoria") or "")
+                voce["ordine"] = len(voci)      # l'ordine in cui le proposte sono arrivate
+            # «Ce l'ho gia'» viaggia con la voce: la libreria la mostra lo stesso, spenta. Una
+            # voce che sparisce non si distingue da una che non esiste — Marco, 22/12:
+            # *«devi prevedere che esista christmas e che dica che e' gia' installata»*.
+            if a.get("gia_presente"):
+                voce["gia_presente"] = True
             if not voce["titolo"]:
                 # Il titolo senza il nome del nodo attaccato: qui l'azione non è ancora di nessuno.
                 voce["titolo"] = str(a.get("name") or "").rsplit(" – ", 1)[0]
-    return sorted(voci.values(), key=lambda v: v["titolo"].lower())
+    # Ordinate **per categoria**, e dentro ognuna nell'ordine in cui le proposte sono arrivate.
+    #
+    # Alfabetico, come prima, qui non va: i titoli cominciano quasi tutti con un'emoji, quindi
+    # l'alfabeto ordina per **punto di codice Unicode** — cioè a caso, per chi guarda. Con i dieci
+    # suoni veniva fuori «Cane, Uccelli, Spari, Fumo, Voci, Pianto, Urla, Sirena, Colpi, Vetro», e
+    # il vetro rotto, che è il primo per cui si accende un avviso, finiva ultimo.
+    #
+    # L'ordine di arrivo invece è una **scelta già fatta** due volte: `SCOPI` elenca gli scopi come
+    # si raccontano (prima l'antifurto, poi il campanello…) e `SOUNDS` i suoni per quanto contano.
+    # Riordinarli qui vorrebbe dire scavalcare quelle due decisioni con un alfabeto che non ne sa
+    # niente.
+    ordine = {chiave: i for i, (chiave, _n) in enumerate(CATEGORIE)}
+    return sorted(voci.values(),
+                  key=lambda v: (ordine.get(v.get("categoria"), len(ordine)), v.get("ordine", 0)))
 
 
 def quante_volte_presente(voce: dict, nomi: dict) -> str:

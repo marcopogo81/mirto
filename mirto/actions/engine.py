@@ -242,6 +242,20 @@ class ActionSpec:
             fuori.append("nodo:" + self.node)
         return fuori
 
+    def e_un_campanello(self) -> bool:
+        """Quest'azione è un campanello: **un suono in casa per una persona, a casa aperta**.
+
+        Non si legge da un campo salvato: si guarda cosa fa. Un'etichetta resterebbe a dire
+        «campanello» il giorno che qualcuno la trasforma in altro, ed è la stessa ragione per cui
+        `tipologia_di` deduce invece di leggere (27/10).
+
+        Tre condizioni insieme, e ognuna serve a non prendere qualcos'altro: **«sempre»** la
+        distingue dall'antifurto, **fa rumore in casa** la distingue da un avviso sul telefono (che
+        è «sempre» anche lui), e **una persona fra gli obiettivi** la distingue da un dissuasore.
+        """
+        return (self.quando == "sempre" and self.fa_rumore_in_casa()
+                and "person" in (self.targets or []))
+
     def fa_rumore_in_casa(self) -> bool:
         """Quest'azione fa qualcosa **dentro casa**, o solo sul telefono di chi la riceve?
 
@@ -859,6 +873,20 @@ class ActionEngine:
                     continue
                 if spec.quando != "sempre":
                     protette.append(spec)
+                    continue
+                # **Il campanello tace a casa protetta, se di nodi ce n'è uno solo** (19/12).
+                #
+                # Marco: *«Campanello anche si spegne se si ha un solo nodo, altrimenti potrebbe
+                # stare acceso»*. Con una cassa sola l'antifurto ha la precedenza: un din-don mentre
+                # dovrebbe suonare la sirena confonde chi lo sente in casa e chi riceve l'avviso —
+                # ed è lo stesso difetto del prank del 26/10, dove uno scherzo arrivava sul telefono
+                # di chi non è in casa identico a un'intrusione. Con due o più nodi non si pone: la
+                # cassa che fa il campanello non è quella che fa l'antifurto.
+                #
+                # **Zittito non vuol dire consumato**: si salta prima dei contatori, come il prank
+                # (prova A-14 #25). Se contasse mentre tace, chi disinserisce troverebbe il tetto
+                # già mangiato da scatti che non ha sentito.
+                if self.armed and spec.e_un_campanello() and self._un_nodo_solo():
                     continue
                 # «Ferma tutto» ferma quello che fa rumore in casa; un avviso sul telefono non fa
                 # rumore in casa (vedi `fa_rumore_in_casa`).
@@ -1707,6 +1735,20 @@ class ActionEngine:
                     self.node_info[str(node_id)] = vecchio
         self.refresh_nodes_soon()
         return _('Volume della cassa: {per} %', per=int((nuovo or {}).get("percento", percento)))
+
+    def _un_nodo_solo(self) -> bool:
+        """C'è un nodo solo in questa casa?
+
+        Si conta quello che è **configurato**, non quello che risponde adesso: un nodo spento per
+        dieci minuti non deve far cambiare comportamento al campanello, e un campanello che suona o
+        tace secondo chi è in linea sarebbe imprevedibile proprio nel momento in cui qualcosa non va.
+        """
+        try:
+            return len(self.config.get("actions.nodes") or []) <= 1
+        except Exception:  # noqa: BLE001
+            # Non sapere quanti nodi ci sono non è una buona ragione per zittire un campanello:
+            # nel dubbio suona, che è il comportamento di sempre.
+            return False
 
     def prank_attiva(self, node_id: str = "") -> bool:
         """C'è un nodo con la modalità Prank accesa? Con ``node_id``, quel nodo.

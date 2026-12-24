@@ -1193,10 +1193,17 @@ class SistemaSiApreESiChiudeTest(unittest.TestCase):
         from mirto.actions.pannello_azioni import righe_azioni
         from mirto.actions.presets import azione_per_scopo
 
-        for chiave in ("antifurto", "campanello", "dissuasore", "prank"):
+        for chiave in ("antifurto", "campanello", "prank"):
             a = azione_per_scopo(chiave, "n1", "x", "Prova")
             riga = righe_azioni([a], [{"id": "n1", "name": "Ingresso"}])[0]
             self.assertEqual(riga["tipologia"], chiave)
+        # Dal 19/12 i dissuasori sono tre scopi — gatti, cani, uccelli — e **una** tipologia: lo
+        # scopo dice cosa prendi in libreria, la tipologia come si comporta, e un dissuasore si
+        # comporta allo stesso modo qualunque animale punti.
+        for chiave in ("dissuasore_gatti", "dissuasore_cani", "dissuasore_uccelli"):
+            a = azione_per_scopo(chiave, "n1", "x", "Prova")
+            riga = righe_azioni([a], [{"id": "n1", "name": "Ingresso"}])[0]
+            self.assertEqual(riga["tipologia"], "dissuasore")
 
     def test_the_row_does_not_say_the_same_thing_twice(self):
         """Col riquadro accanto al nome, ripetere «🎭 solo a modalita' Prank accesa» nel sottotitolo e'
@@ -1902,8 +1909,19 @@ class FinestreDiDialogoTest(unittest.TestCase):
         dlg._refresh_tutte_le_azioni()
 
         def scritte():
-            return " ".join(lb.text() for c in dlg.azioni_cards._cards
-                            for lb in c.findChildren(QLabel))
+            # Dal 19/12 le azioni stanno in un albero, non piu' in schede: il badge e' dentro un
+            # widget appeso alla foglia con `setItemWidget`, quindi si legge scendendo l'albero.
+            # Le schede restano per il solo «Nessuna azione», e qui un'azione c'e'.
+            fuori = []
+            giro = [dlg.azioni_albero.topLevelItem(i)
+                    for i in range(dlg.azioni_albero.topLevelItemCount())]
+            while giro:
+                it = giro.pop()
+                giro += [it.child(c) for c in range(it.childCount())]
+                w = dlg.azioni_albero.itemWidget(it, 0)
+                if w is not None:
+                    fuori += [lb.text() for lb in w.findChildren(QLabel)]
+            return " ".join(fuori)
 
         self.assertIn("DA SALVARE", scritte(), "prima di salvare lo dice, ed e' giusto")
         with mock.patch("mirto.gui.settings.QMessageBox") as box:
@@ -3869,15 +3887,30 @@ class FinestreDiDialogoTest(unittest.TestCase):
 
         return LibreriaDialog(libreria_aggregata(self.PER_NODO), nomi=self.NOMI)
 
+    @staticmethod
+    def _foglie(dlg):
+        """Le voci dell'albero, in ordine, saltando i rami delle categorie.
+
+        Dal 19/12 la libreria non e' piu' una lista: `count()` e `item(i)` non esistono su un
+        QTreeWidget, e le posizioni contano anche i rami. Queste tre prove parlano delle **voci**,
+        quindi qui le voci si raccolgono una volta e il resto non cambia.
+        """
+        fuori = []
+        for r in range(dlg.elenco.topLevelItemCount()):
+            ramo = dlg.elenco.topLevelItem(r)
+            fuori += [ramo.child(c) for c in range(ramo.childCount())]
+        return fuori
+
     def test_the_library_imports_more_than_one_at_a_time(self):
         """Chi apre la libreria sa gia' cosa vuole: farglielo fare una alla volta conta solo i clic."""
         from PySide6.QtCore import Qt
 
         dlg = self._libreria()
-        self.assertEqual(dlg.elenco.count(), 2, "due nodi che propongono la stessa cosa fanno una voce")
+        foglie = self._foglie(dlg)
+        self.assertEqual(len(foglie), 2, "due nodi che propongono la stessa cosa fanno una voce")
         self.assertFalse(dlg.importa.isEnabled(), "senza spunte non c'e' niente da importare")
-        for i in range(2):
-            dlg.elenco.item(i).setCheckState(Qt.CheckState.Checked)
+        for voce in foglie:
+            voce.setCheckState(0, Qt.CheckState.Checked)
         self.assertTrue(dlg.importa.isEnabled())
         self.assertIn("2", dlg.importa.text(), "dice quante ne stai portando via")
         dlg._importa()
@@ -3887,7 +3920,9 @@ class FinestreDiDialogoTest(unittest.TestCase):
         from PySide6.QtCore import Qt
 
         dlg = self._libreria()
-        dlg.elenco.item(0).setCheckState(Qt.CheckState.Checked)   # «LED verde», in ordine alfabetico
+        voci = self._foglie(dlg)
+        quale = next(i for i, v in enumerate(voci) if "LED" in v.text(0))
+        voci[quale].setCheckState(0, Qt.CheckState.Checked)
         dlg._importa()
         self.assertEqual([a["action"] for a in dlg.scelte], ["led"])
 
@@ -3896,13 +3931,19 @@ class FinestreDiDialogoTest(unittest.TestCase):
         from PySide6.QtCore import Qt
 
         dlg = self._libreria()
-        titoli = [dlg.elenco.item(i).text().split("\n")[0] for i in range(dlg.elenco.count())]
+        voci = self._foglie(dlg)
+        titoli = [v.text(0).split("\n")[0] for v in voci]
         self.assertTrue(any("presente su 2 nodi" in x for x in titoli), titoli)
-        riga = next(i for i, x in enumerate(titoli) if "presente su 2 nodi" in x)
-        self.assertIn(riga, dlg.dove, "quella riga deve avere la tendina del nodo")
-        combo = dlg.dove[riga]
+        quale = next(i for i, x in enumerate(titoli) if "presente su 2 nodi" in x)
+        # `dlg.dove` e' indicizzato sull'indice della **voce**, non sulla posizione nell'albero:
+        # e' il motivo per cui ogni voce si porta dietro il proprio indice.
+        from PySide6.QtCore import Qt as _Qt
+
+        indice = voci[quale].data(0, _Qt.ItemDataRole.UserRole)
+        self.assertIn(indice, dlg.dove, "quella riga deve avere la tendina del nodo")
+        combo = dlg.dove[indice]
         combo.setCurrentIndex(combo.findData("n2"))
-        dlg.elenco.item(riga).setCheckState(Qt.CheckState.Checked)
+        voci[quale].setCheckState(0, Qt.CheckState.Checked)
         dlg._importa()
         self.assertEqual([a["node"] for a in dlg.scelte], ["n2"], "nasce sul nodo che hai scelto")
 
@@ -6086,3 +6127,4 @@ class SenzaNomeVideoPrendeUnaCameraCheLaClipLaSaDareTest(unittest.TestCase):
         h, _reg = self._handlers(accese={"viva"}, capaci={"viva"}, ritardo=0.0)
         res = h.clip("", 30)
         self.assertNotIn("min fa", res[1], "ha invecchiato un video che è di adesso")
+
